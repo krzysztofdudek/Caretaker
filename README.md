@@ -52,6 +52,6 @@ codex plugin add caretaker@caretaker-marketplace
 
 `install/up` puts the command into `~/.local/bin`, which has to be on your `PATH`. `caretaker check` says whether it works, and what to do when it does not. `Caretaker/install/off` takes it off and leaves what it measured.
 
-The plugin also holds hooks for Copilot, Cursor and Antigravity. Only the one for Claude Code has been tried so far. The others, Codex included, are written by the documentation of those programs.
+The hooks for Claude Code and Codex are in daily use. The plugin also holds hooks for Copilot, Cursor and Antigravity, written by the documentation of those programs. Nobody has tried them yet.
 
 How it works, and every setting: [docs/design.md](docs/design.md).

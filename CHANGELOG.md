@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
 
@@ -15,6 +15,7 @@ To update, get the new files and run `install/up` again. Settings and measured d
 ### Fixed
 
 - When the Node that Caretaker was installed with was gone, `caretaker` ended with an error of the shell. It now says which Node is gone and to run `install/up` again.
+- The service could take about 250 MB of memory after a few minutes, more than the 150 MB it allows itself. In an hour of measuring on Linux it now stayed under 120 MB.
 
 ## 0.1.2 (2026-12-28)
 

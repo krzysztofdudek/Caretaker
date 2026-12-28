@@ -55,9 +55,9 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = /^Environment="PATH=(.*)"$/m.exec(c.read(UNIT))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.1\.2 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.2 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.1\.3 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.3 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
-  assert.match(c.read(UNIT), /^ExecStart="\/.*node[^"]*" .*"\/.*\/program\/src\/caretaker\.ts" --service$/m);
+  assert.match(c.read(UNIT), /^ExecStart="\/.*node[^"]*" .* --max-semi-space-size=1 "\/.*\/program\/src\/caretaker\.ts" --service$/m);
   assert.match(c.called(), /daemon-reload\nsystemctl --user enable caretaker\.service\nsystemctl --user restart caretaker\.service\n/);
   c.write('.oma/caretaker/config/settings.json', '{"name":"Attic"}');
   assert.equal((await c.run('install/up')).code, 0);
@@ -109,6 +109,7 @@ test('on a Mac launchd starts node itself', async (t) => {
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const plist = c.read('Library/LaunchAgents/dev.oma.caretaker.plist');
   assert.match(plist, /<key>ProgramArguments<\/key><array>\n +<string>\/[^<]*node[^<]*<\/string>/);
+  assert.match(plist, /<string>--max-semi-space-size=1<\/string><string>[^<]*caretaker\.ts<\/string>/);
   assert.match(c.called(), /launchctl bootstrap gui\/\d+ /);
   await c.run('install/off');
   assert.equal(c.has('Library/LaunchAgents/dev.oma.caretaker.plist'), false);
