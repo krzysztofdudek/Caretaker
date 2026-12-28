@@ -38,7 +38,7 @@ export function clocksOf(look: Look, containers: Container[] | null, before: Clo
 }
 
 const CONVERSATION_MARKS = ['T3CODE_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'COPILOT_AGENT_SESSION_ID'];
-const JOB = /(?:^|\/)engineroom\.slice\/engineroom-[0-9a-f]+\.slice\/engineroom-(.+)-\d+\.scope(?=\/|$)/;
+const JOB = /(?:^|\/)engineroom\.slice\/engineroom-[0-9a-f]+\.slice\/engineroom-([0-9a-z]+)-[0-9a-z]+\.scope(?=\/|$)/;
 const within = (path: string, group: string) => path === group || path.startsWith(`${group}/`);
 
 type Line = Taker & {
@@ -54,7 +54,11 @@ const gone = (now: number | null, before: number | null | undefined): number | n
 const plus = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 const rounded = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 1000);
 const whole = (value: number | null) => (value === null ? null : Math.round(value));
-const said = (p: Program) => (p.script === null ? p.name : `${p.name} ${p.script}`);
+const said = (p: Program) => {
+  // a whole path says where somebody's files are
+  const script = p.script?.startsWith('/') ? p.script.slice(p.script.lastIndexOf('/') + 1) : p.script;
+  return script === null ? p.name : `${p.name} ${script}`;
+};
 
 export function minuteOf(counted: Counted): Minute {
   const { look, seconds, before, containers, used } = counted;
@@ -112,6 +116,15 @@ export function minuteOf(counted: Counted): Minute {
   const known = new Map([...[...used.values()].map((e) => e.program), ...look.programs].map((p) => [programKey(p), p]));
   const above = new Map([...known.values()].map((p) => [p.number, p]));
   const covered: { path: string; owner: Owner | null; line: Line }[] = [];
+  /** The job that it, or what started it, belongs to by its marks. */
+  const runOf = (p: Program): string | undefined => {
+    const passed = new Set<number>();
+    for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
+      passed.add(q.number);
+      if (q.marks?.LEASE_RUN) return q.marks.LEASE_RUN;
+    }
+    return undefined;
+  };
   for (const group of [...look.groups].sort((a, b) => a.path.length - b.path.length)) {
     if (jobOf(group.path) || containerOf(group.path) || covered.some((c) => within(group.path, c.path))) continue;
     // a slice only holds other groups, and one without programs of its own began with nobody
@@ -127,6 +140,7 @@ export function minuteOf(counted: Counted): Minute {
     const members = before_?.conversation === conversation ? before_.members : new Set<string>();
     /** An agent of this conversation stands above it, its marks name it, or it was seen here as its own before. */
     const own = (p: Program): boolean => {
+      if (runOf(p)) return false;
       const key = programKey(p), owner = ownerOf.get(key);
       if (owner && (owner.conversation !== conversation || owner.terminal)) return false;
       if (members.has(key) || (owner && CONVERSATION_MARKS.some((mark) => p.marks?.[mark]))) return true;
@@ -158,7 +172,7 @@ export function minuteOf(counted: Counted): Minute {
   for (const [key, { program, owner, cpu, reaped }] of used) {
     const here = alive.has(key);
     const container = containerOf(program.group);
-    const run = jobOf(program.group)?.[1] ?? program.marks?.LEASE_RUN;
+    const run = jobOf(program.group)?.[1] ?? runOf(program);
     const group = program.group === null || run ? undefined : covered.find((c) => within(program.group!, c.path));
     let to: Line;
     let counts = true;

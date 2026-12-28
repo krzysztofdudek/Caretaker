@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 
 /** What the service leaves each minute to say that it runs, and what it takes itself. */
 export type Alive = { at: number; cores: number | null; memory: number | null };
