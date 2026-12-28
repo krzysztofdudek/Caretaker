@@ -1,8 +1,11 @@
-import type { T3 } from '../../../src/shared/ports/t3.ts';
+import type { Refused, T3, Thread, Turn } from '../../../src/shared/ports/t3.ts';
 
 export type SimulatedThread = {
   id: string; title: string; created: number; settled: boolean; asks: boolean;
   folder?: string; sessions?: string[];
+  agent?: Thread['agent']; model?: string;
+  /** Archived, deleted, settled or put off; `open`: T3 has its agent's program open. */
+  aside?: boolean; open?: boolean;
   /** When it was settled, archived or deleted; a settled one without it was closed long ago. */
   closed?: number;
 };
@@ -15,6 +18,12 @@ export function simulatedT3(now: () => number) {
     unforeseen: [] as string[],
     /** false: there is no T3 on this computer. */
     there: true,
+    turns: [] as Turn[],
+    refused: [] as Refused[],
+    /** T3 does not run. */
+    stopped: false,
+    /** Its database has no thread yet, or lacks an index that Caretaker asks through. */
+    unusable: false,
   };
   const answering = () => { if (state.silent) throw new Error('T3 does not answer'); };
   const port: T3 = {
@@ -30,7 +39,22 @@ export function simulatedT3(now: () => number) {
     async find(title) {
       if (state.silent) return null;
       const newest = state.threads.filter((thread) => thread.title === title && !thread.settled).sort((a, b) => b.created - a.created)[0];
-      return newest ? { id: newest.id, asks: newest.asks } : 'none';
+      return newest ? { id: newest.id, asks: newest.asks, agent: newest.agent ?? null, model: newest.model ?? null } : 'none';
+    },
+    async turns() {
+      if (!state.there) return 'no T3';
+      if (state.stopped) return 'stopped';
+      return state.silent || state.unusable ? null : structuredClone({ turns: state.turns, refused: state.refused });
+    },
+    async sessionsOf(conversations) {
+      if (state.silent) return null;
+      return Object.fromEntries(state.threads.filter((thread) => conversations.includes(thread.id))
+        .flatMap((thread) => (thread.sessions ?? []).map((session) => [session, thread.id])));
+    },
+    async aside(conversations) {
+      if (state.silent) return null;
+      return Object.fromEntries(state.threads.filter((thread) => conversations.includes(thread.id))
+        .map((thread) => [thread.id, thread.aside || thread.settled ? 'aside' as const : thread.open ? 'open' as const : 'closed' as const]));
     },
     async send(id, text) {
       answering();

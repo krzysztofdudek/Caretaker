@@ -12,7 +12,9 @@ Before the computer stands still, it pauses the heaviest run of an agent for 20 
 
 How it is put together: [architecture.md](architecture.md).
 
-**Later:** agents that stand · guards.
+It sees agents that stand: the account's limit is used up, a start does not end, a turn has ended and counts as running. The next in line hears once that it began and once that it is over. Those that work, rest or were put aside are no matter. Without T3 it sees only the limit. (Not built yet.) All of it: [standing-agents.md](standing-agents.md).
+
+**Later:** guards.
 
 In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
 
@@ -98,6 +100,7 @@ Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among
 | `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. Only now, so not with `--last` |
 | `--json` with any of them | the form of part 8 |
 | `caretaker tidy`, `caretaker jobs` | [the page of the second piece](tidying-and-jobs.md) |
+| `caretaker agents` | [who stands, and why](standing-agents.md) |
 | `caretaker --help` | these lines |
 
 ```
@@ -139,7 +142,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.3.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.4.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -290,8 +293,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.3.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.3.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.4.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.4.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

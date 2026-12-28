@@ -96,7 +96,7 @@ test('while no look succeeds the note grows old and is not handed over', async (
 test('a thread that waits for an answer is not written to; after 10 minutes a notification says it', async () => {
   const world = await open({}, { ...one, activities: [{ ...one.activities[0]!, to: '08:30' }] });
   const heard = listening(world);
-  world.ports.t3.find = async () => ({ id: 'thread-desk', asks: true });
+  world.ports.t3.find = async () => ({ id: 'thread-desk', asks: true, agent: null, model: null });
   await to(world, '08:15');
   assert.deepEqual([heard.thread, heard.notified], [[], []]);
   assert.match(await check(world), /^"Desk" has not been reached since 08:12: it waits for a person’s answer\.$/m);

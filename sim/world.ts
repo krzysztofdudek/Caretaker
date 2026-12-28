@@ -12,6 +12,7 @@ import { makePace, type Pace } from './pace.ts';
 import { simulatedClock } from './ports/shared/clock.ts';
 import { simulatedOthers, type SimulatedComputer } from './ports/shared/others.ts';
 import { simulatedT3 } from './ports/shared/t3.ts';
+import { simulatedSessions } from './ports/agents/sessions.ts';
 import { simulatedCopies } from './ports/tidy/copies.ts';
 import { simulatedDocker } from './ports/tidy/docker.ts';
 import { simulatedFiles } from './ports/tidy/files.ts';
@@ -59,6 +60,8 @@ export type Activity = {
   refuses?: boolean;
 };
 
+export type Sides = { t3: ReturnType<typeof simulatedT3>; sessions: ReturnType<typeof simulatedSessions> };
+
 export type WorldDescription = {
   /** Which signs may pause; in a world that says nothing, none, and nothing else hangs on them, so no second of the day is looked at. */
   pause?: Partial<Settings['pause']>;
@@ -77,6 +80,8 @@ export type WorldDescription = {
   sleeps: { from: string; to: string }[];
   /** The share of memory left, where the day says it and the sum of the programs would not. */
   memoryLeft: { from: string; to: string; percent: number }[];
+  /** When T3 and the agents' records come to show something else. */
+  stands?: { at: string; set(sides: Sides): void }[];
   disk: { from: string; to: string; conversation: string; takesGb: number }[];
   jobs?: {
     /** What the wrapper writes. With `code` null the run began, and its program is gone without an end. */
@@ -147,6 +152,10 @@ export type WorldAsk = {
 export type World = {
   /** The simulated side of what tidying asks and removes; a test changes what is there. */
   tidy: Tidying;
+  /** The simulated sides of what agents that stand are seen by. */
+  t3: Sides['t3'];
+  sessions: Sides['sessions'];
+  person: ReturnType<typeof simulatedPerson>;
   /** The simulated side of the signs and the brake. */
   signs: ReturnType<typeof simulatedSigns>;
   brake: ReturnType<typeof simulatedBrake>;
@@ -382,7 +391,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       })),
     };
   }
-  for (const c of talks.values()) if (c.thread) t3.threads.push({ id: c.thread, title: c.name, created: start, settled: false, asks: false });
+  for (const c of talks.values()) if (c.thread) t3.threads.push({ id: c.thread, title: c.name, agent: c.agent, created: start, settled: false, asks: false });
   t3.threads.push({ id: 'thread-desk', title: description.next, created: start, settled: false, asks: false });
 
   const tidy = tidying(description);
@@ -404,7 +413,9 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   // one group for each conversation, as T3 makes them
   const ceilings = simulatedCeilings();
   for (const c of talks.values()) ceilings.make(`app.slice/t3/${c.number}.scope`);
-  const ports: Ports = { signs, brake, ceilings: ceilings.port, clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, timers: simulatedTimers(timers, pace),
+  const sessions = simulatedSessions();
+  const stands = (description.stands ?? []).map((one) => ({ at: at(firstDay, one.at), set: one.set }));
+  const ports: Ports = { signs, brake, ceilings: ceilings.port, clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, sessions: sessions.port, timers: simulatedTimers(timers, pace),
       ...tidy,
       here: { home: '/home/alice', mac: false, temporary: ['/tmp'], short: async () => false, free: async () => 100 * GB }, ...real };
   // a day has thousands of stops: the store is read again only after somebody wrote to it
@@ -527,7 +538,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     while (clock.now() < target) {
       const sleep = sleeps.find((s) => s.from <= clock.now() && clock.now() < s.to);
       const nextSleep = Math.min(...sleeps.map((s) => s.from).filter((from) => from > clock.now()));
-      const next = Math.min(target, clock.due() ?? Infinity, reads[0]?.at ?? Infinity, nextSleep);
+      const next = Math.min(target, clock.due() ?? Infinity, reads[0]?.at ?? Infinity, stands[0]?.at ?? Infinity, nextSleep);
       const woken = clock.asked();
       const held = pace.anyReached();
       const due = clock.due();
@@ -540,6 +551,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       if (Object.keys(real).length && due !== null && due <= clock.now()) await Promise.race([woken, held, failure.promise]);
       // one that ends or is held never waits again, so the turns are counted: nothing outside is waited for, and no time passes
       for (let turn = 0; turn < MOST_TURNS && !failed && clock.asks() < want; turn++) await null;
+      while (stands[0] && stands[0].at <= clock.now()) stands.shift()!.set({ t3, sessions });
       while (reads[0] && reads[0].at <= clock.now()) await run(reads.shift()!.name, lines, true);
       await observe(lines);
     }
@@ -591,6 +603,9 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     tidy,
     signs,
     brake,
+    t3,
+    sessions,
+    person,
     what: `Real: ${Object.keys(real).join(', ') || 'nothing'}. World: ${description.name}, seed ${seed}, first day ${firstDay}.`,
     journal,
     get app() { return app; },

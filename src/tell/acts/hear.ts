@@ -1,8 +1,9 @@
 import type { Next } from '../../shared/domain/forms.ts';
+import { newAgentsTold, sameLimit, type AgentsTold } from '../domain/agents.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import { dated } from '../domain/words.ts';
 import { deliver, settle } from './deliver.ts';
-import { DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
+import { AGENTS_TOLD, DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
 type Told = Record<string, { matter: boolean; end: boolean; seen: number }>;
 
@@ -18,17 +19,28 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
     if (then === 'elsewhere' || !settings.tell.next) return;
     const told = await load<Told>(ports, HEARD_ELSEWHERE, {});
     const now = ports.clock.now();
+    const agents = await load<AgentsTold>(ports, AGENTS_TOLD, newAgentsTold());
     for (const word of next) {
       const key = `${name}|${word.id}`;
       const one = (told[key] ??= { matter: false, end: false, seen: now });
       one.seen = now;
       // a matter that was over before it was told is not told
       if (word.over ? !one.matter || one.end : one.matter) continue;
+      const limit = word.limit;
+      // one that was told here is left out, and with it its end
+      if (limit && !word.over && agents.limits.some((known) => sameLimit(known, limit))) {
+        one.matter = one.end = true;
+        continue;
+      }
       const text = dated(line(word.text).replace(/^Caretaker, a program(?=: |, at )/, `Caretaker on ${line(name)}, a program`), Date.parse(word.over ?? word.at), now, zone);
       const part = word.over ? 'end' : 'matter';
       if (!await deliver(ports, then, `${key}|${part}`, text, zone)) continue;
       one[part] = true;
       await save(ports.store, HEARD_ELSEWHERE, told);
+      if (limit) {
+        agents.limits = [...agents.limits.filter((known) => !sameLimit(known, limit)), ...(word.over ? [] : [limit])];
+        await save(ports.store, AGENTS_TOLD, agents);
+      }
       await settle(ports, `${key}|${part}`);
     }
     for (const [key, one] of Object.entries(told)) if (now - one.seen > FORGOTTEN_MS) delete told[key];

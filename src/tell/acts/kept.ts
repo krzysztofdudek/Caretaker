@@ -1,4 +1,5 @@
 // What `tell`, `hear` and `troubles` keep in the store, and the one turn they take at it.
+import type { Next } from '../../shared/domain/forms.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
@@ -13,9 +14,13 @@ export const ASKED = 'data/asked';
 export const WAITING = 'data/next';
 export const COMPUTER = 'data/computer-matters.json';
 export const PAUSES = 'data/pause-notes.json';
+export const AGENTS_TOLD = 'data/agent-matters.json';
+/** The look at agents that stand, which `agents` writes. */
+export const AGENTS = 'data/agents.json';
+export const HELD = 'data/held.json';
 
 /** A word for the next in line while it waits for another computer to ask. */
-export type Kept = { id: string; at: string; since: string; text: string; bare: string; over: string | null; once?: true };
+export type Kept = { id: string; at: string; since: string; text: string; bare: string; over: string | null; once?: true; limit?: Next['limit'] };
 
 export type Delivery = {
   /** When a word first did not arrive, by its key. */

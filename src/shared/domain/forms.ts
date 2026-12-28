@@ -62,7 +62,8 @@ export type DiskReading = { at: string; total: number | null; free: number | nul
 export type Card = { session: string; conversation: string; agent: Agent; program: number; started: number; at: number };
 
 export type Now = { form: 1; minute: Minute | null; disk: DiskReading | null };
-export type Next = { id: string; at: string; text: string; over: string | null };
+/** `limit`: of a word about an account's limit, so that one limit is told once where two computers see it. */
+export type Next = { id: string; at: string; text: string; over: string | null; limit?: { agent: Agent; kind: string | null; back: number } };
 export type NextAnswer = { form: 1; next: Next[] };
 
 export type Project = { project: string | null; cpu: number | null; memory: number | null; disk: number | null };
@@ -135,4 +136,24 @@ export type Reading = {
   programs: number | null;
   /** What a Mac says of its memory; null elsewhere. */
   memory_level: number | null;
+};
+
+/** A matter of agents that stand: docs/standing-agents.md, part 1. */
+export type Standing = {
+  key: string;
+  what: 'limit' | 'start' | 'turn';
+  agent: Agent | null;
+  /** Of a limit, as the agent names it. */
+  kind: string | null;
+  /** Of a limit that holds for one model. */
+  model: string | null;
+  since: number;
+  back: number | null;
+  /** When the turn ended. */
+  ended: number | null;
+  /** Messages that wait behind it. */
+  behind: number;
+  /** 'hour': a limit's hour passed. */
+  over: null | 'ended' | 'hour';
+  who: { conversation: string; title: string | null; project: string | null; wakes: boolean | null }[];
 };

@@ -31,7 +31,7 @@ const PROGRAMS_MOST = {
   // the stand-in for `t3`, and on this computer one `t3 thread list` for each project with a thread of one title
   // stand-ins for systemd, launchd and cron, asked anew by each promise
   'test/contracts/jobs/timers.test.ts': 30,
-  'test/contracts/shared/t3.test.ts': 10,
+  'test/contracts/shared/t3.test.ts': 30,
   // shells and node run the programs that are stopped, thirty `sleep` come while one is stopped, and each hold is a unit of systemd
   'test/contracts/pause/brake.test.ts': 150,
   // scopes of the test's own, and systemd's two commands for each promise

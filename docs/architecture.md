@@ -43,7 +43,7 @@ TypeScript that Node 24 runs directly, no build, no packages in what ships. For 
 
 `plugin/`, `install/` and `wrapper/` are shell for other programs and have no type.
 
-The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), and `pause` (what stands for a moment, and ceilings). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
+The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), `pause` (what stands for a moment, and ceilings), and `agents` (which agents stand). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
 
 ## 2. The rules
 
@@ -452,3 +452,83 @@ What must always hold: nothing stands longer than 20 seconds of waking time, nor
 
 That a program really stops and goes on, under each kind of shell, is the contract of `brake`.
 
+## 10. Agents that stand
+
+The design is [standing-agents.md](standing-agents.md). One builder. All files of `src/agents/` have a type already.
+
+### Ports
+
+```ts
+// src/agents/ports/sessions.ts; null: it could not look, or did not understand
+type Sessions = { look(agent: 'claude' | 'codex'): Promise<Session[] | null> };   // []: that agent is not on this computer
+type Session  = { agent: Agent; session: string; folder: string | null;
+                  lives: boolean | null;                      // its program, by number and start; Codex's from the card, else null
+                  says: 'works' | 'rests' | null; asks: boolean; since: number | null;
+                  answers: Answer[];                          // since the look before; at the first, of its last 256 KB
+                  unread: boolean };                          // this record could not be read
+type Answer   = { asked: number; at: number; model: string | null;   // asked: when its request began
+                  refused: null | { kind: string | null; back: number | null } };   // kind: as the agent names it
+// src/shared/ports/t3.ts, new
+T3.turns(): Promise<{ turns: Turn[]; refused: Refused[] } | null | 'no T3' | 'stopped'>;   // the live ones, and threads whose last turn was refused
+T3.find(title): Promise<{ id: string; asks: boolean; agent: Agent | null } | 'none' | null>;   // agent is new
+T3.sessionsOf(conversations: string[]): Promise<Record<string, string> | null>;   // the agents' own sessions of these threads, so that a session that no card names is counted once
+T3.aside(conversations: string[]): Promise<Record<string, 'open' | 'aside' | 'closed'> | null>;
+type Turn = { conversation: string; title: string; agent: Agent | null;
+              state: 'queued' | 'preparing' | 'starting' | 'running' | 'waiting';
+              ended: number | null;                           // when the attempt it runs on ended
+              asks: boolean; behind: number };                // messages that wait in that conversation
+type Refused = { conversation: string; title: string; agent: Agent | null; model: string | null; at: number; back: number | null;
+                 wakes: boolean | null; put_off: boolean };   // T3 goes on by itself; T3 put it off because of the limit
+// src/shared/domain/forms.ts
+Next.limit?: { agent: Agent; kind: string | null; back: number };
+type Standing = { key: string; what: 'limit' | 'start' | 'turn'; agent: Agent | null; kind: string | null; model: string | null;
+                  since: number; back: number | null; ended: number | null; behind: number;
+                  over: null | 'ended' | 'hour';              // hour: a limit's hour passed
+                  who: { conversation: string; title: string | null; project: string | null; wakes: boolean | null }[] };
+```
+
+**How the adapters ask:**
+
+- **T3:** `'stopped'` unless the `pid` in `userdata/server-runtime.json` lives and began in the 5 minutes before its `startedAt`; `null` for a database without a thread. Two indexes are used, `orchestration_v2_projection_runs_recovery_idx` and `orchestration_v2_projection_turn_items_usage_limit_idx`. The questions repeat their conditions word for word; when one is gone or names others, `null`. The attempt is that of `activeAttemptId`; it has ended when it has `completedAt`.
+- **T3's refusals:** an item with `failure.class` = `usage_limit`, whose run is the last of its thread; `failure.resetAt` is `back`, the run's `modelSelection.model` the model. `wakes` and `put_off` are `autoResume` and `snooze` in the thread's `limitRecovery` when its `runId` is that run. Else `autoResumeLimitedThreads` and `snoozeLimitedThreads` hold, from `projectSettingsOverrides` or else `settings.json`; both are off when absent. Unread settings: `null`. T3 names no kind: Claude's record with the same hour does. A program that only T3 shows has no answers, so its limit ends by its hour. Put off by T3 means that `snoozedUntil` is `back`; any other hour to come is `aside`.
+- **Claude:** `procStart` is field 22 of `/proc/<program>/stat`; on a Mac its form is not known, and `lives` is `null`. An answer is a line `assistant` with `isSidechain` false; `asked` is the time of the last line `user` before it. It is a refusal when `apiError` is `usage_limit_reached`: `quotaLimits` gives `rateLimitType` and `resetsAt`, in seconds, and the line `api-request` before it `params.model`, because the refusal names none. Any other error is no answer.
+- **Codex:** an answer is `task_complete` without `error`, and `asked` is its `started_at`. It is a refusal when `error.codex_error_info` is `usage_limit_exceeded`. Another error, or `turn_aborted`, ends the turn and is no answer. `back` is the `resets_at` of the last `token_count` with figures before it, when only one of `primary` and `secondary` has them and the hour is to come.
+- **A record** is read from where the look before ended, up to its last whole line; one that got shorter is read anew. One that cannot be read is `unread`, and only its own row is "not known". `look` gives `null` only when none of the records with new lines could be read.
+
+**`key`** is `limit|<agent>` for the whole account, `limit|<agent>|<model>` for one model, `start|<agent>` or `turn|<conversation>`. Two kinds of limit of one account are one matter, which shows the kind with the later hour. An answer ends both.
+
+### How they meet
+
+| Name | Takes | Gives back | When it cannot |
+|---|---|---|---|
+| `judge(memory, seen)` in `agents` | its memory, and `{ now, seconds, claude, codex, turns, aside, names, settings }` | the new memory, the rows of the list and `Standing[]`: all that holds, and for an hour what is `over`. Pure | a source of `null` keeps its matters and makes them no older; its rows are "not known" |
+| `looking(ports, seconds, names, settings)` in `agents` | `names`: session to conversation, title and project, by `app.ts` from the cards and the newest minute | `Standing[]`. Writes `data/agents.json` | throws only a fault |
+| `tellAgents(ports, standing, settings, zone)` in `tell` | that | nothing | keeps the word for the next minute |
+| `typed(ports, words, zone)`, `troubles(ports, zone)` in `agents` | typed words | the list; sentences for `check` | says that nothing was looked at yet |
+
+`app.ts` starts `looking` beside the minute, one at a time, like the looks at jobs. The settings get `agents` with its three lines and `tell.agents`, `true`. `'stopped'` counts as `null`, but `troubles` does not name it.
+
+`tellAgents` waits 5 minutes for a limit and for ends; `start` and `turn` have waited already. It keeps one word for each `key`, as `tell` does, and takes back one that has not left when its matter is over.
+
+**The way around** is in `deliver`, for the words of `hear` too. When the thread is in `who` of a matter in `data/agents.json`, or a limit stands for its `agent`, it takes `person.notify`. When that says `'nobody'`, the text goes into `data/held.json` with its hour, and counts as taken. Each minute `tellAgents` sends what is held to the thread, once neither is so. It leaves the file only when no refusal of that thread came within 5 minutes after; else it waits again.
+
+What keeps a held word from being lost, doubled or false:
+
+- A look at the agents that is over 10 minutes old, or that is switched off, holds nothing back. The service sends what is held in every minute, also with `tell.agents` off.
+- What is held goes first. While `held.json` is not empty, a new word is added behind it, so an end never comes before its beginning.
+- A limit of one model stands only for a thread that runs on that model: `T3.find` gives the model too.
+- It goes to whoever is `then` at that moment, `"elsewhere"` too.
+- It is sent like any other word, with one key for the batch, so a fall between sending and writing does not send it twice.
+- `Next.limit` is forgotten when its matter is over, so the same limit that comes again is told again.
+
+**Told once for two computers:** `data/agent-matters.json` keeps `Next.limit` of each limit told, by `tellAgents` and by `hear`. Both look there first; hours within a minute are the same. A word left out leaves out its end.
+
+`data/agents.json` holds the last look: its time, the rows, `Standing[]`, `judge`'s memory, and since when a source was not understood.
+
+### The simulator and the contracts
+
+**`sim/worlds/standing-day.ts`:** two conversations at one limit; another account signs in within 5 minutes; a refusal without an hour; one of one model; an answer that was asked before the refusal; one that T3 wakes and one that it put off; a start that hangs, with an hour of sleep in it, and one of 4 minutes; an ended turn; each line of the design's part 2; "Desk" on the refused program, with and without a notification; the same limit from Builder; T3 silent, and stopped during a start; a restart in each matter.
+
+What must always hold: no word about an agent that the description does not mark as standing; one word and one end for a matter; no end while a source is silent.
+
+The contract of `sessions` writes invented records in the real shape. That of `t3` asks an invented database with its indexes, without one, with another state in it, empty, and with T3 stopped.

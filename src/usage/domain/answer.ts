@@ -67,6 +67,7 @@ caretaker --disk       what takes the disk, folder by folder
 caretaker --on Attic   another computer, by its name in look_at or machines; only now
 caretaker --json       with any of them, the same as data
 caretaker check        whether it works
+caretaker agents       which agents stand, and why. With --json
 caretaker pauses       what was paused, or only written down. With --last 7d or --json
 caretaker tidy         what tidying would remove; it changes nothing. With --all or --json
 caretaker tidy on      the yes: all but docker, or the kinds you name. off takes it back

@@ -24,5 +24,5 @@ export async function waiting(ports: Pick<TellPorts, 'clock' | 'store'>, names: 
   const kept = await sweep(ports);
   await save(ports.store, ASKED, ports.clock.now());
   const now = ports.clock.now();
-  return kept.map(({ id, at, text, bare, over }) => ({ id, at, text: dated(names ? text : bare, Date.parse(over ?? at), now, zone), over }));
+  return kept.map(({ id, at, text, bare, over, limit }) => ({ id, at, text: dated(names ? text : bare, Date.parse(over ?? at), now, zone), over, ...(limit ? { limit } : {}) }));
 }

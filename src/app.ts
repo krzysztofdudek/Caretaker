@@ -12,6 +12,7 @@ import type { Remover } from './tidy/ports/remover.ts';
 import { own } from './jobs/acts/own.ts';
 import { troubles as jobTroubles, unasked } from './jobs/acts/troubles.ts';
 import type { Timers } from './jobs/ports/timers.ts';
+import { tellAgents } from './tell/acts/agents.ts';
 import { heardOf, tellComputer } from './tell/acts/computer.ts';
 import { hear } from './tell/acts/hear.ts';
 import { tellFilled, closePauses, tellPause } from './tell/acts/pause.ts';
@@ -27,7 +28,10 @@ import { pauses, troubles as pauseTroubles } from './pause/acts/typed.ts';
 import type { Brake } from './pause/ports/brake.ts';
 import type { Signs } from './pause/ports/signs.ts';
 import { ask } from './usage/acts/ask.ts';
+import { looking as lookAtAgents, troubles as agentTroubles, typed as agents } from './agents/acts/looking.ts';
+import type { Sessions } from './agents/ports/sessions.ts';
 import { check } from './usage/acts/check.ts';
+import { cardOf } from './usage/domain/cards.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
 import { measuring } from './usage/acts/measure.ts';
 import { damagedSince, serviceSettings } from './usage/acts/settings.ts';
@@ -43,7 +47,7 @@ import type { Repositories } from './usage/ports/repositories.ts';
 export type Ports = {
   clock: Clock; store: Store; t3: T3; others: Others;
   computer: Computer; containers: Containers; queue: Queue; repositories: Repositories; disk: Disk;
-  person: Person; timers: Timers;
+  person: Person; timers: Timers; sessions: Sessions;
   signs: Signs; brake: Brake; ceilings: Ceilings;
   copies: TidyPorts['copies']; files: TidyPorts['files']; docker: TidyPorts['docker']; packages: TidyPorts['packages']; uses: TidyPorts['uses']; remover: Remover;
   /** The computer as tidying needs it. */
@@ -99,6 +103,32 @@ export function makeApp(given: Ports, zone: string): App {
       await heardOf(ports, name, Array.isArray(next) ? 'answered' : next === 'shut' ? 'shut' : 'silent');
       if (Array.isArray(next)) await hear(ports, name, next, settings, zone);
     }));
+  };
+
+  /** The projects of the folders of the last look, so that git is asked only about a new one. */
+  let projects = new Map<string, string | null>(), newProjects = new Map<string, string | null>();
+  const projectOf = async (folder: string) => {
+    const known = projects.has(folder) ? projects.get(folder)! : newProjects.has(folder) ? newProjects.get(folder)! : (await ports.repositories.of(folder))?.project ?? null;
+    newProjects.set(folder, known);
+    return known;
+  };
+
+  /** Which conversation a session is, by its card, and what the newest minute calls it. */
+  const sessionNames = async (minute: Minute | null) => {
+    const names: Record<string, { conversation: string; title: string | null; project: string | null }> = {};
+    const cards = [];
+    for (const session of await ports.store.list('data/sessions')) {
+      const text = await ports.store.read(`data/sessions/${session}`);
+      const card = text === null ? null : cardOf(session, text);
+      if (card) cards.push(card);
+    }
+    // one that rests stands in no minute, and T3 knows its title
+    const titles = cards.length ? await ports.t3.titles(cards.map((card) => card.conversation)) : null;
+    for (const card of cards) {
+      const line = minute?.takers.find((one) => one.on === null && one.conversation === card.conversation);
+      names[card.session] = { conversation: card.conversation, title: titles?.[card.conversation] ?? line?.title ?? null, project: line?.project ?? null };
+    }
+    return names;
   };
 
   /** Looks at the jobs and tells about the computer itself. `seconds`: measured since the last such look. */
@@ -170,6 +200,9 @@ export function makeApp(given: Ports, zone: string): App {
       // asking the system about jobs may take long, so it runs beside the looks, one at a time
       let looking = false;
       let unlooked = 0;
+      // and so does the look at agents that stand
+      let standing = false;
+      let unstood = 0;
       let woke = began - (await ports.clock.passed()).seconds * 1000;
       const tidy = async (settings: Settings, name: string) => {
         // where the repositories are is known from the last reading of the disk
@@ -231,6 +264,15 @@ export function makeApp(given: Ports, zone: string): App {
         await capping(measure, settings);
         await telling(minute, settings);
         unlooked += minute?.seconds ?? 0;
+        unstood += minute?.seconds ?? 0;
+        if (!standing) {
+          standing = true;
+          const seconds = unstood;
+          unstood = 0;
+          sessionNames(minute).then((names) => lookAtAgents({ ...ports, project: projectOf }, seconds, names, settings))
+            .then(async (matters) => tellAgents(ports, matters, settings, settings.name ?? minute?.computer.name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'this computer', zone))
+            .then(() => { [projects, newProjects] = [newProjects, new Map()]; standing = false; }).catch(keep);
+        }
         if (!looking) {
           looking = true;
           aboutComputer(minute, unlooked, settings).then(() => { looking = false; }).catch(keep);
@@ -254,7 +296,8 @@ export function makeApp(given: Ports, zone: string): App {
     typed: async (words) => (words[0] === 'jobs' ? jobs(ports, words.slice(1), zone)
       : words[0] === 'pauses' ? pauses(ports, words.slice(1), zone, (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer')
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
-      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports)], zone) : ask(ports, words, zone)),
+      : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
+      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], zone) : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
     now,
     next,

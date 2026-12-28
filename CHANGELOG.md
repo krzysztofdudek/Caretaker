@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `caretaker agents` shows which agents stand and since when: a limit that is used up, a conversation that does not start in T3, or an ended turn that T3 still shows as running. `--json` gives the same for a program.
+- The next in line hears about each of these once, and once that it is over. This is on. `"tell": { "agents": false }` switches the words off and keeps the list.
+- When the thread that is next in line stands too, you get a system notification instead. Where the computer shows none, the words wait until the thread can read, and `caretaker check` says so.
+- With `look_at`, a limit that two computers on one account both see is told once, when its hour is known.
+- `"agents": { "limit": true, "start_minutes": 10, "turn_minutes": 3 }` sets what is looked for. `false` or `null` switches one off.
+- `caretaker check` says when the records of claude or codex, or T3's turns, have not been understood for a while.
+
+### Fixed
+
+- On a full disk, a word about the computer could repeat every minute or get lost.
+
 ## 0.3.0 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

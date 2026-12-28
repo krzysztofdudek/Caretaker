@@ -52,7 +52,13 @@ export function heardOf(ports: TellPorts, name: string, answer: 'answered' | 'sh
   });
 }
 
-const keep = (ports: TellPorts, word: Said, zone: string): Promise<void> => {
-  const kept: Kept = { id: word.id, at: new Date(word.at).toISOString(), since: moment(word.at, zone, false), text: word.text, bare: word.bare, over: null, once: true };
-  return save(ports.store, `${WAITING}/${word.id}.json`, kept);
+const keep = async (ports: TellPorts, word: Said, zone: string): Promise<void> => {
+  const id = word.ends ?? word.id;
+  const file = `${WAITING}/${id}.json`;
+  const at = new Date(word.at).toISOString();
+  const before = word.ends === undefined ? null : await load<Kept | null>(ports, file, null);
+  const kept: Kept = before
+    ? { ...before, text: word.text, bare: word.bare, over: at }
+    : { id, at, since: moment(word.at, zone, false), text: word.text, bare: word.bare, over: word.ends === undefined ? null : at, once: true, ...(word.limit ? { limit: word.limit } : {}) };
+  await save(ports.store, file, kept);
 };

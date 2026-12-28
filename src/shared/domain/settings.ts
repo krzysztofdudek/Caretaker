@@ -9,7 +9,7 @@ export type Settings = {
   /** null: the computer's own name. */
   name: string | null;
   measure: { programs: boolean; disk: boolean };
-  tell: { agent: boolean | Agent[]; next: boolean; jobs: boolean; disk: boolean; pause: boolean };
+  tell: { agent: boolean | Agent[]; next: boolean; jobs: boolean; disk: boolean; pause: boolean; agents: boolean };
   then: Then;
   limits: { cores: number; memory_gb: number; memory_left_percent: number; disk_free_gb: number; disk_grown_gb: number };
   folders: string[];
@@ -25,6 +25,8 @@ export type Settings = {
   /** null takes a ceiling off. */
   ceilings: { programs: number | null };
   queue: { out: boolean };
+  /** Which matters of agents that stand are looked for, and after how long; false or null switches one off. */
+  agents: { limit: boolean | null; start_minutes: number | false | null; turn_minutes: number | false | null };
 };
 
 export type Mode = 'on' | 'off' | 'log';
@@ -34,7 +36,7 @@ export type Means = { after_minutes: number | null; failed: string; over: string
 export const DEFAULTS: Settings = {
   name: null,
   measure: { programs: true, disk: true },
-  tell: { agent: true, next: true, jobs: true, disk: true, pause: true },
+  tell: { agent: true, next: true, jobs: true, disk: true, pause: true, agents: true },
   then: null,
   limits: { cores: 3, memory_gb: 4, memory_left_percent: 10, disk_free_gb: 40, disk_grown_gb: 5 },
   folders: [],
@@ -49,6 +51,7 @@ export const DEFAULTS: Settings = {
   // not switched on until tried live: docs/pausing.md, part 8
   ceilings: { programs: null },
   queue: { out: true },
+  agents: { limit: true, start_minutes: 10, turn_minutes: 3 },
 };
 
 export type Checked = { settings: Settings } | { wrong: string };
@@ -136,10 +139,13 @@ const mode = must('"on", "off" or "log"', (v): v is Mode => v === 'on' || v === 
 const unproven = must('"off" or "log"', (v): v is Exclude<Mode, 'on'> => v === 'off' || v === 'log');
 const some = must('a number of 1 or more, or null', (v): v is number | null => v === null || (Number.isInteger(v) && (v as number) >= 1));
 
+const onOff = must('true, false or null', (v): v is boolean | null => v === null || typeof v === 'boolean');
+const minutes = must('a number of 1 or more, false or null', (v): v is number | false | null => v === null || v === false || (typeof v === 'number' && Number.isFinite(v) && v >= 1));
+
 const all = object<Settings>({
   name: orNull(text),
   measure: object<Settings['measure']>({ programs: flag, disk: flag }, DEFAULTS.measure),
-  tell: object<Settings['tell']>({ agent: agents, next: flag, jobs: flag, disk: flag, pause: flag }, DEFAULTS.tell),
+  tell: object<Settings['tell']>({ agent: agents, next: flag, jobs: flag, disk: flag, pause: flag, agents: flag }, DEFAULTS.tell),
   then,
   limits: object<Settings['limits']>({ cores: amount, memory_gb: amount, memory_left_percent: percent, disk_free_gb: amount, disk_grown_gb: amount }, DEFAULTS.limits),
   folders: texts,
@@ -153,6 +159,7 @@ const all = object<Settings>({
   pause: object<Settings['pause']>({ disk_room: mode, processor: unproven, programs: mode, runs: texts, room_percent: percent }, DEFAULTS.pause),
   ceilings: object<Settings['ceilings']>({ programs: some }, DEFAULTS.ceilings),
   queue: object<Settings['queue']>({ out: flag }, DEFAULTS.queue),
+  agents: object<Settings['agents']>({ limit: onOff, start_minutes: minutes, turn_minutes: minutes }, DEFAULTS.agents),
 }, DEFAULTS);
 
 /** Whether this agent is written to; one that is not named by a list is not. */
@@ -186,6 +193,7 @@ export function checkSettings(file: string | null): Checked {
 /** What holds while the file is damaged: what held before; at a start, nothing is told, no door opened, nothing tidied or paused, since what to leave is not known. */
 export const whileDamaged = (before: Settings | null): Settings =>
   before ?? {
-    ...DEFAULTS, tell: { agent: false, next: false, jobs: false, disk: false, pause: false }, door: null, tidy: { ...DEFAULTS.tidy, list: false },
+    ...DEFAULTS, tell: { agent: false, next: false, jobs: false, disk: false, pause: false, agents: false }, door: null, tidy: { ...DEFAULTS.tidy, list: false },
     pause: { ...DEFAULTS.pause, disk_room: 'off', processor: 'off', programs: 'off' }, ceilings: { programs: null }, queue: { out: false },
+    agents: { limit: false, start_minutes: false, turn_minutes: false },
   };

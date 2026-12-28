@@ -37,7 +37,7 @@ test('what is wrong is said, and nothing of the file holds', () => {
 test('while the file is damaged the old settings hold, and at a start nobody is told and no door opens', () => {
   const before = settings('{"limits":{"cores":6}}');
   assert.equal(whileDamaged(before), before);
-  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false, jobs: false, disk: false, pause: false });
+  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false, jobs: false, disk: false, pause: false, agents: false });
   assert.equal(whileDamaged(null).door, null);
 });
 
@@ -59,7 +59,7 @@ test('the last address of the header counts, and only a named one is answered', 
 });
 
 test('`tell.agent` is true, false or a list of agents, and a wrong one is named', () => {
-  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true, jobs: true, disk: true, pause: true });
+  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true, jobs: true, disk: true, pause: true, agents: true });
   assert.equal(wrong('{"tell":{"agent":["clause"]}}'), '`tell.agent` holds "clause", which is no agent: claude, codex, copilot, cursor, antigravity');
   assert.equal(wrong('{"tell":{"agent":"claude"}}'), '`tell.agent` must be true, false or a list of agents');
 });

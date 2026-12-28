@@ -1,6 +1,6 @@
 ---
 name: caretaker
-description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk, what runs by itself, and what could be tidied from the disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, when you set up or check a timer, a cron line, a service or another job that runs on a schedule, or when Caretaker itself does something wrong.
+description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk, what runs by itself, and what could be tidied from the disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, when you want to know whether another agent stands, before you give it work, when you set up or check a timer, a cron line, a service or another job that runs on a schedule, or when Caretaker itself does something wrong.
 ---
 
 # Caretaker
@@ -47,6 +47,17 @@ caretaker pauses                # what was paused, or only written down, with --
 Where the person switched pauses on, a note may say that a command of yours stands still. It goes on by itself in 20 seconds at most, so do not end it. Its limits of time do not stop. When it then fails with "timed out", repeat only what failed, and run fewer things at once.
 
 Where the person set a ceiling of programs, a conversation that reaches it can start nothing more, and commands fail with "Cannot fork" or "Resource temporarily unavailable". Something of yours probably starts itself again and again. End it if you still can, and otherwise tell the person.
+
+## Agents that stand
+
+```sh
+caretaker agents          # who stands, since when and why
+caretaker agents --json   # the same, for a program
+```
+
+It exits with 1 while somebody stands or a limit is used up. Before you give work to another agent, look here: work for an agent whose limit is used up will stand too.
+
+A word from Caretaker about a limit, a start or a turn comes to whoever is next in line. Where it says T3 wakes a conversation by itself, do not write to it. Do not stop or restart anything because of the word alone: tell the person, or do what they asked you to do in such a case.
 
 ## What could be tidied
 

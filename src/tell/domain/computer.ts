@@ -1,5 +1,5 @@
 // The words about the computer itself, its jobs, its disk and others that are silent: docs/tidying-and-jobs.md, part 9. Pure.
-import { madeSince, type Freeing, type Broken, type DiskReading, type Minute, type Place } from '../../shared/domain/forms.ts';
+import { madeSince, type Agent, type Freeing, type Broken, type DiskReading, type Minute, type Place } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Memory } from './judge.ts';
 import { clean, folder, gb, moment } from './words.ts';
@@ -9,7 +9,12 @@ const WAIT_S = 5 * 60, SILENT_S = 45 * 60, DISK_S = 10 * 60;
 const MARGIN = 5, LOWER = 15;
 
 /** A word for the next in line, with names and without. */
-export type Said = { id: string; at: number; text: string; bare: string };
+export type Said = {
+  id: string; at: number; text: string; bare: string;
+  limit?: { agent: Agent; kind: string | null; back: number };
+  /** The id of the word whose matter this one ends. */
+  ends?: string;
+};
 
 type Item = { broken: Broken; told: boolean; wait: number };
 

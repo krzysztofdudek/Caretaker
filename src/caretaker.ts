@@ -2,7 +2,9 @@
 import { statfs } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { localSessions } from './agents/adapters/sessions/local.ts';
 import { makeApp, type Ports } from './app.ts';
+import { cardOf } from './usage/domain/cards.ts';
 import { typed } from './doors/command.ts';
 import { openDoor, type Door } from './doors/http.ts';
 import { linuxBrake } from './pause/adapters/brake/linux.ts';
@@ -45,6 +47,10 @@ const ports: Ports = {
   repositories: gitRepositories({ home }),
   disk: localDisk({ home, now: clock.now }),
   person: realPerson(),
+  sessions: localSessions({
+    home, now: clock.now,
+    cards: async () => (await Promise.all((await store.list('data/sessions')).map(async (session) => cardOf(session, await store.read(`data/sessions/${session}`) ?? '')))).flatMap((card) => card ?? []),
+  }),
   timers: realTimers(),
   signs: mac ? macSigns() : linuxSigns(),
   brake: mac ? macBrake({ clock }) : linuxBrake({ clock }),
