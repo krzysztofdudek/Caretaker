@@ -136,3 +136,16 @@ test('a reading under 12 hours old is not compared with', () => {
   assert.doesNotMatch(at('2030-05-02T02:06:00.000Z'), /IN A DAY|\+/);
   assert.match(at('2030-05-02T02:05:00.000Z'), /IN A DAY/);
 });
+
+test('small places in memory are one line too', () => {
+  const at = (gb: number | null, name: string) => place(gb, { folder: `/tmp/${name}`, in: 'memory' });
+  const { text } = ask('--disk', { ...now, disk: { ...disk, places: [at(0.6, 'big'), at(0.4, 'one'), at(0.1, 'two'), at(null, 'unread')] } });
+  assert.match(text, /In memory, not on the disk:\n.*\/tmp\/big\n.*unread.*\n +0\.5 GB +2 smaller ones$/);
+});
+
+test('a project with a place that has no figure says so, and one without a place says nothing', () => {
+  const places = [...disk.places, place(null, { project: 'alice/films', why_not: 'no time' })];
+  const { text } = ask('--by project', { ...now, disk: { ...disk, places } });
+  assert.match(text, /GB +not known +alice\/films$/m);
+  assert.match(text, /GB +alice\/import$/m);
+});
