@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Before you upgrade
+
+- If other computers ask yours through the door, list their addresses in `door.for`, in `~/.oma/caretaker/config/settings.json`: `"door": {"port": 4747, "names": false, "for": ["192.0.2.7", "2001:db8::7"]}`. Until you do, they get a 404 and see your computer as not answering. Calls from your own computer are still answered.
+- With `"names": true`, titles, projects, folders and names of programs now go only to the computers in `for`. Without `for`, `caretaker check` says that the door gives no names.
+
+### Changed
+
+- `caretaker check` shows what Caretaker itself takes as the mean of the last hour. It says "over its limit" only after an hour of measuring.
+
+### Fixed
+
+- `caretaker check` could say that Caretaker was over its limit right after it started, because it judged the one minute in which it first read the disk.
+- When an agent's hook had not run yet, `caretaker check` told you to install the plugin, also when it was installed. It now says that the hook runs after the first command of a new conversation.
+
 ## 0.1.1 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

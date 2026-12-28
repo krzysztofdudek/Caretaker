@@ -29,6 +29,8 @@ const DISK_SECONDS = 60;
 const DISK_AT_ONCE = 40 * GB;
 /** A look this much after the one before may have a sleep behind it. */
 const LATE_MS = 15_000;
+/** A longer time between two lines has a sleep or a stop in it, and says nothing of what Caretaker takes. */
+const SAMPLE_MOST_S = 5 * 60;
 
 type Conversation = Known & { folder: string | null; sessions: Set<string> };
 
@@ -46,6 +48,19 @@ export function measuring(ports: Measuring) {
   let hour = 0;
   /** Caretaker's own seconds of processor at the line before. */
   let own: number | null = null;
+  /** What Caretaker itself took, a sample a line, for the last hour. */
+  let taken: { at: number; seconds: number; cores: number; memory: number | null }[] = [];
+
+  /** The mean of the last hour, with this sample in it. */
+  function ofHour(at: number, sample: { seconds: number; cores: number; memory: number | null } | null) {
+    taken = [...taken, ...(sample ? [{ at, ...sample }] : [])].filter((one) => at - one.at < HOUR_MS);
+    const mean = (of: (one: (typeof taken)[number]) => number | null) => {
+      const known = taken.filter((one) => of(one) !== null);
+      const seconds = known.reduce((so, one) => so + one.seconds, 0);
+      return seconds ? known.reduce((so, one) => so + of(one)! * one.seconds, 0) / seconds : null;
+    };
+    return { cores: mean((one) => one.cores), memory: mean((one) => one.memory), seconds: taken.reduce((so, one) => so + one.seconds, 0) };
+  }
 
   const conversation = (id: string): Conversation =>
     conversations.get(id) ?? conversations.set(id, { agent: null, title: null, project: null, folder: null, sessions: new Set() }).get(id)!;
@@ -110,9 +125,11 @@ export function measuring(ports: Measuring) {
       }
       const known = await cards();
       const self = look.programs.find((p) => p.number === look.self);
-      const took = self?.cpu === null || self === undefined || own === null || !before ? null : (self.cpu - own) / ((look.at - before.at) / 1000);
+      const passed = before ? (look.at - before.at) / 1000 : 0;
+      const sample = self === undefined || self.cpu === null || own === null || passed < 1 || passed > SAMPLE_MOST_S
+        ? null : { seconds: passed, cores: (self.cpu - own) / passed, memory: self.memory };
       own = self?.cpu ?? null;
-      await ports.store.write('data/alive.json', JSON.stringify({ at: look.at, cores: took, memory: self?.memory ?? null }));
+      await ports.store.write('data/alive.json', JSON.stringify({ at: look.at, ...ofHour(look.at, sample) }));
       tallied(look, known);
       const containers = await ports.containers.running();
       for (const job of await ports.queue.jobs() ?? []) jobs.set(job.run, job);

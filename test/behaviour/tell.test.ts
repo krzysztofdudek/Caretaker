@@ -116,7 +116,7 @@ test('without `then` a notification tells, and a command gets the words', async 
 });
 
 test('a word for elsewhere waits at the door, and `check` misses the computer that does not ask', async () => {
-  const world = await open({ then: 'elsewhere', door: { port: 4747, names: true } });
+  const world = await open({ then: 'elsewhere', door: { port: 4747, names: true, for: ['192.0.2.7'] } });
   const heard = listening(world);
   await to(world, '08:14');
   assert.match(await check(world), /^A word for the next in line has waited since 08:12, and no computer asked for it\.$/m);

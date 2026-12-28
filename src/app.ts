@@ -1,5 +1,5 @@
 import type { Minute, Now, NextAnswer } from './shared/domain/forms.ts';
-import { DEFAULTS, type Settings } from './shared/domain/settings.ts';
+import { admits, DEFAULTS, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
@@ -39,6 +39,8 @@ export type App = {
   /** What the door answers to /now and /next. */
   now(): Promise<Now>;
   next(): Promise<NextAnswer>;
+  /** What the door answers to a path; null for a path it does not have and for a caller the settings do not name. */
+  door(path: string, forwardedFor: string | undefined): Promise<Now | NextAnswer | null>;
 };
 
 const RHYTHM_MS = 5000;
@@ -57,6 +59,13 @@ export function makeApp(given: Ports, zone: string): App {
       if (next) await hear(ports, name, next, settings, zone);
     }));
   };
+
+  const namesTold = async () => tellsNames(await settingsNow(DEFAULTS));
+  const now = async (): Promise<Now> => {
+    const all: Now = { form: 1, minute: await lastMinute(ports.store, ports.clock.now()), disk: await lastDisk(ports.store) };
+    return await namesTold() ? all : withoutNames(all);
+  };
+  const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold()) });
 
   return {
     async run() {
@@ -90,10 +99,11 @@ export function makeApp(given: Ports, zone: string): App {
       }
     },
     typed: async (words) => (typedOf(words).what === 'check' ? check(ports, await troubles(ports), zone) : ask(ports, words, zone)),
-    async now() {
-      const now: Now = { form: 1, minute: await lastMinute(ports.store, ports.clock.now()), disk: await lastDisk(ports.store) };
-      return (await settingsNow(DEFAULTS)).door?.names ? now : withoutNames(now);
+    now,
+    next,
+    async door(path, forwardedFor) {
+      const route = path === '/now' ? now : path === '/next' ? next : null;
+      return route && admits(await settingsNow(DEFAULTS), forwardedFor) ? route() : null;
     },
-    next: async () => ({ form: 1, next: await waiting(ports, (await settingsNow(DEFAULTS)).door?.names ?? false) }),
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkSettings, DEFAULTS, whileDamaged } from '../../src/shared/domain/settings.ts';
+import { admits, checkSettings, DEFAULTS, tellsNames, whileDamaged } from '../../src/shared/domain/settings.ts';
 
 const settings = (file: string | null) => {
   const found = checkSettings(file);
@@ -21,7 +21,7 @@ test('a line that is left out keeps its default beside one that is given', () =>
   const read = settings('{"limits":{"cores":6},"then":{"thread":"Desk"},"door":{"port":4747}}');
   assert.deepEqual(read.limits, { ...DEFAULTS.limits, cores: 6 });
   assert.deepEqual(read.then, { thread: 'Desk' });
-  assert.deepEqual(read.door, { port: 4747, names: false });
+  assert.deepEqual(read.door, { port: 4747, names: false, for: null });
 });
 
 test('what is wrong is said, and nothing of the file holds', () => {
@@ -39,4 +39,21 @@ test('while the file is damaged the old settings hold, and at a start nobody is 
   assert.equal(whileDamaged(before), before);
   assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false });
   assert.equal(whileDamaged(null).door, null);
+});
+
+test('an address is one however it is written, and a wrong one is named', () => {
+  const read = settings('{"door":{"port":4747,"for":["2001:DB8:0:0:0:0:0:7","::ffff:192.0.2.7","::FFFF:C000:208","::"]}}');
+  assert.deepEqual(read.door!.for, ['2001:db8:0:0:0:0:0:7', '192.0.2.7', '192.0.2.8', '0:0:0:0:0:0:0:0']);
+  for (const one of ['192.0.2', '192.0.2.256', '192.0.2.07', '2001:db8::7::1', '2001:db8:7', '1:2:3:4:5:6:7::8', '[2001:db8::7]', '192.0.2.7:443', 'attic.example.net']) {
+    assert.equal(wrong(JSON.stringify({ door: { port: 4747, for: [one] } })), `\`door.for\` holds "${one}", which is no address`);
+  }
+  assert.equal(wrong('{"door":{"port":4747,"for":"192.0.2.7"}}'), '`door.for` must be a list of addresses');
+});
+
+test('the last address of the header counts, and only a named one is answered', () => {
+  const named = settings('{"door":{"port":4747,"for":["192.0.2.7","2001:db8::7"]}}');
+  for (const header of [undefined, '192.0.2.7', '198.51.100.1, 192.0.2.7', '2001:0DB8:0000::0007', '::ffff:192.0.2.7']) assert.equal(admits(named, header), true, header);
+  for (const header of ['', '198.51.100.1', '192.0.2.7, 198.51.100.1', '192.0.2.7,', 'unknown', '2001:db8::8']) assert.equal(admits(named, header), false, header);
+  const nobody = settings('{"door":{"port":4747,"names":true}}');
+  assert.deepEqual([admits(nobody, '192.0.2.7'), admits(nobody, undefined), tellsNames(nobody)], [false, true, false]);
 });

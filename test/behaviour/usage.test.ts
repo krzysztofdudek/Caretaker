@@ -190,6 +190,51 @@ test('check says that it works, and says each thing that does not', async () => 
   assert.equal((await typed(world.app, ['check'])).code, 0);
 });
 
+test('the door answers by the settings of that minute, and `check` says when `names` has nobody to go to', async () => {
+  const world = await open();
+  await world.move({ to: '08:05' });
+  const door = async (door: object, path: string, from?: string) => {
+    const file = JSON.parse((await world.ports.store.read('config/settings.json'))!) as object;
+    await world.ports.store.write('config/settings.json', JSON.stringify({ ...file, door: { port: 4747, ...door } }));
+    return world.app.door(path, from);
+  };
+  const titled = /"title":"Films/;
+  assert.equal(await door({ names: true }, '/now', '192.0.2.7'), null);
+  assert.doesNotMatch(JSON.stringify(await door({ names: true }, '/now')), titled);
+  assert.match(await said(world, 'check'), /^The door gives no names: `names` needs `for`, the addresses that may ask\.$/m);
+  const named = { names: true, for: ['192.0.2.7'] };
+  assert.match(JSON.stringify(await door(named, '/now', '192.0.2.7')), titled);
+  assert.notEqual(await door(named, '/next', '192.0.2.7'), null);
+  assert.equal(await door(named, '/next', '192.0.2.8'), null);
+  assert.equal(await door(named, '/other', '192.0.2.7'), null);
+  assert.doesNotMatch(await said(world, 'check'), /gives no names/);
+});
+
+test('what Caretaker takes is judged over an hour, not over the minute of its first reading', async () => {
+  const world = await open();
+  const { computer } = world.ports;
+  const { look } = computer;
+  let began: number | null = null, at = 0, cpu = 0;
+  // a heavy first minute, then `rate` of a core
+  let rate = 0.005;
+  computer.look = async (what) => {
+    const seen = await look(what);
+    if (!seen) return seen;
+    began ??= seen.at;
+    cpu += (seen.at - (at || seen.at)) / 1000 * (seen.at - began <= 60_000 ? 0.08 : rate);
+    at = seen.at;
+    return { ...seen, programs: seen.programs.map((p) => (p.number === seen.self ? { ...p, cpu } : p)) };
+  };
+  const over = /over its limit/;
+  await world.move({ to: '08:02' });
+  assert.doesNotMatch(await said(world, 'check'), over);
+  await world.move({ to: '09:05' });
+  assert.doesNotMatch(await said(world, 'check'), over);
+  rate = 0.04;
+  await world.move({ to: '10:10' });
+  assert.match(await said(world, 'check'), over);
+});
+
 test('a small past written by hand is what the service writes itself', async () => {
   const world = await open();
   await world.move({ to: '08:05' });

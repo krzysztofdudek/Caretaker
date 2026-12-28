@@ -4,8 +4,8 @@ import { GB, type Settings } from '../../shared/domain/settings.ts';
 
 export const VERSION = '0.1.1';
 
-/** What the service leaves each minute to say that it runs, and what it takes itself. */
-export type Alive = { at: number; cores: number | null; memory: number | null };
+/** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
+export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
 export type Damaged = { wrong: string; since: number };
 
 export type Seen = {
@@ -30,6 +30,8 @@ export type Seen = {
 const OLD_MS = 3 * 60_000;
 const DISK_OLD_MS = 2 * 3_600_000;
 const START_MS = 60_000;
+/** What counts as an hour: its lines come at the minute, a little early or late. */
+const HOUR_SECONDS = 58 * 60;
 
 export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   const { at, zone, settings, alive, minute, disk, damaged } = seen;
@@ -58,11 +60,12 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   if (off.length) also.push(`Switched off: ${off.join(', ')}.`);
   const own = alive && alive.cores !== null && alive.memory !== null
     ? `${(alive.cores * 100).toFixed(1)} % of a core and ${Math.round(alive.memory / 1024 ** 2)} MB` : null;
-  if (own && (alive!.cores! > 0.02 || alive!.memory! > 150 * 1024 ** 2)) also.push(`That is over its limit of 2 % of a core and 150 MB.`);
+  if (own && (alive!.seconds ?? 0) >= HOUR_SECONDS && (alive!.cores! > 0.02 || alive!.memory! > 150 * 1024 ** 2)) also.push(`That is over its limit of 2 % of a core and 150 MB.`);
+  if (settings.door?.names && !settings.door.for?.length) also.push('The door gives no names: `names` needs `for`, the addresses that may ask.');
   for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
   for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {
-    if (!seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has never run. Install the plugin${agent === 'codex' ? '; in Codex allow the hook under /hooks' : ''}.`);
+    if (!seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation${agent === 'codex' ? '; in Codex allow it under /hooks' : ''}.`);
   }
 
   if (wrong.length) return { text: [...wrong, ...also].join('\n'), code: 1 };

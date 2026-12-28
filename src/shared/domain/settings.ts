@@ -1,3 +1,5 @@
+import { addressOf } from './address.ts';
+
 export const GB = 1024 ** 3;
 
 export type Then = null | 'elsewhere' | { thread: string } | { command: string };
@@ -14,7 +16,7 @@ export type Settings = {
   machines: Record<string, { address: string; program: string }>;
   host: string | null;
   look_at: Record<string, string>;
-  door: null | { port: number; names: boolean };
+  door: null | { port: number; names: boolean; for: string[] | null };
 };
 
 export const DEFAULTS: Settings = {
@@ -48,6 +50,12 @@ const amount = must('a number of 0 or more', (v): v is number => typeof v === 'n
 const percent = must('a number from 0 to 100', (v): v is number => typeof v === 'number' && v >= 0 && v <= 100);
 const port = must('a port from 1 to 65535', (v): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 65535);
 const texts = must('a list of texts', (v): v is string[] => Array.isArray(v) && v.every(isText));
+
+const addresses: Check<string[]> = (value, at) => {
+  if (!Array.isArray(value) || !value.every(isText)) return { wrong: `\`${at}\` must be a list of addresses` };
+  const wrong = value.find((one) => addressOf(one) === null);
+  return wrong === undefined ? { value: value.map((one) => addressOf(one)!) } : { wrong: `\`${at}\` holds "${wrong}", which is no address` };
+};
 
 const orNull = <T>(check: Check<T>): Check<T | null> => (value, at) => (value === null ? { value } : check(value, at));
 
@@ -106,8 +114,19 @@ const all = object<Settings>({
   machines: named(object<{ address: string; program: string }>({ address: text, program: text }, {})),
   host: orNull(text),
   look_at: named(text),
-  door: orNull(object<{ port: number; names: boolean }>({ port, names: flag }, { names: false })),
+  door: orNull(object<NonNullable<Settings['door']>>({ port, names: flag, for: orNull(addresses) }, { names: false, for: null })),
 }, DEFAULTS);
+
+/** Titles go only to named computers, so \`names\` without them says nothing. */
+export const tellsNames = ({ door }: Settings) => door !== null && door.names && !!door.for?.length;
+
+/** Whether the door answers a call with this \`X-Forwarded-For\`; one without the header comes from this computer. */
+export function admits({ door }: Settings, forwardedFor: string | undefined): boolean {
+  if (forwardedFor === undefined) return true;
+  // what stands before the last address came from the caller
+  const from = addressOf(forwardedFor.split(',').at(-1)!.trim());
+  return from !== null && !!door?.for?.includes(from);
+}
 
 /** The settings from the text of settings.json; null when there is no file. */
 export function checkSettings(file: string | null): Checked {
