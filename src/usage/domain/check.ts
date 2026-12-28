@@ -1,0 +1,72 @@
+// The sentences of `caretaker check`: docs/design.md, part 4.
+import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
+import { GB, type Settings } from '../../shared/domain/settings.ts';
+
+export const VERSION = '0.1.0';
+
+/** What the service leaves each minute to say that it runs, and what it takes itself. */
+export type Alive = { at: number; cores: number | null; memory: number | null };
+export type Damaged = { wrong: string; since: number };
+
+export type Seen = {
+  at: number;
+  zone: string;
+  system: 'linux' | 'mac';
+  /** The program that looking at the computer lacks. */
+  lacks: string | null;
+  settings: Settings;
+  damaged: Damaged | null;
+  alive: Alive | null;
+  minute: Minute | null;
+  disk: DiskReading | null;
+  /** The agents whose hook has left a card. */
+  hooked: Agent[];
+  /** The other computers that did not answer, name and address. */
+  silent: [name: string, address: string][];
+  /** What the telling says does not work. */
+  telling: string[];
+};
+
+const OLD_MS = 3 * 60_000;
+const DISK_OLD_MS = 2 * 3_600_000;
+const START_MS = 60_000;
+
+export function checked(seen: Seen): { text: string; code: 0 | 1 } {
+  const { at, zone, settings, alive, minute, disk, damaged } = seen;
+  const clock = (ms: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+  const wrong: string[] = [];
+  const runs = alive !== null && at - alive.at <= OLD_MS;
+  const why = seen.system === 'mac' ? 'launchctl print gui/$(id -u)/dev.oma.caretaker' : 'systemctl --user status caretaker';
+  if (!runs) wrong.push(`The service does not run. \`${why}\` says why.`);
+  else if (seen.lacks) wrong.push(`How much memory the programs hold is not known: ${seen.lacks} is not there.`);
+  else if (!minute) wrong.push('The service runs, but has written no line yet.');
+  else if (at - Date.parse(minute.at) > OLD_MS) wrong.push(`The service runs, but has written no line since ${clock(Date.parse(minute.at))}.`);
+  if (damaged) wrong.push(`settings.json: ${damaged.wrong}. The settings from before ${clock(damaged.since)} hold.`);
+  if (!seen.lacks && minute && minute.computer.memory_used === null) wrong.push('How much memory the programs hold is not known.');
+  if (minute && minute.computer.cpu === null) wrong.push('How much processor the programs take is not known.');
+  const diskOld = runs && settings.measure.disk && (disk ? at - Date.parse(disk.at) > DISK_OLD_MS : minute !== null && at - Date.parse(minute.at) <= OLD_MS && minute.seconds >= START_MS / 1000);
+  if (diskOld) wrong.push(disk ? `The disk was last read at ${clock(Date.parse(disk.at))}.` : 'The disk has not been read yet.');
+  wrong.push(...seen.telling);
+
+  const also: string[] = [];
+  const off = [
+    !settings.measure.programs && 'measuring the programs',
+    !settings.measure.disk && 'reading the disk',
+    !settings.tell.agent && 'writing to the agent',
+    !settings.tell.next && 'telling the next in line',
+  ].filter((one) => one !== false);
+  if (off.length) also.push(`Switched off: ${off.join(', ')}.`);
+  const own = alive && alive.cores !== null && alive.memory !== null
+    ? `${(alive.cores * 100).toFixed(1)} % of a core and ${Math.round(alive.memory / 1024 ** 2)} MB` : null;
+  if (own && (alive!.cores! > 0.02 || alive!.memory! > 150 * 1024 ** 2)) also.push(`That is over its limit of 2 % of a core and 150 MB.`);
+  for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
+  if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
+  for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {
+    if (!seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has never run. Install the plugin${agent === 'codex' ? '; in Codex allow the hook under /hooks' : ''}.`);
+  }
+
+  if (wrong.length) return { text: [...wrong, ...also].join('\n'), code: 1 };
+  const last = `Last minute ${clock(Date.parse(minute!.at))}${disk ? `, disk ${clock(Date.parse(disk.at))}` : ''}.`;
+  const works = `Caretaker ${VERSION} works on ${minute!.computer.name}. ${last}${own ? ` It takes ${own}.` : ''}`;
+  return { text: [works, ...also].join('\n'), code: 0 };
+}

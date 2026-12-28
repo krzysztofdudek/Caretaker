@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "command": "sh ./hooks/note.sh cursor",
+        "matcher": "Shell",
+        "timeout": 10
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "sh ./hooks/note.sh cursor",
+        "matcher": "Shell",
+        "timeout": 10
+      }
+    ]
+  }
+}

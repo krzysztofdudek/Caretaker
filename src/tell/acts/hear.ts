@@ -1,0 +1,50 @@
+import type { Next } from '../../shared/domain/forms.ts';
+import type { Settings } from '../../shared/domain/settings.ts';
+import { deliver, settle } from './deliver.ts';
+import { DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
+
+type Told = Record<string, { matter: boolean; end: boolean; seen: number }>;
+
+const FORGOTTEN_MS = 7 * 86_400_000;
+
+// what another computer says is other people's text
+const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 2000);
+
+/** Passes on what waits on the computer `name` and has not been told here yet: the matter once, its end once. */
+export function hear(ports: TellPorts, name: string, next: Next[], settings: Settings, zone: string): Promise<void> {
+  return inTurn(ports.store, async () => {
+    const then = settings.then;
+    if (then === 'elsewhere' || !settings.tell.next) return;
+    const told = await load<Told>(ports, HEARD_ELSEWHERE, {});
+    const now = ports.clock.now();
+    for (const word of next) {
+      const key = `${name}|${word.id}`;
+      const one = (told[key] ??= { matter: false, end: false, seen: now });
+      one.seen = now;
+      // a matter that was over before it was told is not told
+      if (word.over ? !one.matter || one.end : one.matter) continue;
+      const text = line(word.text).replace(/^Caretaker, a program: /, `Caretaker on ${line(name)}, a program: `);
+      const part = word.over ? 'end' : 'matter';
+      if (!await deliver(ports, then, `${key}|${part}`, text, zone)) continue;
+      one[part] = true;
+      await save(ports.store, HEARD_ELSEWHERE, told);
+      await settle(ports, `${key}|${part}`);
+    }
+    for (const [key, one] of Object.entries(told)) if (now - one.seen > FORGOTTEN_MS) delete told[key];
+    await save(ports.store, HEARD_ELSEWHERE, told);
+    await forgetEnded(ports, name, next);
+  });
+}
+
+/** A matter that ended before it arrived is not tried any more. */
+async function forgetEnded(ports: TellPorts, name: string, next: Next[]): Promise<void> {
+  const state = await load<Delivery>(ports, DELIVERY, noDelivery());
+  const ended = next.filter((word) => word.over).map((word) => `${name}|${word.id}|matter`)
+    .filter((key) => key in state.failed || key in state.unsure);
+  if (!ended.length) return;
+  for (const key of ended) {
+    delete state.failed[key];
+    delete state.unsure[key];
+  }
+  await save(ports.store, DELIVERY, state);
+}

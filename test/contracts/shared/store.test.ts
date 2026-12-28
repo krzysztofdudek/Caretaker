@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import { simulatedStore } from '../../../sim/ports/shared/store.ts';
+import { fileStore } from '../../../src/shared/adapters/store/files.ts';
+import { Fault } from '../../../src/shared/domain/fault.ts';
+import type { Store } from '../../../src/shared/ports/store.ts';
+import { contract, type Case } from '../../driver/contract.ts';
+
+/** A store, and a way to leave a line cut in half in it, as a fall would. */
+type Rig = { store: Store; cut: (name: string, text: string) => Promise<void> };
+
+const suite = (it: Case<Rig>) => {
+  test(...it('what was written is read whole, and what is not there is null', async ({ store }) => {
+    assert.equal(await store.read('data/disk.json'), null);
+    await store.write('data/disk.json', 'one');
+    await store.write('data/disk.json', 'two');
+    assert.equal(await store.read('data/disk.json'), 'two');
+  }));
+  test(...it('lines follow each other, also after one that was cut', async ({ store, cut }) => {
+    await store.append('data/minutes/a.jsonl', '1');
+    await store.append('data/minutes/a.jsonl', '2');
+    assert.equal(await store.read('data/minutes/a.jsonl'), '1\n2\n');
+    await cut('data/minutes/b.jsonl', '{"at":');
+    await store.append('data/minutes/b.jsonl', '3');
+    assert.equal(await store.read('data/minutes/b.jsonl'), '{"at":\n3\n');
+  }));
+  test(...it('a folder lists its names in order, and one that is not there lists none', async ({ store }) => {
+    assert.deepEqual(await store.list('data/notes'), []);
+    await store.write('data/notes/b', '');
+    await store.write('data/notes/a', '');
+    assert.deepEqual(await store.list('data/notes'), ['a', 'b']);
+    assert.deepEqual(await store.list('data'), ['notes']);
+  }));
+  test(...it('a move says whether it was still there', async ({ store }) => {
+    await store.write('data/notes/a', 'note');
+    assert.equal(await store.move('data/notes/a', 'data/heard/a'), true);
+    assert.equal(await store.move('data/notes/a', 'data/heard/a'), false);
+    assert.equal(await store.read('data/heard/a'), 'note');
+    await store.remove('data/heard/a');
+    await store.remove('data/heard/a');
+    assert.equal(await store.read('data/heard/a'), null);
+  }));
+  test(...it('a name that leads out is a fault', async ({ store }) => {
+    for (const name of ['../x', 'data/../../x', '/etc/x', '']) await assert.rejects(store.write(name, 'x'), Fault, name);
+  }));
+};
+
+contract('simulated', 'store', () => {
+  const store = simulatedStore();
+  return { store, cut: async (name, text) => { store.files.set(name, text); } };
+}, suite);
+
+contract('real', 'store', async (t: TestContext) => {
+  const root = await mkdtemp(join(tmpdir(), 'caretaker-store-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = fileStore(root);
+  return {
+    store,
+    cut: async (name, text) => {
+      await store.write(name, '');
+      await writeFile(join(root, name), text);
+    },
+  };
+}, suite);

@@ -1,0 +1,234 @@
+// Who takes what: the examples of test/saved/marks.json, and the rows of the day of docs/architecture.md, part 6.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { datedStore } from '../../sim/hook.ts';
+import { openWorld, type World } from '../../sim/world.ts';
+import { busyDay } from '../../sim/worlds/busy-day.ts';
+import { typed } from '../../src/doors/command.ts';
+import type { DiskReading, Minute, Taker } from '../../src/shared/domain/forms.ts';
+import { GB } from '../../src/shared/domain/settings.ts';
+import { cardOf } from '../../src/usage/domain/cards.ts';
+import { commandOf } from '../../src/usage/domain/command.ts';
+import type { Program } from '../../src/usage/domain/forms.ts';
+import { agentOf, owners } from '../../src/usage/domain/whose.ts';
+import saved from '../saved/marks.json' with { type: 'json' };
+
+test('an agent is known by the first word of its command', () => {
+  for (const one of saved.agents) {
+    const told = commandOf(one.argv, one.file ?? null);
+    assert.deepEqual({ ...told, agent: agentOf(told) }, { name: one.name, script: one.script, agent: one.agent }, one.what);
+  }
+});
+
+test('a card is read as the hook writes it', () => {
+  for (const one of saved.cards) assert.deepEqual(cardOf(one.card.session, one.text), one.card);
+  assert.equal(cardOf('s-1', 'half a line'), null);
+});
+
+test('a program belongs to the conversation that the table says', () => {
+  for (const one of saved.programs) {
+    const programs: Program[] = one.programs.map((p) => ({
+      number: p.number, parent: p.parent, started: p.started, ...commandOf(p.argv, null), folder: p.folder, group: null,
+      marks: Object.fromEntries(Object.entries(p.marks).filter((mark): mark is [string, string] => mark[1] !== undefined)),
+      cpu: 0, ended: 0, memory: 0, responsible: null,
+    }));
+    const cards = one.cards.map((c) => ({ ...c, agent: c.agent as 'claude' }));
+    const found = owners(programs, cards).get(one.of);
+    assert.equal(found?.conversation ?? null, one.conversation, one.what);
+    assert.equal(found?.terminal ?? false, 'kind' in one && one.kind === 'terminal', one.what);
+  }
+});
+
+const open = () => openWorld({ description: busyDay });
+const json = async <T>(world: World, ...words: string[]) => JSON.parse((await typed(world.app, [...words, '--json'])).text) as T;
+const minute = async (world: World) => (await json<{ minute: Minute }>(world)).minute;
+const disk = async (world: World) => (await json<{ disk: DiskReading }>(world)).disk;
+const lines = async (world: World) => (await world.ports.store.read('data/minutes/2031-03-10.jsonl'))!.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Minute);
+/** The lines of a minute that match, as cores and GB of memory. */
+const taking = (takers: Taker[], match: Partial<Taker>) => takers.filter((t) => Object.entries(match).every(([key, value]) => t[key as keyof Taker] === value))
+  .map((t) => [Math.round(t.cpu! * 10) / 10, Math.round((t.memory! / GB) * 10) / 10]);
+
+test('programs without a conversation stand under their names, and the container under its own', async () => {
+  const world = await open();
+  await world.move({ to: '08:05' });
+  const { takers } = await minute(world);
+  assert.deepEqual(taking(takers, { kind: 'program', title: 'Browser', programs: 6 }), [[0.6, 8]]);
+  assert.deepEqual(taking(takers, { kind: 'program', title: 'Photo Editor' }), [[0.8, 9]]);
+  assert.deepEqual(taking(takers, { kind: 'container', title: 'garden-db', project: 'alice/garden' }), [[0.2, 0.6]]);
+  assert.deepEqual(taking(takers, { kind: 'program', title: 'postgres' }), []);
+});
+
+test('a conversation outside T3 is known by its card, and one of T3 by its title', async () => {
+  const world = await open();
+  await world.move({ to: '09:35' });
+  const { takers } = await minute(world);
+  assert.deepEqual(taking(takers, { conversation: 's-notes', agent: 'claude', project: 'alice/notes', title: null, most: 'python3 index.py' }), [[4, 1.1]]);
+  assert.deepEqual(taking(takers, { conversation: 'thread-films', title: 'Films in order', folder: '/home/alice/trees/films/order', most: 'node run.mjs', programs: 5 }), [[6.2, 2.7]]);
+  const said = (await typed(world.app, [])).text;
+  assert.match(said, /^Attic, the minute to 09:35: /);
+  assert.match(said, /6\.2 +2\.7 GB +2\.0 GB +“Films in order”, claude, alice\/films: node run\.mjs/);
+});
+
+test('what a person types in a terminal of a thread has a line of its own', async () => {
+  const world = await open();
+  await world.move({ to: '10:03' });
+  const { takers } = await minute(world);
+  assert.deepEqual(taking(takers, { kind: 'terminal', conversation: 'thread-films', title: 'Films in order' }), [[5, 1]]);
+  assert.equal(taking(takers, { kind: 'conversation', conversation: 'thread-films' })[0]![0], 0);
+});
+
+test('files in memory are of the memory of whoever wrote them, and a sleep is in no line', async () => {
+  const world = await open();
+  await world.move({ to: '11:58' });
+  const old = (await minute(world)).takers.find((t) => t.conversation === 'thread-letters')!;
+  assert.equal(Math.round(old.memory_files! / GB), 4);
+  assert.deepEqual(taking([old], {}), [[0.6, 7.3]]);
+  await world.move({ to: '13:03' });
+  const written = await lines(world);
+  assert.deepEqual(written.filter((line) => line.at > '2031-03-10T12:00:01' && line.at <= '2031-03-10T13:00:00'), []);
+  assert.ok(written.every((line) => line.seconds <= 60));
+});
+
+test('a job of the queue has its own line, under the conversation that handed it in', async () => {
+  const world = await open();
+  await world.move({ to: '14:15' });
+  const { takers } = await minute(world);
+  assert.deepEqual(taking(takers, { kind: 'job', conversation: 'thread-films', title: 'Films in order', project: 'alice/films', most: 'cargo' }), [[7.8, 3]]);
+  assert.equal(taking(takers, { kind: 'conversation', conversation: 'thread-films' })[0]![0], 0);
+});
+
+test('a free space that falls under 40 GB has the disk read at once', async () => {
+  const world = await open();
+  await world.move({ to: '15:02' });
+  const reading = await disk(world);
+  assert.equal(reading.free, 33 * GB);
+  assert.ok(reading.at >= '2031-03-10T15:00' && reading.at <= '2031-03-10T15:01:01', reading.at);
+  assert.equal(reading.places.find((p) => p.conversation === 'thread-films')!.bytes, 14 * GB);
+  assert.match((await typed(world.app, ['--disk'])).text, /14\.0 GB +\+12\.0 GB +working copy alice\/films, ~\/trees\/films\/order: “Films in order”/);
+});
+
+test('a computer gives out no more than it has, and the printed lines add up to the first line', async () => {
+  const world = await open();
+  for (const hour of ['09:35', '10:03', '11:58', '14:15']) {
+    await world.move({ to: hour });
+    const [first, , ...rows] = (await typed(world.app, [])).text.split('\n');
+    const [, cpu, cores, memory] = /([\d.]+) of (\d+) cores, ([\d.]+) of/.exec(first!)!.map(Number);
+    assert.ok(cpu! <= cores!, first);
+    const lines = rows.slice(1, rows.indexOf('')).map((row) => /^ *([\d.]+) +([\d.]+) GB/.exec(row)!);
+    // each figure is rounded to a tenth
+    for (const [column, total] of [[1, cpu!], [2, memory!]] as const) {
+      const sum = lines.reduce((so, line) => so + Number(line[column]), 0);
+      assert.ok(Math.abs(sum - total) <= 0.05 * (lines.length + 1), `${hour}: the lines add up to ${sum.toFixed(1)} of ${total}`);
+    }
+  }
+});
+
+const said = async (world: World, ...words: string[]) => (await typed(world.app, words)).text;
+
+test('the last hour is the mean of its minutes, and says how much was measured', async () => {
+  const world = await open();
+  await world.move({ to: '13:30' });
+  assert.match(await said(world, '--last', '2h'), /^Attic, the last 2 h, of which 1 h 0 min were measured: /);
+  const { minute: mean } = await json<{ minute: Minute }>(world, '--last', '15m');
+  assert.deepEqual(taking(mean.takers, { conversation: 's-notes' }), [[4, 1.1]]);
+});
+
+test('each hour that is over has its line, which answers for what the minutes no longer do', async () => {
+  const world = await open();
+  await world.move({ to: '10:30' });
+  const hours = (await world.ports.store.read('data/hours/2031-03.jsonl'))!.split('\n').filter(Boolean).map((line) => JSON.parse(line) as Minute);
+  const ten = hours.find((line) => line.at === '2031-03-10T10:00:00.000Z')!;
+  assert.equal(ten.seconds, 3600);
+  // four programs ran for 20 of those 60 minutes
+  assert.deepEqual(taking(ten.takers, { kind: 'conversation', conversation: 'thread-films' }).map(([cpu]) => cpu), [2.1]);
+  assert.match(await said(world, '--last', '30d'), /^Attic, the last 30 d, of which 1\d h \d+ min were measured: /);
+});
+
+test('what is older than it is kept is removed, and a card 30 days after its program ended', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  await store.write('data/minutes/2031-03-07.jsonl', '{}\n');
+  await store.write('data/disk/2030-12.jsonl', `${JSON.stringify({ at: '2030-12-01T00:00:00.000Z' })}\n`);
+  await store.write('data/sessions/s-gone', 'claude\t77\tMon Jan  6 09:00:00 2031\t1925000000\ts-gone\n');
+  await store.write('data/ended.json', JSON.stringify({ 's-gone': Date.parse('2031-02-01T00:00:00Z') }));
+  await world.move({ to: '09:05' });
+  assert.equal(await store.read('data/minutes/2031-03-07.jsonl'), null);
+  assert.equal(await store.read('data/disk/2030-12.jsonl'), null);
+  assert.equal(await store.read('data/sessions/s-gone'), null);
+  assert.notEqual(await store.read('data/sessions/s-notes'), null);
+});
+
+test('a machine that runs Caretaker is shown by its conversations, and what is left of its program in one line', async () => {
+  const world = await open();
+  await world.move({ to: '14:40' });
+  const { takers } = await minute(world);
+  assert.deepEqual(taking(takers, { on: 'Builder', kind: 'conversation', project: 'alice/import' }), [[4, 2]]);
+  assert.deepEqual(taking(takers, { kind: 'machine', title: 'VM Host' }), [[0.5, 8]]);
+  assert.match(await said(world), /VM Host, beside what stands above of Builder/);
+  await world.move({ silent: 'Builder' });
+  await world.move({ to: '14:42' });
+  assert.deepEqual(taking((await minute(world)).takers, { kind: 'program', title: 'VM Host' }), [[4.5, 10]]);
+});
+
+test('check says that it works, and says each thing that does not', async () => {
+  const world = await open();
+  await world.move({ to: '09:35' });
+  const well = await typed(world.app, ['check']);
+  assert.match(well.text, /^Caretaker 0\.1\.0 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.equal(well.code, 0);
+  const before = await world.ports.store.read('config/settings.json');
+  await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');
+  await world.move({ to: '09:37' });
+  const damaged = await typed(world.app, ['check']);
+  assert.match(damaged.text, /settings\.json: `limits\.core` is no setting\. The settings from before 09:3\d hold\./);
+  assert.equal(damaged.code, 1);
+  // the settings from before hold: the machine is still asked
+  await world.move({ to: '14:40' });
+  assert.equal(taking((await minute(world)).takers, { on: 'Builder', kind: 'conversation' }).length, 1);
+  await world.ports.store.write('config/settings.json', before!);
+  await world.move({ to: '14:42' });
+  assert.equal((await typed(world.app, ['check'])).code, 0);
+});
+
+test('a small past written by hand is what the service writes itself', async () => {
+  const world = await open();
+  await world.move({ to: '08:05' });
+  const written = await lines(world);
+  const byHand = written.find((line) => line.at === '2031-03-10T07:30:00.000Z')!;
+  const itself = written.at(-1)!;
+  assert.deepEqual(Object.keys(byHand), Object.keys(itself));
+  assert.deepEqual(Object.keys(byHand.computer), Object.keys(itself.computer));
+  for (const taker of byHand.takers) {
+    const same = itself.takers.find((t) => t.kind === taker.kind && t.title === taker.title)!;
+    assert.deepEqual(Object.keys(taker).sort(), Object.keys(same).sort());
+    assert.deepEqual([taker.most, taker.programs, ...taking([taker], {})], [same.most, same.programs, ...taking([same], {})], taker.title!);
+  }
+});
+
+test('a full disk loses the line, and the service goes on and still tells what it can', async () => {
+  let full = false;
+  const under = datedStore(() => 0);
+  const room = <T>(write: () => Promise<T>) => (full ? Promise.reject(Object.assign(new Error('no space'), { code: 'ENOSPC' })) : write());
+  const world = await openWorld({
+    description: busyDay,
+    real: { store: { ...under, write: (name, text) => room(() => under.write(name, text)), append: (name, line) => room(() => under.append(name, line)) } },
+  });
+  await world.move({ to: '08:25' });
+  full = true;
+  await world.move({ to: '08:40' });
+  assert.equal((await lines(world)).at(-1)!.at, '2031-03-10T08:25:00.000Z');
+  full = false;
+  await world.move({ to: '08:42' });
+  assert.equal((await lines(world)).at(-1)!.at, '2031-03-10T08:42:00.000Z');
+});
+
+test('check words what to do by the system, and names the program that a Mac lacks', async () => {
+  const world = await open();
+  const computer = world.ports.computer as unknown as { system: 'mac'; lacks: string | null };
+  computer.system = 'mac';
+  computer.lacks = 'python3';
+  await world.move({ to: '08:05' });
+  assert.match(await said(world, 'check'), /^How much memory the programs hold is not known: python3 is not there\./);
+  await world.ports.store.remove('data/alive.json');
+  assert.match(await said(world, 'check'), /^The service does not run\. `launchctl print /);
+});

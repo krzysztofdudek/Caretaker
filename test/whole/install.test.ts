@@ -1,0 +1,105 @@
+// install/up, install/check and install/off in a home folder of their own, with stand-ins for the system's service
+// managers, so that no service starts. The stand-in writes what a service that just started would have written.
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { program } from '../driver/program.ts';
+
+const STARTED = `
+data="$HOME/.oma/caretaker/data"
+now=$(($(date +%s) * 1000))
+at=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+mkdir -p "$data/minutes"
+echo "$now$$" >"$data/began"
+echo "{\\"at\\":$now,\\"cores\\":0.004,\\"memory\\":68157440}" >"$data/alive.json"
+echo "{\\"at\\":\\"$at\\",\\"seconds\\":10,\\"computer\\":{\\"name\\":\\"Attic\\",\\"cpu\\":1,\\"memory_used\\":1,\\"machine\\":false},\\"takers\\":[]}" >"$data/minutes/\${at%T*}.jsonl"
+echo "{\\"at\\":\\"$at\\",\\"total\\":1,\\"free\\":1,\\"places\\":[]}" >"$data/disk.json"
+`;
+
+function computer(t: TestContext, { system = 'Linux', node = '' } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'caretaker-install-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const stand = join(home, 'stand-ins');
+  mkdirSync(stand);
+  const standIn = (name: string, body: string) => {
+    writeFileSync(join(stand, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(stand, name), 0o755);
+  };
+  const called = join(home, 'called');
+  standIn('uname', `echo ${system}`);
+  standIn('systemctl', `echo "systemctl $*" >>"${called}"\ncase "$*" in *restart*) ${STARTED} ;; esac`);
+  standIn('launchctl', `echo "launchctl $*" >>"${called}"\ncase "$1" in bootstrap) ${STARTED} ;; esac`);
+  if (node) standIn('node', node);
+  const env = { HOME: home, XDG_CONFIG_HOME: '', PATH: `${stand}:${dirname(process.execPath)}:/usr/bin:/bin`, CARETAKER_WAIT: '5' };
+  const oma = join(home, '.oma', 'caretaker');
+  return {
+    home, oma, standIn,
+    run: (script: string, ...args: string[]) => program(script, args, { env }),
+    called: () => (existsSync(called) ? readFileSync(called, 'utf8') : ''),
+    read: (...path: string[]) => readFileSync(join(home, ...path), 'utf8'),
+    has: (...path: string[]) => existsSync(join(home, ...path)),
+    write: (path: string, text: string) => {
+      mkdirSync(dirname(join(home, path)), { recursive: true });
+      writeFileSync(join(home, path), text);
+    },
+  };
+}
+const UNIT = '.config/systemd/user/caretaker.service';
+
+test('up installs it for the user and ends like check, a second time brings it anew, and off takes it away', async (t) => {
+  const c = computer(t);
+  for (const name of ['docker', 't3', 'lease']) c.standIn(name, 'exit 0');
+  const up = await c.run('install/up');
+  assert.equal(up.code, 0, up.stderr + up.stdout);
+  const path = /^Environment="PATH=(.*)"$/m.exec(c.read(UNIT))![1]!.split(':');
+  assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
+  assert.match(up.stdout, /^Caretaker 0\.1\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.0 works on Attic\. /);
+  assert.equal(statSync(c.oma).mode & 0o777, 0o700);
+  assert.match(c.read(UNIT), /^ExecStart="\/.*node[^"]*" .*"\/.*\/program\/src\/caretaker\.ts" --service$/m);
+  assert.match(c.called(), /daemon-reload\nsystemctl --user enable caretaker\.service\nsystemctl --user restart caretaker\.service\n/);
+  c.write('.oma/caretaker/config/settings.json', '{"name":"Attic"}');
+  assert.equal((await c.run('install/up')).code, 0);
+  assert.equal(c.read('.oma/caretaker/config/settings.json'), '{"name":"Attic"}');
+  assert.equal((await c.run('install/check')).code, 0);
+  c.write('.oma/caretaker/data/notes/a1', 'words');
+
+  const off = await c.run('install/off');
+  assert.equal(off.stdout, 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.\n');
+  assert.match(c.called(), /disable --now caretaker\.service/);
+  assert.deepEqual([c.has(UNIT), c.has('.local/bin/caretaker'), c.has('.oma/caretaker/program'), c.has('.oma/caretaker/data/notes')], [false, false, false, false]);
+  assert.ok(c.has('.oma/caretaker/config/settings.json') && c.has('.oma/caretaker/data/minutes'));
+  assert.equal((await c.run('install/check')).code, 1);
+});
+
+test('the folder of the command is an argument, and one of the person is not written over', async (t) => {
+  const c = computer(t);
+  c.write('tools/caretaker', 'mine\n');
+  const refused = await c.run('install/up', join(c.home, 'tools'));
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /tools\/caretaker is there and Caretaker did not make it\. Nothing was changed\./);
+  assert.deepEqual([c.read('tools/caretaker'), c.has('.oma'), c.has(UNIT), c.called().includes('restart')], ['mine\n', false, false, false]);
+  rmSync(join(c.home, 'tools', 'caretaker'));
+  assert.equal((await c.run('install/up', join(c.home, 'tools'))).code, 0);
+  assert.ok(c.has('tools/caretaker'));
+});
+
+test('an old Node is named and nothing is changed', async (t) => {
+  const c = computer(t, { node: 'echo 22' });
+  const up = await c.run('install/up');
+  assert.equal(up.code, 1);
+  assert.match(up.stderr, /needs Node 24, and .*node is version 22\. Nothing was changed\./);
+  assert.equal(c.has('.oma'), false);
+});
+
+test('on a Mac launchd starts node itself', async (t) => {
+  const c = computer(t, { system: 'Darwin' });
+  const up = await c.run('install/up');
+  assert.equal(up.code, 0, up.stderr + up.stdout);
+  const plist = c.read('Library/LaunchAgents/dev.oma.caretaker.plist');
+  assert.match(plist, /<key>ProgramArguments<\/key><array>\n +<string>\/[^<]*node[^<]*<\/string>/);
+  assert.match(c.called(), /launchctl bootstrap gui\/\d+ /);
+  await c.run('install/off');
+  assert.equal(c.has('Library/LaunchAgents/dev.oma.caretaker.plist'), false);
+});

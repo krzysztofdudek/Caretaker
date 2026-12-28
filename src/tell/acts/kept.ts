@@ -1,0 +1,52 @@
+// What `tell`, `hear` and `troubles` keep in the store, and the one turn they take at it.
+import type { Clock } from '../../shared/ports/clock.ts';
+import type { Store } from '../../shared/ports/store.ts';
+import type { T3 } from '../../shared/ports/t3.ts';
+import type { Person } from '../ports/person.ts';
+
+export type TellPorts = { clock: Clock; store: Store; t3: T3; person: Person };
+
+export const MATTERS = 'data/matters.json';
+export const DELIVERY = 'data/delivery.json';
+export const HEARD_ELSEWHERE = 'data/heard-elsewhere.json';
+export const ASKED = 'data/asked';
+export const WAITING = 'data/next';
+
+/** A word for the next in line while it waits for another computer to ask. */
+export type Kept = { id: string; at: string; since: string; text: string; bare: string; over: string | null };
+
+export type Delivery = {
+  /** When a word first did not arrive, by its key. */
+  failed: Record<string, number>;
+  /** A sending to a thread that may or may not have arrived. */
+  unsure: Record<string, { thread: string; text: string; at: number }>;
+  trouble: { then: string; since: number; said: string } | null;
+};
+
+export const noDelivery = (): Delivery => ({ failed: {}, unsure: {}, trouble: null });
+
+/** A damaged file is put aside and it begins anew. */
+export async function load<T>(ports: { store: Store; clock: Clock }, file: string, otherwise: T): Promise<T> {
+  const text = await ports.store.read(file);
+  if (text === null) return otherwise;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // whatever cannot be read as JSON is damaged
+    await ports.store.move(file, `${file}.damaged-${ports.clock.now()}`);
+    return otherwise;
+  }
+}
+
+export const save = (store: Store, file: string, value: unknown): Promise<void> => store.write(file, JSON.stringify(value));
+
+const turns = new WeakMap<Store, Promise<unknown>>();
+
+/** One after another, so that a slow sending and the next minute never write over each other. */
+export function inTurn<T>(store: Store, work: () => Promise<T>): Promise<T> {
+  const turn = (turns.get(store) ?? Promise.resolve()).then(work);
+  turns.set(store, turn.catch(() => {
+    // the next turn comes also after one that failed, whose failure goes to its own caller
+  }));
+  return turn;
+}

@@ -1,0 +1,933 @@
+{
+ "about": "Examples in which measuring and the hook meet: docs/architecture.md, parts 3 and 5. Starts and times are in seconds since 1970. A line of null means that no line fits. In programs, argv is the command and file the path of the program's file, where the two matter.",
+ "agents": [
+  {
+   "what": "claude by its first word, though its file is named after its version",
+   "argv": [
+    "claude",
+    "--resume"
+   ],
+   "file": "/home/alice/.local/share/claude/versions/2.1.0",
+   "name": "claude",
+   "script": null,
+   "agent": "claude"
+  },
+  {
+   "what": "claude's file run under another first word is no agent",
+   "argv": [
+    "ugrep",
+    "-r",
+    "todo"
+   ],
+   "file": "/home/alice/.local/share/claude/versions/2.1.0",
+   "name": "ugrep",
+   "script": null,
+   "agent": null
+  },
+  {
+   "what": "codex",
+   "argv": [
+    "/usr/local/bin/codex"
+   ],
+   "file": "/usr/local/bin/codex",
+   "name": "codex",
+   "script": null,
+   "agent": "codex"
+  },
+  {
+   "what": "an interpreter with the script codex",
+   "argv": [
+    "node",
+    "/usr/local/bin/codex"
+   ],
+   "name": "node",
+   "script": "/usr/local/bin/codex",
+   "agent": "codex"
+  },
+  {
+   "what": "an interpreter with the script codex.js",
+   "argv": [
+    "node",
+    "--no-warnings",
+    "/usr/lib/codex/codex.js"
+   ],
+   "name": "node",
+   "script": "/usr/lib/codex/codex.js",
+   "agent": "codex"
+  },
+  {
+   "what": "copilot",
+   "argv": [
+    "copilot"
+   ],
+   "name": "copilot",
+   "script": null,
+   "agent": "copilot"
+  },
+  {
+   "what": "an interpreter with the script copilot",
+   "argv": [
+    "node",
+    "/usr/local/bin/copilot"
+   ],
+   "name": "node",
+   "script": "/usr/local/bin/copilot",
+   "agent": "copilot"
+  },
+  {
+   "what": "an interpreter with the script npm-loader.js",
+   "argv": [
+    "node",
+    "/usr/lib/copilot/npm-loader.js"
+   ],
+   "name": "node",
+   "script": "/usr/lib/copilot/npm-loader.js",
+   "agent": "copilot"
+  },
+  {
+   "what": "cursor-agent",
+   "argv": [
+    "cursor-agent"
+   ],
+   "name": "cursor-agent",
+   "script": null,
+   "agent": "cursor",
+   "believed": true
+  },
+  {
+   "what": "Cursor",
+   "argv": [
+    "/opt/Cursor/Cursor"
+   ],
+   "name": "Cursor",
+   "script": null,
+   "agent": "cursor",
+   "believed": true
+  },
+  {
+   "what": "antigravity",
+   "argv": [
+    "antigravity"
+   ],
+   "name": "antigravity",
+   "script": null,
+   "agent": "antigravity",
+   "believed": true
+  },
+  {
+   "what": "Antigravity",
+   "argv": [
+    "/opt/Antigravity/Antigravity"
+   ],
+   "name": "Antigravity",
+   "script": null,
+   "agent": "antigravity",
+   "believed": true
+  },
+  {
+   "what": "an interpreter with any other script is no agent",
+   "argv": [
+    "node",
+    "test/run.mjs"
+   ],
+   "name": "node",
+   "script": "test/run.mjs",
+   "agent": null
+  },
+  {
+   "what": "code brought by an option is no script",
+   "argv": [
+    "bash",
+    "-lc",
+    "make all"
+   ],
+   "name": "bash",
+   "script": null,
+   "agent": null
+  },
+  {
+   "what": "the printed name keeps its spaces when argv[0] is the path of the file",
+   "argv": [
+    "/opt/Photo Editor/Photo Editor"
+   ],
+   "file": "/opt/Photo Editor/Photo Editor",
+   "name": "Photo Editor",
+   "script": null,
+   "agent": null
+  },
+  {
+   "what": "and is cut at the first space when it is not",
+   "argv": [
+    "worker: waiting"
+   ],
+   "file": "/usr/bin/worker",
+   "name": "worker:",
+   "script": null,
+   "agent": null
+  }
+ ],
+ "programs": [
+  {
+   "line": 1,
+   "what": "the thread of T3 wins over a session and a card",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "T3CODE_THREAD_ID": "thread-7"
+     }
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "T3CODE_THREAD_ID": "thread-7",
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "other",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 11,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 1,
+   "what": "a program typed by a person in a terminal of a thread",
+   "programs": [
+    {
+     "number": 30,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "bash"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "T3CODE_THREAD_ID": "thread-7"
+     }
+    },
+    {
+     "number": 31,
+     "parent": 30,
+     "started": 1930000000,
+     "argv": [
+      "make"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "T3CODE_THREAD_ID": "thread-7"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 31,
+   "conversation": "thread-7",
+   "kind": "terminal"
+  },
+  {
+   "line": 1,
+   "what": "a parent's thread, for a program that lost the mark",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "T3CODE_THREAD_ID": "thread-7"
+     }
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [],
+   "of": 11,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 2,
+   "what": "an agent's program that a card names",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "thread-7",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 10,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 2,
+   "what": "a card holds for a start 2 seconds off",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "s-1",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000002,
+     "at": 1930000060
+    }
+   ],
+   "of": 10,
+   "conversation": "s-1"
+  },
+  {
+   "line": 4,
+   "what": "a card of another start names nobody: the number was used again",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "s-1",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000003,
+     "at": 1930000060
+    }
+   ],
+   "of": 10,
+   "conversation": "folder:/home/alice/trees/films/order"
+  },
+  {
+   "line": 2,
+   "what": "of several cards the newest, as after /clear",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "s-1",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    },
+    {
+     "session": "s-2",
+     "conversation": "s-2",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000120
+    }
+   ],
+   "of": 10,
+   "conversation": "s-2"
+  },
+  {
+   "line": 3,
+   "what": "Cursor with several cards: none of them, so what it started decides",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "cursor-agent"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-9"
+     }
+    }
+   ],
+   "cards": [
+    {
+     "session": "c-1",
+     "conversation": "c-1",
+     "agent": "cursor",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    },
+    {
+     "session": "c-2",
+     "conversation": "c-2",
+     "agent": "cursor",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000120
+    }
+   ],
+   "of": 10,
+   "conversation": "s-9"
+  },
+  {
+   "line": 3,
+   "what": "an agent's program without a card, with a child that has a session",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 10,
+   "conversation": "s-1"
+  },
+  {
+   "line": 3,
+   "what": "of several sessions among its children, that of the child started last, whatever their numbers",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000020,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-2"
+     }
+    },
+    {
+     "number": 12,
+     "parent": 10,
+     "started": 1930000010,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 10,
+   "conversation": "s-2"
+  },
+  {
+   "line": 4,
+   "what": "an agent's program that nothing names",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "copilot"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [],
+   "of": 10,
+   "conversation": "folder:/home/alice/trees/films/order"
+  },
+  {
+   "line": 4,
+   "what": "an agent that another agent started carries the other's marks, which are not asked",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    },
+    {
+     "number": 12,
+     "parent": 11,
+     "started": 1930000000,
+     "argv": [
+      "codex",
+      "exec"
+     ],
+     "folder": "/home/alice/code/import",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "s-1",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 12,
+   "conversation": "folder:/home/alice/code/import"
+  },
+  {
+   "line": 2,
+   "what": "a child without marks belongs to the agent above",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "sleeper"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "thread-7",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 11,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 5,
+   "what": "a session with a card gives the conversation of the card",
+   "programs": [
+    {
+     "number": 11,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-1",
+     "conversation": "thread-7",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 11,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 5,
+   "what": "a session without a card, under an agent's program with one",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 11,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-new"
+     }
+    }
+   ],
+   "cards": [
+    {
+     "session": "s-old",
+     "conversation": "thread-7",
+     "agent": "claude",
+     "program": 10,
+     "started": 1930000000,
+     "at": 1930000060
+    }
+   ],
+   "of": 11,
+   "conversation": "thread-7"
+  },
+  {
+   "line": 5,
+   "what": "a session without any card is its own conversation",
+   "programs": [
+    {
+     "number": 11,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 11,
+   "conversation": "s-1"
+  },
+  {
+   "line": 5,
+   "what": "the session of codex",
+   "programs": [
+    {
+     "number": 11,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CODEX_THREAD_ID": "x-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 11,
+   "conversation": "x-1"
+  },
+  {
+   "line": 5,
+   "what": "the session of copilot",
+   "programs": [
+    {
+     "number": 11,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "COPILOT_AGENT_SESSION_ID": "p-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 11,
+   "conversation": "p-1"
+  },
+  {
+   "line": 5,
+   "what": "sessions of two agents: the nearest agent's program above decides",
+   "programs": [
+    {
+     "number": 10,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "claude"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    },
+    {
+     "number": 12,
+     "parent": 10,
+     "started": 1930000000,
+     "argv": [
+      "codex",
+      "exec"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1"
+     }
+    },
+    {
+     "number": 13,
+     "parent": 12,
+     "started": 1930000000,
+     "argv": [
+      "/bin/bash",
+      "-lc",
+      "node test/run.mjs"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "CLAUDE_CODE_SESSION_ID": "s-1",
+      "CODEX_THREAD_ID": "x-1"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 13,
+   "conversation": "x-1"
+  },
+  {
+   "line": null,
+   "what": "no other variable is a mark",
+   "programs": [
+    {
+     "number": 40,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "ssh-shell"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {
+      "LC_AGENT_THREAD": "thread-9"
+     }
+    }
+   ],
+   "cards": [],
+   "of": 40,
+   "conversation": null
+  },
+  {
+   "line": null,
+   "what": "a program of the person has no conversation",
+   "programs": [
+    {
+     "number": 50,
+     "parent": 1,
+     "started": 1930000000,
+     "argv": [
+      "Photo Editor"
+     ],
+     "folder": "/home/alice/trees/films/order",
+     "marks": {}
+    }
+   ],
+   "cards": [],
+   "of": 50,
+   "conversation": null
+  }
+ ],
+ "hook": [
+  {
+   "what": "the thread of T3 comes first",
+   "environment": {
+    "T3CODE_THREAD_ID": "thread-7"
+   },
+   "session": "s-1",
+   "conversation": "thread-7"
+  },
+  {
+   "what": "else the session",
+   "environment": {},
+   "session": "s-1",
+   "conversation": "s-1"
+  },
+  {
+   "what": "no other variable is a mark",
+   "environment": {
+    "LC_AGENT_THREAD": "thread-9"
+   },
+   "session": "s-1",
+   "conversation": "s-1"
+  }
+ ],
+ "cards": [
+  {
+   "file": "sessions/s-1",
+   "text": "claude\t10\tThu Feb 27 23:06:40 2031\t1930000060\tthread-7\n",
+   "card": {
+    "session": "s-1",
+    "conversation": "thread-7",
+    "agent": "claude",
+    "program": 10,
+    "started": 1930000000,
+    "at": 1930000060
+   }
+  }
+ ],
+ "sessions_without_a_card": [
+  "a b",
+  "../s-1",
+  "s/1",
+  ""
+ ],
+ "names": [
+  {
+   "conversation": "thread-7",
+   "name": "7369a510fb91d7dbab507439"
+  },
+  {
+   "conversation": "s-1",
+   "name": "6a840baf5d8c3ff241688aeb"
+  },
+  {
+   "conversation": "folder:/home/alice/trees/films/order",
+   "name": "0733a8c62e318ba6cf4e779f"
+  }
+ ]
+}

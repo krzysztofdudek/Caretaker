@@ -1,0 +1,11 @@
+{
+  "caretaker": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "sh ./hooks/note.sh antigravity",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,131 @@
+lawcheck: 0.2.0
+
+# The architecture is docs/architecture.md, parts 1 and 2. plugin/, install/ and the settings have no type.
+required: ["src/**", "sim/**", "test/**"]
+
+rules:
+  areas-apart:
+    why: usage and tell have different builders, and each can be switched off.
+  nothing-from-outside:
+    why: What reaches a file or a program by itself can be tried only on a real computer that is just then overloaded, asleep or full.
+  time-and-chance-through-ports:
+    why: '"10 minutes later" has to be tried without waiting 10 minutes.'
+  refusals-are-returned:
+    why: When a refusal is a value, every exception in a world is a fault.
+  faults-reach-the-door:
+    why: A swallowed failure looks like a zero.
+  port-has-two-sides:
+    why: One suite on both sides is the only proof that the simulated computer behaves like a real one.
+  app-does-not-know-the-simulator:
+    why: Code that asks whether it is simulated runs one way in tests and another for people.
+  tests-never-wait:
+    why: A wait is too long on a fast computer and too short on a busy one.
+  tests-start-nothing:
+    why: Behaviour tests run at each change, so they have to be quick.
+  invented-only:
+    why: The repository is public.
+  document-names-the-law:
+    why: A type or rule that the architecture does not explain is loosened by the first person it stops.
+
+types:
+  # What ships.
+  domain:
+    about: What Caretaker knows and decides. Pure.
+    paths: ["src/*/domain/**"]
+    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator]
+    may_use: [domain]
+  port:
+    about: One thing needed from outside, as a type.
+    paths: ["src/*/ports/*.ts"]
+    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, port-has-two-sides, app-does-not-know-the-simulator]
+    may_use: [domain, port]
+  act:
+    about: One thing the service or the command does, with the ports it is given.
+    paths: ["src/*/acts/**"]
+    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator]
+    may_use: [domain, port, act]
+  adapter:
+    about: The real side of the port its folder is named after.
+    paths: ["src/*/adapters/**", "!src/shared/adapters/clock/**"]
+    rules: [areas-apart, time-and-chance-through-ports, faults-reach-the-door, port-has-two-sides, app-does-not-know-the-simulator]
+    may_use: [domain, port, adapter]
+  adapter-of-time:
+    about: The only code that asks the computer for the time.
+    paths: ["src/shared/adapters/clock/**"]
+    rules: [areas-apart, port-has-two-sides, app-does-not-know-the-simulator]
+    may_use: [port]
+  app:
+    about: Puts the acts together from the ports it is given. The service and the simulator share it.
+    paths: ["src/app.ts"]
+    rules: [nothing-from-outside, time-and-chance-through-ports, faults-reach-the-door, app-does-not-know-the-simulator]
+    may_use: [domain, port, act]
+  door:
+    about: How a call enters, as typed words or from another computer. The simulator uses the same.
+    paths: ["src/doors/**"]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator]
+    may_use: [domain, app, door]
+  program:
+    about: The program that ships. It alone hands real adapters to the app.
+    paths: ["src/caretaker.ts"]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator]
+    may_use: [domain, app, door, adapter, adapter-of-time]
+
+  # The simulator. Nothing above may use it.
+  simulated-side:
+    about: The simulated side of a port, at sim/ports/<area>/<port>.ts.
+    paths: ["sim/ports/**"]
+    rules: [nothing-from-outside, time-and-chance-through-ports, invented-only]
+    may_use: [domain, port, simulated-side, simulator]
+  simulator:
+    about: Opens a world, moves it, keeps its journal and holds it to what must always be true.
+    paths: ["sim/*.ts", "!sim/{real-sets,main}.ts"]
+    rules: [nothing-from-outside, time-and-chance-through-ports, invented-only]
+    may_use: [domain, port, app, simulated-side, simulator]
+  world:
+    about: The description of a world, invented from end to end.
+    paths: ["sim/worlds/**"]
+    rules: [nothing-from-outside, time-and-chance-through-ports, invented-only]
+    may_use: [simulator]
+  real-sets:
+    about: The named sets of real things somebody can choose.
+    paths: ["sim/real-sets.ts"]
+    rules: [time-and-chance-through-ports, invented-only]
+    may_use: [app, adapter, adapter-of-time]
+  simulator-program:
+    about: Starts a world for whoever tries it by hand.
+    paths: ["sim/main.ts"]
+    rules: [invented-only]
+    may_use: [door, simulator, world, real-sets]
+
+  # The tests.
+  behaviour-test:
+    about: The app in a world, in this process, with nothing real.
+    paths: ["test/behaviour/**"]
+    rules: [tests-never-wait, tests-start-nothing, invented-only]
+    may_use: [domain, door, simulator, world, saved]
+  contract:
+    about: What a port promises, on both sides.
+    paths: ["test/contracts/*/*.test.ts"]
+    rules: [port-has-two-sides, tests-never-wait, invented-only]
+    may_use: [domain, port, adapter, adapter-of-time, simulated-side, simulator, saved, driver]
+  whole-test:
+    about: The shipped command, the hook and the installer, from outside.
+    paths: ["test/whole/**"]
+    rules: [tests-never-wait, invented-only]
+    may_use: [whole-test, driver, saved]
+  driver:
+    about: Starts programs for tests. It alone may look again and again for what nobody announces.
+    paths: ["test/driver/**"]
+    rules: [invented-only]
+    may_use: [driver]
+  saved:
+    about: What tests read and nobody edits after a release.
+    paths: ["test/saved/**"]
+    rules: [invented-only]
+  test-tool:
+    about: Runs the tests.
+    paths: ["test/*.mjs"]
+  described-law:
+    about: The law and the page that explains it.
+    paths: ["docs/architecture.md", ".lawcheck/law.yaml"]
+    rules: [document-names-the-law]

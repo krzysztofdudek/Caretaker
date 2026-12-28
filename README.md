@@ -1,0 +1,57 @@
+# Caretaker
+
+Five agents work on your laptop, the fan howls, and none of them says it is theirs. Caretaker knows whose it is, and writes to that agent.
+
+```
+$ caretaker
+Attic, the minute to 09:35: 12.5 of 14 cores, 30.1 of 48 GB of memory, 45 GB of disk free.
+
+CORES   MEMORY     DISK  WHO
+  6.2   2.7 GB   2.0 GB  “Films in order”, claude, alice/films: node run.mjs
+  4.0   1.1 GB   2.0 GB  claude, alice/notes: python3 index.py
+  0.8   9.0 GB           Photo Editor
+  0.6   8.0 GB           Browser
+  0.5   8.0 GB           VM Host
+  0.2   0.6 GB           container garden-db, alice/garden
+  0.0   0.3 GB   2.0 GB  “Garden plan”, codex, alice/garden: codex
+  0.0   0.3 GB   2.0 GB  “Old letters”, copilot, alice/letters: copilot
+  0.0   0.1 GB           2 smaller ones
+  0.2   0.0 GB           whose: not known
+
+The disk was read at 09:01. `caretaker --disk` lists the folders.
+```
+
+- **It writes down every minute** which conversation and which project takes processor and memory, and once an hour the disk. Containers count too, and a virtual machine that runs Caretaker too, and that the settings name, is split into its own conversations.
+- **It writes to the agent, once.** When a conversation uses over 3 cores for a minute, or holds over 4 GB while memory runs out, or fills a disk that is almost full, its agent reads a note after its next command. You hear only when it still goes on 10 minutes later.
+- **What was not measured is "not known".** It never shares a figure out by guess.
+- **It ends nothing, pauses nothing and deletes nothing** that is not its own.
+- **It stays on your computer.** No port is open. It writes down the names of programs, never their command lines.
+
+## Install
+
+You need Node 24, on Linux with systemd or on a Mac. The disk, and on a Mac all of the measuring, also needs `python3`.
+
+```
+git clone https://github.com/krzysztofdudek/Caretaker
+Caretaker/install/up
+```
+
+Then the plugin, so that the note reaches the agent. Claude Code:
+
+```
+claude plugin marketplace add krzysztofdudek/Caretaker
+claude plugin install caretaker@caretaker-marketplace
+```
+
+Codex. Afterwards type `/hooks` in it once, and trust the plugin:
+
+```
+codex plugin marketplace add krzysztofdudek/Caretaker
+codex plugin add caretaker@caretaker-marketplace
+```
+
+`install/up` puts the command into `~/.local/bin`, which has to be on your `PATH`. `caretaker check` says whether it works, and what to do when it does not. `Caretaker/install/off` takes it off and leaves what it measured.
+
+The plugin also holds hooks for Copilot, Cursor and Antigravity. Only the one for Claude Code has been tried so far. The others, Codex included, are written by the documentation of those programs.
+
+How it works, and every setting: [docs/design.md](docs/design.md).

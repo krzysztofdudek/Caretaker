@@ -1,0 +1,128 @@
+#!/bin/sh
+# install/up [folder for the command, ~/.local/bin] - installs Caretaker, or brings the newer version. It leaves config and
+# data, asks nothing and needs no administrator (docs/design.md, part 9).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/common.sh"
+umask 077
+
+bin=${1:-$HOME/.local/bin}
+mkdir -p "$bin"
+bin=$(cd "$bin" && pwd)
+launcher=$bin/caretaker
+
+node=$(command -v node) || refuse 'Caretaker needs Node 24, and there is no node. Nothing was changed.'
+major=$("$node" -p 'process.versions.node.split(".")[0]')
+[ "$major" -ge 24 ] || refuse "Caretaker needs Node 24, and $node is version $major. Nothing was changed."
+node=$("$node" -p 'process.execPath')
+case $system in
+  Linux)
+    [ -f /sys/fs/cgroup/cgroup.controllers ] || refuse 'Caretaker needs control groups, version 2. Nothing was changed.'
+    systemctl --user show-environment >/dev/null 2>&1 || refuse 'Caretaker needs systemd for the user, and `systemctl --user` does not answer. Nothing was changed.'
+    ;;
+  Darwin) ;;
+  *) refuse "Caretaker runs on Linux and on a Mac, not on $system. Nothing was changed." ;;
+esac
+for file in "$launcher" "$unit"; do
+  foreign "$file" && refuse "$file is there and Caretaker did not make it. Nothing was changed."
+done
+[ -e "$program" ] && [ ! -f "$program/.caretaker" ] && refuse "$program is there and Caretaker did not make it. Nothing was changed."
+
+mkdir -p "$oma/config" "$oma/data" "$oma/cache"
+chmod 700 "$oma"
+rm -rf "$program.new"
+mkdir "$program.new"
+cp -R "$here/../src" "$here/../package.json" "$program.new/"
+say "$mark: $launcher" >"$program.new/.caretaker"
+# a command left by an earlier run in another folder goes
+old=$(sed -n "s/^$mark: //p" "$program/.caretaker" 2>/dev/null || true)
+[ -n "$old" ] && [ "$old" != "$launcher" ] && ! foreign "$old" && rm -f "$old"
+rm -rf "$program"
+mv "$program.new" "$program"
+version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$program/package.json")
+
+# for a shell, for a unit of systemd and for XML
+sh_quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+unit_quoted() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g; s/\$/$$/g')"; }
+xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
+entry=$program/src/caretaker.ts
+quiet=--disable-warning=ExperimentalWarning
+{
+  say '#!/bin/sh'
+  say "# $mark"
+  say "exec $(sh_quoted "$node") $quiet $(sh_quoted "$entry") \"\$@\""
+} >"$launcher.new"
+chmod 755 "$launcher.new"
+mv "$launcher.new" "$launcher"
+
+# a service gets a short PATH: the folders of Node and of what is found here go in, before the usual ones
+path=$bin
+for found in "$node" "$(command -v node)" "$(command -v docker || true)" "$(command -v t3 || true)" "$(command -v lease || true)" \
+  "$(command -v git || true)" "$(command -v python3 || true)"; do
+  case $found in /*) ;; *) continue ;; esac
+  folder=$(dirname "$found")
+  case :$path: in *:"$folder":*) ;; *) path=$path:$folder ;; esac
+done
+path=$path:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+began=$(cat "$oma/data/began" 2>/dev/null || true)
+mkdir -p "$(dirname "$unit")"
+if [ "$system" = Darwin ]; then
+  cat >"$unit" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- $mark -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array>
+    <string>$(xml "$node")</string><string>$quiet</string><string>$(xml "$entry")</string><string>--service</string>
+  </array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(xml "$path")</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>$(xml "$oma/data/service.log")</string>
+</dict></plist>
+PLIST
+  domain=gui/$(id -u)
+  launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  # the one that was taken out may need a moment to be gone
+  tries=0
+  until launchctl bootstrap "$domain" "$unit" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 10 ] || refuse "launchd did not take $unit."
+    sleep 1
+  done
+else
+  cat >"$unit" <<UNIT
+# $mark
+[Unit]
+Description=Caretaker: who takes this computer
+
+[Service]
+ExecStart=$(unit_quoted "$node") $quiet $(unit_quoted "$entry") --service
+Environment=$(unit_quoted "PATH=$path")
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+  systemctl --user daemon-reload
+  systemctl --user enable caretaker.service >/dev/null 2>&1
+  systemctl --user restart caretaker.service
+fi
+say "Caretaker $version is in $program, and its command is $launcher."
+
+# the first line comes 10 seconds after the start, and the disk is read within a minute of it
+tries=0
+while [ "$tries" -lt "${CARETAKER_WAIT:-90}" ]; do
+  now=$(cat "$oma/data/began" 2>/dev/null || true)
+  [ -n "$now" ] && [ "$now" != "$began" ] && "$launcher" check >/dev/null 2>&1 && break
+  tries=$((tries + 1))
+  sleep 1
+done
+if [ "$tries" -ge "${CARETAKER_WAIT:-90}" ]; then
+  "$launcher" check || true
+  refuse 'The new version has not shown that it works.'
+fi
+exec "$launcher" check

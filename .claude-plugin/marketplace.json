@@ -1,0 +1,14 @@
+{
+  "name": "caretaker-marketplace",
+  "description": "Caretaker: who takes the computer, and a note to that agent.",
+  "owner": {
+    "name": "Caretaker"
+  },
+  "plugins": [
+    {
+      "name": "caretaker",
+      "source": "./plugin",
+      "description": "Hands an agent the note Caretaker left for its conversation when it takes too much processor, memory or disk, once, after its next command. Notes which session each agent runs, so that what it takes is counted to it. Its skill says how to ask what takes the computer. It does nothing where Caretaker is not installed."
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+// Every text of design part 4 but `check`.
+import type { ByProject, DiskReading, Minute, Now, Place, Project, Taker, WhyNot } from '../../shared/domain/forms.ts';
+import { GB } from '../../shared/domain/settings.ts';
+
+/** A question about the figures. */
+export type Asked = { what: 'now' | 'disk' | 'by project'; last: { ms: number; said: string } | null; on: string | null; json: boolean };
+export type Typed = { what: 'refused'; said: string } | { what: 'help' } | { what: 'check' } | Asked;
+
+export type About = {
+  /** Milliseconds since 1970. */
+  at: number;
+  /** When the service began; null when it never did. */
+  began: number | null;
+  dayAgo: DiskReading | null;
+  /** The computers that can be asked, name to address. */
+  computers: Record<string, string>;
+  zone: string;
+};
+
+export type Answer = { text: string; code: 0 | 1 | 2 };
+
+const HINT = 'caretaker --help lists what I know.';
+const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+/** After this long without a new line the service is taken not to run. */
+const OLD_MS = 3 * 60_000;
+const FIRST_LINE_MS = 10_000;
+
+export function typedOf(words: string[]): Typed {
+  const refused = (said: string): Typed => ({ what: 'refused', said });
+  if (words.length === 1 && words[0] === 'check') return { what: 'check' };
+  if (words.length === 1 && words[0] === '--help') return { what: 'help' };
+  let last: { ms: number; said: string } | null = null, on: string | null = null, json = false, disk = false, byProject = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!, value = words[i + 1];
+    if (word === '--json') json = true;
+    else if (word === '--disk') disk = true;
+    else if (word === '--by') {
+      if (value !== 'project') return refused(`--by knows only project. ${HINT}`);
+      byProject = true;
+      i++;
+    } else if (word === '--on') {
+      if (value === undefined) return refused(`--on needs the name of a computer. ${HINT}`);
+      on = value;
+      i++;
+    } else if (word === '--last') {
+      const found = /^([1-9]\d*)([mhd])$/.exec(value ?? '');
+      if (!found) return refused(`--last needs a time, such as 8h. ${HINT}`);
+      const ms = Number(found[1]) * UNITS[found[2] as keyof typeof UNITS];
+      if (ms > 60 * UNITS.d) return refused(`--last goes up to 60d. ${HINT}`);
+      last = { ms, said: `${found[1]} ${found[2]}` };
+      i++;
+    } else return refused(`I do not know ${line(word)}. ${HINT}`);
+  }
+  if (on !== null && last) return refused(`--on answers only for now, so not with --last. ${HINT}`);
+  if (disk && (byProject || last)) return refused(`--disk goes with neither --last nor --by. ${HINT}`);
+  return { what: disk ? 'disk' : byProject ? 'by project' : 'now', last, on, json };
+}
+
+const HELP = `caretaker              who takes this computer now, most first
+caretaker --last 8h    the mean of that time, in m, h or d, up to 60d
+caretaker --by project the same, one line for each project
+caretaker --disk       what takes the disk, folder by folder
+caretaker --on Attic   another computer, by its name in look_at or machines; only now
+caretaker --json       with any of them, the same as data
+caretaker check        whether it works
+caretaker --help       these lines`;
+
+// Titles, names of programs and folders are other people's text.
+function line(text: string): string {
+  const clean = text.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu, ' ');
+  return [...clean].length > 120 ? `${[...clean].slice(0, 119).join('')}…` : clean;
+}
+const short = (folder: string) => line(folder.replace(/^\/(?:home|Users)\/(?!Shared(?:\/|$))[^/]+(?=\/|$)/, '~'));
+
+const figure = (value: number | null, digits: number) => (value === null ? 'not known' : value.toFixed(digits));
+const inGb = (bytes: number | null) => (bytes === null ? 'not known' : `${(bytes / GB).toFixed(1)} GB`);
+/** A part that is not known leaves the whole not known. */
+const sum = (all: (number | null)[]): number | null => all.reduce<number | null>((so, one) => (so === null || one === null ? null : so + one), 0);
+const clock = (at: number | string, zone: string, seconds = false) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}), hourCycle: 'h23' }).format(new Date(at));
+
+function table(head: string[], rows: string[][], widths: number[]): string[] {
+  const wide = widths.map((least, i) => Math.max(least, ...rows.map((r) => r[i]!.length)));
+  return [head, ...rows].map((r) => r.map((cell, i) => (i < wide.length ? cell.padStart(wide[i]!) : cell)).join('  ').trimEnd());
+}
+
+const named = (title: string | null) => (title === null ? null : `“${line(title)}”`);
+const after = (parts: (string | null)[], most: string | null) => parts.filter((p) => p !== null).join(', ') + (most === null ? '' : `: ${line(most)}`);
+
+function who(t: Taker): string {
+  const project = t.project === null ? null : line(t.project);
+  const title = named(t.title);
+  const on = t.on === null ? '' : `on ${line(t.on)}: `;
+  switch (t.kind) {
+    case 'conversation': return on + after([title, t.agent ?? (title === null ? 'a conversation' : null), project], t.most);
+    case 'terminal': return on + after([`a terminal of ${title ?? t.agent ?? 'a conversation'}`, project], t.most);
+    case 'job': return on + after([`a job of the queue${title ?? t.agent ? ` from ${title ?? t.agent}` : ''}`, project], t.most);
+    case 'container': {
+      return on + after([t.title === null ? 'a container' : `container ${line(t.title)}`, project], null);
+    }
+    case 'machine': {
+      const name = line(t.title ?? 'a virtual machine');
+      return t.on === null ? name : `${name}, beside what stands above of ${line(t.on)}`;
+    }
+    case 'program': return on + line(t.title ?? 'a program');
+    case 'smaller': return 'smaller ones';
+    case 'not known': return 'whose: not known';
+  }
+}
+
+const isSmall = (t: Taker) => t.kind === 'smaller' || (t.kind !== 'not known' && t.cpu !== null && t.memory !== null && t.cpu < 0.1 && t.memory < 0.1 * GB);
+const byMost = (a: { cpu: number | null; memory: number | null }, b: { cpu: number | null; memory: number | null }) =>
+  (b.cpu ?? -1) - (a.cpu ?? -1) || (b.memory ?? -1) - (a.memory ?? -1);
+
+/** What a conversation takes of the disk; null when it has no place there. */
+function diskOf(disk: DiskReading | null, places: (p: Place) => boolean): number | null | undefined {
+  const own = disk?.places.filter((p) => p.in === 'disk' && places(p)) ?? [];
+  return own.length ? sum(own.map((p) => p.bytes)) : undefined;
+}
+
+function heading(minute: Minute, { last }: Asked, zone: string): string {
+  const c = minute.computer;
+  const minutes = Math.round(minute.seconds / 60);
+  const measured = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  const when = last ? `the last ${last.said}, of which ${measured} were measured` : `the minute to ${clock(minute.at, zone)}`;
+  const gb = (bytes: number | null) => figure(bytes === null ? null : bytes / GB, 0);
+  return `${line(c.name)}, ${when}: ${figure(c.cpu, 1)} of ${figure(c.cores, 0)} cores, ${figure(c.memory_used === null ? null : c.memory_used / GB, 1)} of ${gb(c.memory)} GB of memory, ${gb(c.disk_free)} GB of disk free.`;
+}
+
+function takers(minute: Minute, disk: DiskReading | null): string[] {
+  const shown = minute.takers.filter((t) => !isSmall(t) && t.kind !== 'not known').sort(byMost);
+  const small = minute.takers.filter(isSmall);
+  const unknown = minute.takers.filter((t) => t.kind === 'not known');
+  const row = (t: { cpu: number | null; memory: number | null }, onDisk: number | null | undefined, name: string) =>
+    [figure(t.cpu, 1), inGb(t.memory), onDisk === undefined ? '' : inGb(onDisk), name];
+  const rows = shown.map((t) => row(t, t.kind === 'conversation' && t.conversation !== null ? diskOf(disk, (p) => p.conversation === t.conversation) : undefined, who(t)));
+  if (small.length) {
+    // the line that folds the small ones says in `programs` how many it holds
+    const count = small.reduce((so, t) => so + (t.kind === 'smaller' ? t.programs ?? 1 : 1), 0);
+    rows.push(row({ cpu: sum(small.map((t) => t.cpu)), memory: sum(small.map((t) => t.memory)) }, undefined, `${count} smaller ${count === 1 ? 'one' : 'ones'}`));
+  }
+  for (const t of unknown) rows.push(row(t, undefined, who(t)));
+  return table(['CORES', 'MEMORY', 'DISK', 'WHO'], rows, [5, 7, 7]);
+}
+
+function projects(minute: Minute, disk: DiskReading | null): Project[] {
+  const own = minute.takers.filter((t) => t.kind !== 'not known');
+  const names = new Set([...own.map((t) => t.project), ...(disk?.places.filter((p) => p.in === 'disk' && p.project !== null).map((p) => p.project) ?? [])]);
+  return [...names].map((project) => {
+    const these = own.filter((t) => t.project === project);
+    return {
+      project,
+      cpu: sum(these.map((t) => t.cpu)),
+      memory: sum(these.map((t) => t.memory)),
+      disk: project === null ? null : diskOf(disk, (p) => p.project === project) ?? null,
+    };
+  }).sort(byMost);
+}
+
+function projectTable(minute: Minute, disk: DiskReading | null): string[] {
+  const rows = projects(minute, disk).map((p) => [figure(p.cpu, 1), inGb(p.memory), p.disk === null ? '' : inGb(p.disk), p.project === null ? 'no project' : line(p.project)]);
+  for (const t of minute.takers.filter((t) => t.kind === 'not known')) rows.push([figure(t.cpu, 1), inGb(t.memory), '', 'whose: not known']);
+  return table(['CORES', 'MEMORY', 'DISK', 'PROJECT'], rows, [5, 7, 7]);
+}
+
+const REASONS: Record<WhyNot, string> = {
+  'no time': 'no time',
+  short: 'the computer is short of processor or memory',
+  'not allowed': 'not allowed',
+  'no python3': 'no python3',
+  'no docker': 'Docker does not answer',
+};
+
+type Row = { bytes: number | null; where: string; why: WhyNot | null; keys: string[] };
+
+/** The places of one kind of memory, the containers of a project in one line. */
+function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
+  const rows: Row[] = [];
+  const containers = new Map<string | null, Row>();
+  for (const p of places) {
+    const title = p.conversation === null ? null : named(titles.get(p.conversation) ?? null);
+    const project = p.project === null ? '' : ` ${line(p.project)}`;
+    const key = `${p.kind}\n${p.folder}`;
+    if (p.kind === 'container' && p.why_not !== 'no docker') {
+      const row = containers.get(p.project) ?? { bytes: 0, where: `containers of ${p.project === null ? 'no project' : line(p.project)}`, why: null, keys: [`container\n${p.project}`] };
+      row.bytes = sum([row.bytes, p.bytes]);
+      row.why ??= p.why_not;
+      if (!containers.has(p.project)) rows.push(row);
+      containers.set(p.project, row);
+      continue;
+    }
+    const folder = p.folder === null ? 'containers' : short(p.folder);
+    let where: string;
+    if (p.bytes === null) where = folder;
+    else if (p.in === 'memory') {
+      where = p.kind === 'scratch' && title !== null ? `scratch of ${title}, ${folder}`
+        : p.conversation === null && (p.kind === 'scratch' || p.kind === 'other') ? `whose: not known, ${folder}`
+          : `${p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
+    } else where = `${p.kind === 'other' ? 'folder' : p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
+    rows.push({ bytes: p.bytes, where, why: p.why_not, keys: [key] });
+  }
+  return rows.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1));
+}
+
+function diskText(disk: DiskReading, minute: Minute | null, about: About, name: string): string[] {
+  const titles = new Map((minute?.takers ?? []).flatMap((t) => (t.conversation !== null && t.title !== null ? [[t.conversation, t.title] as const] : [])));
+  const gb = (bytes: number | null) => figure(bytes === null ? null : bytes / GB, 0);
+  const before = new Map(rowsOf((about.dayAgo?.places ?? []).filter((p) => p.in === 'disk'), titles).flatMap((r) => r.keys.map((key) => [key, r.bytes] as const)));
+  const onDisk = rowsOf(disk.places.filter((p) => p.in === 'disk'), titles);
+  // a folder that was not there a day ago grew from nothing; one that was there and not read says nothing
+  const change = (row: Row) => {
+    const then = before.has(row.keys[0]!) ? before.get(row.keys[0]!)! : 0;
+    if (!about.dayAgo || row.bytes === null || then === null) return '';
+    const by = (row.bytes - then) / GB;
+    return `${by < -0.05 ? '-' : '+'}${Math.abs(by).toFixed(1)} GB`;
+  };
+  const rows = onDisk.map((r) => [inGb(r.bytes), change(r), r.bytes === null ? `${r.where}: ${REASONS[r.why!] ?? line(String(r.why))}` : r.where]);
+  const known = onDisk.reduce((so, r) => so + (r.bytes ?? 0), 0);
+  const rest = disk.total === null || disk.free === null ? null : disk.total - disk.free - known;
+  rows.push([inGb(rest === null || rest < 0 ? null : rest), '', onDisk.some((r) => r.bytes === null) ? 'in no folder that has a figure' : 'in no folder that Caretaker knows']);
+  const memory = rowsOf(disk.places.filter((p) => p.in === 'memory'), titles).map((r) => [inGb(r.bytes), '', r.bytes === null ? `${r.where}: ${REASONS[r.why!]}` : r.where]);
+  // both lists share their columns
+  const all = table(['TAKES', 'IN A DAY', 'WHERE'], [...rows, ...memory], [9, 8]);
+  return [
+    `${line(name)}, the disk read at ${clock(disk.at, about.zone)}: ${gb(disk.free)} GB free${disk.total === null ? '' : ` of ${gb(disk.total)}`}.`,
+    '',
+    ...all.slice(0, rows.length + 1),
+    ...(memory.length ? ['', 'In memory, not on the disk:', ...all.slice(rows.length + 1)] : []),
+  ];
+}
+
+/** `now` is null when the computer that `--on` names did not answer. */
+export function answer(now: Now | null, typed: Typed, about: About): Answer {
+  if (typed.what === 'refused') return { text: typed.said, code: 2 };
+  if (typed.what === 'help') return { text: HELP, code: 0 };
+  // `check` is answered by whoever can look at the service
+  if (typed.what === 'check') return { text: '', code: 0 };
+  const { on } = typed;
+  if (on !== null && !Object.hasOwn(about.computers, on)) {
+    const names = Object.keys(about.computers).map(line);
+    return { text: `No computer ${line(on)} in the settings. ${names.length ? `There are: ${names.join(', ')}.` : 'There are none.'}`, code: 2 };
+  }
+  if (now === null) return { text: on === null ? 'Nothing is measured yet.' : `${line(on)} does not answer at ${line(about.computers[on]!)}.`, code: 1 };
+
+  const { minute, disk } = now;
+  const read = typed.what === 'disk' ? disk : minute;
+  const old = minute !== null && about.at - Date.parse(minute.at) > OLD_MS;
+  const code = old ? 1 : 0;
+  if (typed.json) {
+    const data = typed.what === 'by project'
+      ? { form: 1, at: minute?.at ?? null, seconds: minute?.seconds ?? null, projects: minute ? projects(minute, disk) : [] } satisfies ByProject
+      : now;
+    return { text: JSON.stringify(data), code };
+  }
+  const stale = old ? [`The service has written nothing since ${clock(minute.at, about.zone)}. This is old. \`caretaker check\` says what is wrong.`] : [];
+  if (read === null) {
+    if (typed.what === 'disk') return { text: [...stale, 'The disk has not been read yet.'].join('\n'), code };
+    if (on !== null) return { text: `Nothing is measured yet on ${line(on)}.`, code };
+    const began = about.began === null ? '' : ` The service began at ${clock(about.began, about.zone, true)}, and its first line comes at ${clock(about.began + FIRST_LINE_MS, about.zone, true)}.`;
+    return { text: `Nothing is measured yet.${began}`, code };
+  }
+  if (typed.what === 'disk') return { text: [...stale, ...diskText(disk!, minute, about, minute?.computer.name ?? on ?? 'This computer')].join('\n'), code };
+  const rows = typed.what === 'by project' ? projectTable(minute!, disk) : takers(minute!, disk);
+  const tail = disk && typed.what === 'now' ? ['', `The disk was read at ${clock(disk.at, about.zone)}. \`caretaker --disk\` lists the folders.`] : [];
+  return { text: [...stale, heading(minute!, typed, about.zone), '', ...rows, ...tail].join('\n'), code };
+}

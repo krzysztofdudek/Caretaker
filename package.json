@@ -1,0 +1,17 @@
+{
+  "name": "caretaker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "tsc && node test/run.mjs",
+    "test:all": "tsc && node test/run.mjs --all"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,23 @@
+#!/bin/sh
+# install/off - stops the service and removes it, the command, the program, the cache and the notes that wait. The settings
+# and what was measured stay (docs/design.md, part 9).
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/common.sh"
+
+if [ -f "$unit" ] && ! foreign "$unit"; then
+  if [ "$system" = Darwin ]; then
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    rm -f "$unit"
+  else
+    systemctl --user disable --now caretaker.service >/dev/null 2>&1 || true
+    rm -f "$unit"
+    systemctl --user daemon-reload || true
+  fi
+fi
+if [ -f "$program/.caretaker" ]; then
+  launcher=$(sed -n "s/^$mark: //p" "$program/.caretaker")
+  [ -n "$launcher" ] && ! foreign "$launcher" && rm -f "$launcher"
+  rm -rf "$program" "$oma/cache" "$oma/data/notes" "$oma/data/notes-taken"
+fi
+say 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.'

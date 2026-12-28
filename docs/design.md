@@ -1,0 +1,325 @@
+# Caretaker: design of the first piece
+
+When many agents work at once, the computer does not choke, and nobody has to look for who did it. Caretaker does two things:
+
+1. It writes down all the time which conversation of an agent, and which project, takes processor, memory and disk, and answers "what takes my computer".
+2. It writes to the agent that takes too much, once. A person hears only when that did not help.
+
+It ends nothing, pauses nothing and deletes nothing that is not its own.
+
+How it is put together: [architecture.md](architecture.md).
+
+**Later:** pausing the heaviest work · ceilings for each conversation · agents that stand · tidying · guards · one log of the jobs that run by themselves.
+
+In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
+
+## 1. How it runs
+
+One service of the system: systemd for the user on Linux, a launchd agent on a Mac. It starts at login and again when it falls. It is never a task inside a conversation. It needs Node 24, and on Linux systemd with control groups, version 2. One laptop is enough, without T3 and without a queue.
+
+Everything lies in `~/.oma/caretaker/`, readable by its owner alone:
+
+| Folder | What |
+|---|---|
+| `config` | `settings.json`, written by a person or by what installs it |
+| `data` | what was measured, the notes, what was told to whom |
+| `cache` | what can be measured again |
+| `program` | the installed version |
+
+**No port is open.** On its own computer the command reads the files, so it answers also while the service is down.
+
+## 2. Whose a program is
+
+A **conversation** has one id. Measuring and the hook that hands over a note find it by the same order:
+
+1. `T3CODE_THREAD_ID` in the environment.
+2. Else the id that the agent's program gives its session.
+
+The hook always knows that id. Measuring sees it in what the agent starts (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COPILOT_AGENT_SESSION_ID`), but not in the agent's program itself, and with Cursor and Antigravity perhaps nowhere. So the hook leaves a **card** for each session, which measuring reads: which program, which session, which conversation.
+
+An agent's program that nothing names is a conversation of its own, known by its folder until a card or a mark names it. It is counted, but no note can reach it.
+
+- **What an agent started stays its own,** also when its parent has ended.
+- **What a person types in a terminal of a T3 thread** counts to that thread and its project, in a line of its own. The agent is not written to about it.
+- **A job of the queue** counts to the conversation that handed it in, in a line of its own. Nobody is written to about it.
+- **A container** counts to the project whose repository is mounted in it, or whose folder the label `devcontainer.local_folder` names. It counts to a conversation only by the label that `container_label` in the settings names. A folder does not say who started it, and neither does its name.
+- **A project** is the repository of the folder. A working copy counts to its repository.
+- **Everything else** stands under the name of its program: "Browser". Often the person's own takes most.
+
+**A virtual machine and its host are one computer.** The host sees the machine as one program. When the machine runs Caretaker too and is named under `machines`, the host asks it and shows its conversations in place of that total. What is left stays in one line for that program, also when it runs several machines. The machine asks its `host` how much memory and disk is left there, and goes by the smaller share. Without a `host` it says that what the host has left is not known.
+
+## 3. Measured or not known
+
+Every figure is a number or `null`, and `null` is printed as "not known". What the whole computer uses, less all that has a line, stands as "whose: not known". Nothing is shared out by guess, and a look that failed is not a zero.
+
+- **Processor:** in cores, over the minute.
+- **Memory:** what programs hold for themselves, packed and swapped out parts included, without the cache of files. With what is packed or swapped out, that can be more than the computer has.
+- **Disk:** blocks really taken, each counted once. Read once an hour with low priority, for a minute at most, and at once when the free space falls under 40 GB. Only folders that Caretaker knows: working copies, repositories, folders of conversations, scratch folders of sessions, containers, and `folders` in the settings. On Linux a file under 1 MB that shares its blocks with another counts in full. On a Mac it never opens a folder that would raise a window.
+- **Files that lie in memory,** such as `/tmp` on many Linux computers, take no disk. The reading lists them apart. On Linux they count to the memory of whoever wrote them. What a finished conversation left there is "whose: not known" in the minute, and named in the reading: it also lists the ten largest folders at the top of each file system in memory, from 0.1 GB, with "whose: not known" where no session names them.
+- **Time in which the computer slept** is in no line. A look that comes late because the computer is overloaded is counted.
+
+Only the name of a program and of its script is written down, never the command line, because that may hold a password.
+
+A line for each minute stays 2 days, the mean of each hour 60 days, each reading of the disk 60 days.
+
+A GB is 1024³ bytes, in limits and in print.
+
+## 4. Asking
+
+It exits with 0 when it answered, 1 when it could not or something does not work, 2 when it did not understand the words.
+
+```
+$ caretaker
+Attic, the minute to 14:32: 9.6 of 14 cores, 27.1 of 48 GB of memory, 61 GB of disk free.
+
+CORES   MEMORY     DISK  WHO
+  4.2   6.3 GB  11.0 GB  “Films in order”, claude, alice/films: node test/run.mjs
+  1.6   3.0 GB           a job of the queue from “Films in order”, alice/films: cargo
+  0.9   2.7 GB   1.2 GB  on Builder: codex, alice/import: python3 load.py
+  0.8   8.7 GB           Photo Editor
+  0.4   1.1 GB   3.4 GB  claude, alice/garden: tsc
+  0.2   0.6 GB           container garden-db, alice/garden
+  0.2   3.1 GB           VM Host, beside what stands above of Builder
+  0.9   0.7 GB           14 smaller ones
+  0.4   0.9 GB           whose: not known
+
+The disk was read at 14:05. `caretaker --disk` lists the folders.
+```
+
+Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among the smaller ones. The title is that of T3's thread; without one a conversation is called by its agent and project.
+
+| Typed | What it answers |
+|---|---|
+| `caretaker --last 8h` | the mean of that time, in `m`, `h` or `d`, up to `60d`. Its first line says how much was measured: "Attic, the last 8 h, of which 5 h 10 min were measured: …" |
+| `caretaker --by project` | the same, one line for each project |
+| `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. Only now, so not with `--last` |
+| `--json` with any of them | the form of part 8 |
+| `caretaker --help` | these lines |
+
+```
+$ caretaker --disk
+Attic, the disk read at 14:05: 61 GB free of 460.
+
+    TAKES  IN A DAY  WHERE
+  41.2 GB   +6.3 GB  repository alice/films, ~/code/films
+  11.0 GB  +11.0 GB  working copy alice/films, ~/trees/films/order: “Films in order”
+   2.2 GB   +0.1 GB  containers of alice/garden
+not known            ~/Documents/plans: not allowed
+ 344.4 GB            in no folder that Caretaker knows
+
+In memory, not on the disk:
+   1.8 GB            scratch of “Films in order”, /tmp/films
+   1.1 GB            whose: not known, /tmp/tmp.x4Kd
+```
+
+"In a day" compares with the reading closest to a day ago; a folder that was not there then grew from nothing. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
+
+**The first minute.** The first line comes 10 seconds after the start, and the first reading of the disk within a minute. Until then:
+
+```
+$ caretaker
+Nothing is measured yet. The service began at 14:02:10, and its first line comes at 14:02:20.
+```
+
+**When the service does not run,** the last line is shown and called old, and it exits with 1:
+
+```
+$ caretaker
+The service has written nothing since 11:07. This is old. `caretaker check` says what is wrong.
+Attic, the minute to 11:07: …
+```
+
+**Refused,** with 2: `caretaker --lsat 1h` prints "I do not know --lsat. caretaker --help lists what I know." An unknown computer: "No computer Atic in the settings. There are: Attic." One that does not answer ends with 1: "Attic does not answer at https://attic.example.net."
+
+### Whether it works
+
+```
+$ caretaker check
+Caretaker 0.1.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Switched off: writing to the agent.
+```
+
+It ends with 0. When something does not work, it ends with 1 and says each thing in one sentence, with what to do:
+
+| What does not work | What it says |
+|---|---|
+| the service | The service does not run. `systemctl --user status caretaker` says why. |
+| looks | The service runs, but has written no line since 11:07. |
+| settings | settings.json: `limits.core` is no setting. The settings from before 14:20 hold. |
+| memory or processor | How much memory the programs hold is not known: python3 is not there. |
+| disk | The disk was last read at 09:05. |
+| the next in line | Nobody can be told on this computer: set `then`, or switch `tell.next` off. |
+| a word on its way | "Desk" has not been reached since 14:40: no open T3 thread has that title. |
+| elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
+
+It also says, and still ends with 0: what is switched off; what Caretaker itself takes, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has never run. Install the plugin; in Codex allow the hook under /hooks."
+
+## 5. Writing to the agent
+
+One **matter** is one conversation and one thing. Only what the agent itself runs counts, no job and nothing measured in a virtual machine, because the Caretaker there writes about that.
+
+| Thing | It begins, after a whole minute | It is over, after 3 minutes in a row |
+|---|---|---|
+| processor | it uses over 3 cores | it uses 3 or fewer |
+| memory | it holds over 4 GB while under 10 % is left | it holds 4 GB or less, or 15 % is left |
+| disk | under 40 GB are free, and its folders grew by over 5 GB since 45 GB were last free, or since the oldest reading kept when they never were | 45 GB are free, or they grew by 5 GB or less |
+
+| Then | What happens |
+|---|---|
+| at once | A note waits for the agent. |
+| the agent runs its next command | The agent reads the note. |
+| 10 minutes later it is not over, read or not | The next in line hears it, once. |
+| it is over before the note was read | The note is taken back. |
+| it is over, and the next in line heard of it | The next in line hears that too, once. |
+| it comes back within 6 hours of a note that was read | The same matter: no second note. The next in line hears it after 10 minutes, unless they have heard of it already. |
+| it comes back after a note that was taken back unread | A new matter, with a new note. |
+| it still lasts 6 hours after a note that was read | The agent gets a new note. The next in line does not hear again. |
+
+The limits stand in the settings. The end of a shortage is 5 points or 5 GB above its limit, so that a figure that swings about the limit is one matter.
+
+Minutes in which the figure is not known, or the computer slept, count for neither side.
+
+**A note is true when it is read.** While the matter lasts, the note is written anew every minute with the figures of that minute. In a minute under the limit it is left as it is. The hook hands over only a note younger than 3 minutes. So neither a service that stands nor a computer that just woke brings old news. A finished conversation is not woken.
+
+### The words
+
+The note, for each of the three:
+
+> Caretaker: since 14:29 this conversation has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. End what you started and no longer need, and run fewer things at once. Hand heavy work to `lease` (see `lease help`).
+
+> Caretaker: since 14:29 this conversation has held 7.1 GB of memory while the computer has 6 % left (the limit is 4 GB with under 10 % left). Most of it: python3 load.py. End what you started and no longer need, and run fewer things at once.
+
+When files in memory are the larger part, its end is:
+
+> 4.2 GB of it are files in folders that lie in memory, such as /tmp. Remove those you made and no longer need.
+
+> Caretaker: the folders of this conversation grew by 11.0 GB since the disk last had 45 GB free (or: since 1 May 09:00), and 31 GB are free now (the limit is 5 GB with under 40 GB free). The folder that grew most: ~/trees/films/order. Remove files you made and no longer need.
+
+The sentence about `lease` stands there only where that command is. Two matters of one conversation come in one note, a line for each.
+
+For the next in line:
+
+> Caretaker, a program: since 14:29 “Films in order” (claude, alice/films) has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. Its agent was written to at 14:30 and has read it. It did not help.
+
+In place of the last two sentences, where that is so: "Its agent was written to at 14:30 and has not read it yet." · "It ended after the note of 14:30 and came back." · "No note can reach its agent." · "Its agent was not written to, because that is switched off."
+
+> Caretaker, a program: “Films in order” has been under the processor limit since 14:52. It is over.
+
+Titles and names of programs are other people's text: one line, no control characters, at most 120 characters.
+
+### Who is next in line
+
+`then` in the settings:
+
+- nothing: a notification of the system;
+- `{"thread": "Desk"}`: the newest T3 thread of exactly that title that is not settled, looked up anew each time. While it waits for a person's answer the word waits too, or T3 would take it for that answer;
+- `{"command": "…"}`: a command that gets the text as its input;
+- `"elsewhere"`: a person or a thread on another computer.
+
+What did not arrive is tried again every minute, and after 10 minutes a notification of the system says it instead. When the matter is over before that, nobody is told.
+
+**Elsewhere.** Nothing is sent there. The word waits here and stands in the answer of the door (part 7). The other computer names this one in `look_at`, asks once a minute, and passes on to its own `then` what it has not told yet: "Caretaker on Attic, a program: …". It remembers what it told. A matter that was over before it was told is not told. A word is taken away a day after its matter ended.
+
+## 6. The plugin
+
+It hands the note over after the agent's next command, in Claude Code, Codex, Copilot, Cursor and Antigravity, and writes the card of the session. Its skill tells an agent how to ask `caretaker`, and what to do with a note: end and remove only what it started or made itself. Where Caretaker is not installed it does nothing.
+
+Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude Code was tried so far.
+
+## 7. Settings and the door
+
+`config/settings.json`. Each line may be left out; these are the values then:
+
+```json
+{
+  "name": "Attic",
+  "measure": { "programs": true, "disk": true },
+  "tell": { "agent": true, "next": true },
+  "then": null,
+  "limits": { "cores": 3, "memory_gb": 4, "memory_left_percent": 10, "disk_free_gb": 40, "disk_grown_gb": 5 },
+  "folders": [],
+  "container_label": "caretaker.conversation",
+  "machines": {},
+  "host": null,
+  "look_at": {},
+  "door": null
+}
+```
+
+`name` is the computer's own name when left out. The file is read every minute. When it is damaged, the settings from before hold; at a start with a damaged file Caretaker measures, tells nobody and opens no door.
+
+`look_at` holds names and addresses, `{"Studio": "https://studio.example.net"}`, and `host` one address. `machines` also names the program on this computer in which the machine runs: `{"Builder": {"address": "https://builder.example.net", "program": "VM Host"}}`.
+
+**The door** lets another computer ask. `"door": {"port": 4747, "names": false}` answers on this computer's loopback address only: `GET /now` with the figures, and `GET /next` with the words for the next in line. Only a computer that names this one in `look_at` asks `/next`, so only that counts as asked for. What brings it to a private network is somebody else's program, such as `tailscale serve`. It answers with the numbers and without titles, projects, folders and names of programs until `names` is `true`; the words for the next in line then say "a conversation of claude". Every other request gets 404. Nothing but these questions is sent to another computer.
+
+## 8. The forms
+
+`data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, with `null` for what is not there yet; with `--last` the minute is the mean. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
+
+```
+{"at":"2030-05-02T12:32:00.000Z","seconds":60,
+ "computer":{"name":"Attic","cores":14,"cpu":9.6,"memory":51539607552,"memory_used":29098403430,
+   "memory_left":9663676416,"disk":493921239040,"disk_free":65498251264,"machine":false,"host":null},
+ "takers":[{"kind":"conversation","on":null,"conversation":"5f0c…","run":null,"title":"Films in order",
+   "agent":"claude","project":"alice/films","folder":"/home/alice/trees/films/order",
+   "cpu":4.2,"memory":6764573491,"memory_files":1932735283,"programs":21,"most":"node test/run.mjs"}]}
+```
+
+`data/disk.json` is the last reading and `data/disk/<month>.jsonl` all of them:
+
+```
+{"at":"…","total":493921239040,"free":65498251264,"places":[{"folder":"/home/alice/code/films","kind":"repository",
+  "in":"disk","project":"alice/films","conversation":null,"bytes":44238012416,"why_not":null}]}
+```
+
+The `folder` of a place is `null` for a container in which no repository is mounted, and for the one place that says that Docker does not answer. `machine` is `null` when that could not be found out. The `title` of a program, a container or a machine is its name, and `programs` of the smaller ones is how many lines were folded.
+
+No older data exists. Later versions only add fields. A line that cannot be read is left out and stays in its file.
+
+## 9. Setting it up and taking it off
+
+```
+$ install/up
+Caretaker 0.1.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.1.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+```
+
+It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1.
+
+`install/off` stops the service and removes it, the command, `program`, `cache` and the notes that wait. It says: "Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker." The agent's own program adds and removes the plugin.
+
+## 10. When something goes wrong
+
+| What | What Caretaker does |
+|---|---|
+| Docker or the queue is not installed | It has nothing to say, and nobody hears of it. |
+| Docker, the queue, T3 or another computer does not answer | Waits 10 seconds at most, once a minute. The minute goes on; what it would have said is "not known". |
+| The computer is overloaded | Looks come later, and each line says how many seconds it holds. The disk is not read while the load is over 4 for each core or under 10 % of memory is left; it is tried again after 10 minutes. |
+| The disk is full | The line is lost, not half written. Notes and what was told are written whole or not at all. |
+| Caretaker falls | The system starts it again, and it knows what it told whom. If it fell while telling, `then.command` may get a word twice and a notification may show twice; a T3 thread is asked first whether it has it. |
+| Its own record of matters is damaged | The file is put aside and it begins anew. A conversation may get one note again. |
+
+**What it costs:** under 2 % of one core and under 150 MB with 20 conversations. The short programs it starts, such as git and python3, come on top while they run.
+
+## 11. How one sees that it works
+
+First on an invented computer, where an agent plays a whole day by hand (architecture, part 6). Then on Linux, then on a Mac:
+
+1. `caretaker` shows a conversation that runs four busy programs with about 4 cores and its title. The sum of all lines is the first line of the answer.
+2. Within two minutes that agent reads the note after a command, once. After the programs end, nobody hears more.
+3. Left running, the next in line hears it 10 minutes after the note, and once that it is over.
+4. A job of the queue as heavy as that stands in a line of its own, and nobody is written to.
+5. The same without T3: the agent's program and what it started are one conversation, and the note arrives.
+6. After an hour of sleep, `--last 2h` says that one hour was measured, and no note from before arrives.
+7. The host shows the conversations of its machine, and a second computer hears what waits for it.
+
+## 12. What is known about a Mac
+
+Found out on one Mac with macOS 27:
+
+- `python3` reads the memory and time of the person's programs without a password, and other people's not. The time comes in ticks, which the timebase turns into seconds.
+- `sysctl` tells the share of memory left (`kern.memorystatus_level`).
+- All virtual machines of one program are one program in the list.
+- The reading of the disk counts a clone and a hard link once, where `du` counts the clone again.
+
+Believed, not tried: that the last sleep and wake stand in `kern.sleeptime` and `kern.waketime`; they were zero on a Mac that had not slept. That containers are inside the program of the virtual machines. That no window appears: nobody watched the screen.

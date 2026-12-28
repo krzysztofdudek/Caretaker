@@ -1,0 +1,187 @@
+# What runs on a Mac, asked of the system itself. It stays, and answers each line "look" on stdin with one line of JSON.
+# Its arguments are the names of the variables that say whose a program is; no other variable leaves it.
+import ctypes, json, os, struct, sys
+
+lib = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
+MARKS = set(sys.argv[1:])
+
+# struct kinfo_proc: where the start, the name, the person and the parent stand in it
+KINFO, START, COMM, UID, PARENT = 648, 0, 243, 420, 560
+
+
+def sysctl(mib, size):
+    names = (ctypes.c_int * len(mib))(*mib)
+    buffer, length = ctypes.create_string_buffer(size), ctypes.c_size_t(size)
+    if lib.sysctl(names, len(mib), buffer, ctypes.byref(length), None, 0) != 0:
+        return None
+    return buffer.raw[:length.value]
+
+
+def named(name, size):
+    buffer, length = ctypes.create_string_buffer(size), ctypes.c_size_t(size)
+    if lib.sysctlbyname(name.encode(), buffer, ctypes.byref(length), None, 0) != 0:
+        return None
+    return buffer.raw[:length.value]
+
+
+def number(name):
+    found = named(name, 8)
+    return None if found is None else int.from_bytes(found, 'little')
+
+
+def everything():
+    """One kinfo_proc for each program; None when the system does not give them."""
+    mib = (ctypes.c_int * 3)(1, 14, 0)
+    for _ in range(3):
+        length = ctypes.c_size_t(0)
+        if lib.sysctl(mib, 3, None, ctypes.byref(length), None, 0) != 0:
+            return None
+        # room for those that begin between the two calls
+        size = length.value + 64 * KINFO
+        found = sysctl([1, 14, 0], size)
+        if found is not None:
+            return [found[at:at + KINFO] for at in range(0, len(found), KINFO)]
+    return None
+
+
+class Base(ctypes.Structure):
+    _fields_ = [('numer', ctypes.c_uint32), ('denom', ctypes.c_uint32)]
+
+
+base = Base()
+lib.mach_timebase_info(ctypes.byref(base))
+
+
+def seconds(ticks):
+    return ticks * base.numer / base.denom / 1e9
+
+
+# struct rusage_info_v2
+class Usage(ctypes.Structure):
+    _fields_ = [('uuid', ctypes.c_uint8 * 16)] + [(n, ctypes.c_uint64) for n in (
+        'user', 'system', 'idle_wakeups', 'wakeups', 'pageins', 'wired', 'resident', 'footprint', 'start', 'exit',
+        'child_user', 'child_system', 'child_idle_wakeups', 'child_wakeups', 'child_pageins', 'child_elapsed', 'read', 'written')]
+
+
+def usage(pid):
+    found = Usage()
+    if lib.proc_pid_rusage(pid, 2, ctypes.byref(found)) != 0:
+        return {'cpu': None, 'ended': None, 'memory': None}
+    return {'cpu': seconds(found.user + found.system), 'ended': seconds(found.child_user + found.child_system), 'memory': found.footprint}
+
+
+def path_of(pid):
+    buffer = ctypes.create_string_buffer(4096)
+    return os.fsdecode(buffer.value) if lib.proc_pidpath(pid, buffer, 4096) > 0 else None
+
+
+def folder_of(pid):
+    # PROC_PIDVNODEPATHINFO: the current folder's path stands after the 152 bytes of its file's figures
+    buffer = ctypes.create_string_buffer(2352)
+    if lib.proc_pidinfo(pid, 9, ctypes.c_uint64(0), buffer, 2352) != 2352:
+        return None
+    return os.fsdecode(buffer.raw[152:152 + 1024].split(b'\0', 1)[0]) or None
+
+
+ARGUMENTS = int.from_bytes(named('kern.argmax', 4) or b'', 'little') or 1 << 20
+
+
+def arguments(pid):
+    """The words of its command and its marks. Marks are None where the system hides the environment."""
+    found = sysctl([1, 49, pid], ARGUMENTS)
+    if found is None or len(found) < 4:
+        return None, None
+    count = struct.unpack_from('=i', found)[0]
+    # the path of its file, then zeros up to the first word
+    rest = found[4:].split(b'\0', 1)[1].lstrip(b'\0')
+    words = rest.split(b'\0')
+    environment = []
+    for one in words[count:]:
+        if not one:
+            break
+        environment.append(one)
+    marks = {}
+    for one in environment:
+        name, _, value = one.partition(b'=')
+        if os.fsdecode(name) in MARKS:
+            marks[os.fsdecode(name)] = value.decode(errors='replace')
+    return [w.decode(errors='replace') for w in words[:count]], (marks if environment else None)
+
+
+# asked once for each new program
+known = {}
+
+
+def program(info):
+    pid = struct.unpack_from('=i', info, 40)[0]
+    started = struct.unpack_from('=q', info, START)[0]
+    path = path_of(pid)
+    responsible = lib.responsibility_get_pid_responsible_for_pid(pid)
+    out = {'number': pid, 'parent': struct.unpack_from('=i', info, PARENT)[0], 'responsible': responsible if responsible > 0 else None,
+           'started': started, 'path': path,
+           'comm': info[COMM:COMM + 17].split(b'\0', 1)[0].decode(errors='replace'), **usage(pid)}
+    own = struct.unpack_from('=I', info, UID)[0] == os.getuid()
+    key = (pid, started, path)
+    if key not in known:
+        words, marks = arguments(pid) if own else (None, None)
+        known[key] = marks
+        out['argv'] = words
+    out['marks'] = known[key]
+    out['folder'] = folder_of(pid) if own else None
+    return key, out
+
+
+ticks = os.sysconf('SC_CLK_TCK')
+last, total = None, 0
+
+
+def busy():
+    """Seconds that all cores have worked so far; the system counts in 32 bits, which wrap after some weeks."""
+    global last, total
+    found, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
+    if lib.host_statistics(lib.mach_host_self(), 3, found, ctypes.byref(count)) != 0:
+        return None
+    now = [found[0], found[1], found[3]]
+    total += sum(now) if last is None else sum((a - b) % 2**32 for a, b in zip(now, last))
+    last = now
+    return total / ticks
+
+
+class Pages(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_uint32) for n in ('free', 'active', 'inactive', 'wired')] \
+        + [(n, ctypes.c_uint64) for n in ('zero_filled', 'reactivations', 'pageins', 'pageouts', 'faults', 'cow', 'lookups', 'hits', 'purges')] \
+        + [(n, ctypes.c_uint32) for n in ('purgeable', 'speculative')] \
+        + [(n, ctypes.c_uint64) for n in ('decompressions', 'compressions', 'swapins', 'swapouts')] \
+        + [(n, ctypes.c_uint32) for n in ('compressor', 'throttled', 'external', 'internal')] \
+        + [('uncompressed', ctypes.c_uint64)]
+
+
+def computer():
+    memory = number('hw.memsize')
+    left = number('kern.memorystatus_level')
+    # what programs hold for themselves and what is wired, without the cache of files; packed and swapped out parts at
+    # their own size, as a program's footprint counts them
+    pages, count = Pages(), ctypes.c_uint32(ctypes.sizeof(Pages) // 4)
+    used = None
+    if lib.host_statistics64(lib.mach_host_self(), 4, ctypes.byref(pages), ctypes.byref(count)) == 0:
+        used = (pages.internal - pages.purgeable + pages.wired + pages.uncompressed) * os.sysconf('SC_PAGE_SIZE')
+    virtual = number('kern.hv_vmm_present')
+    return {'cpu': busy(), 'memory': memory, 'memory_used': used,
+            'memory_left': None if memory is None or left is None else memory * left // 100,
+            'machine': None if virtual is None else virtual == 1}
+
+
+for asked in sys.stdin:
+    listed = everything()
+    if listed is None:
+        print('null', flush=True)
+        continue
+    seen, programs = {}, []
+    for info in listed:
+        if struct.unpack_from('=i', info, 40)[0] <= 0:
+            continue
+        key, one = program(info)
+        seen[key] = known[key]
+        programs.append(one)
+    known = seen
+    print(json.dumps({'programs': programs, 'computer': computer()}), flush=True)

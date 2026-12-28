@@ -1,0 +1,58 @@
+import type { Next, NextAnswer, Now } from '../../domain/forms.ts';
+import type { Others } from '../../ports/others.ts';
+
+const LONGEST = 4 << 20;
+
+type Fields = Record<string, unknown>;
+const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown) => typeof v === 'string';
+const textOrNull = (v: unknown) => v === null || typeof v === 'string';
+const numberOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v));
+const has = (v: unknown, checks: Record<string, (value: unknown) => boolean>) =>
+  isObject(v) && Object.entries(checks).every(([key, check]) => check(v[key]));
+const each = (checks: Record<string, (value: unknown) => boolean>) => (v: unknown) => Array.isArray(v) && v.every((one) => has(one, checks));
+const orNull = (check: (v: unknown) => boolean) => (v: unknown) => v === null || check(v);
+
+// only what is printed or counted with is checked; later versions add fields
+const minute = (v: unknown) => has(v, {
+  at: text,
+  seconds: numberOrNull,
+  computer: (c) => has(c, { name: text, cores: numberOrNull, cpu: numberOrNull, memory: numberOrNull, memory_used: numberOrNull, memory_left: numberOrNull, disk: numberOrNull, disk_free: numberOrNull }),
+  takers: each({ kind: text, on: textOrNull, conversation: textOrNull, title: textOrNull, agent: textOrNull, project: textOrNull, folder: textOrNull, most: textOrNull, cpu: numberOrNull, memory: numberOrNull }),
+});
+const disk = (v: unknown) => has(v, {
+  at: text,
+  total: numberOrNull,
+  free: numberOrNull,
+  places: each({ folder: textOrNull, kind: text, in: text, project: textOrNull, conversation: textOrNull, bytes: numberOrNull, why_not: textOrNull }),
+});
+
+async function ask(address: string, what: 'now' | 'next'): Promise<unknown> {
+  try {
+    const answer = await fetch(`${address.replace(/\/+$/, '')}/${what}`, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
+    let body = '';
+    const decoder = new TextDecoder();
+    for await (const part of answer.body ?? []) {
+      body += decoder.decode(part, { stream: true });
+      // ends the reading too: whoever answers is not trusted to stop
+      if (body.length > LONGEST) return null;
+    }
+    return answer.ok ? JSON.parse(body) : null;
+  } catch {
+    // no such computer, no answer in time, or no JSON: each means that it could not be asked
+    return null;
+  }
+}
+
+export function httpOthers(): Others {
+  return {
+    async now(address) {
+      const answer = await ask(address, 'now');
+      return has(answer, { form: (f) => f === 1, minute: orNull(minute), disk: orNull(disk) }) ? (answer as Now) : null;
+    },
+    async next(address): Promise<Next[] | null> {
+      const answer = await ask(address, 'next');
+      return has(answer, { form: (f) => f === 1, next: each({ id: text, at: text, text, over: textOrNull }) }) ? (answer as NextAnswer).next : null;
+    },
+  };
+}

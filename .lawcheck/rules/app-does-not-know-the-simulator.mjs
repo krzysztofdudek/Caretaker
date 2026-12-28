@@ -1,0 +1,17 @@
+import { textIn, walk } from './lib/tree.mjs';
+
+const NAME = /^((is|in|use|for|as) )?(simulated|simulation|simulator|demo|mock|mocked|fake)( mode)?$|^(is|in) test( mode)?$|^(test mode|node env)$/;
+const FLAG = /(^|\s)--?(demo|mock|fake|simulat)/;
+const spaced = (name) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ').trim().toLowerCase();
+
+export async function check({ files: [file] }) {
+  const { root } = await file.tree();
+  const text = textIn(file);
+  const leads = (said) => FLAG.test(said) || said.startsWith('sim/') || said.includes('/sim/');
+  const knows = (word) => NAME.test(spaced(word));
+  /** `env['SIMULATED']` and `mode === 'demo'` ask as well as a name does. */
+  const asked = ({ parent }, above) => parent.field === 'index' || ['binary_expression', 'switch_case'].includes(above?.type);
+  const parents = new Map([...walk(root)].map(({ node, parent }) => [node, parent]));
+  const names = ({ node, parent }) => node.type === 'string_fragment' ? leads(text(node)) || (asked({ parent }, parents.get(parent)) && knows(text(node))) : /identifier/.test(node.type) && knows(text(node));
+  return [...walk(root)].filter(names).map(({ node }) => ({ line: node.line, message: `names "${text(node)}"; let the simulator hand in what differs, and never ask about it here` }));
+}

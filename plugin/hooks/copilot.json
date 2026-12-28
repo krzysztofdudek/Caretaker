@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "bash|powershell",
+        "exec": "sh",
+        "args": [
+          "${PLUGIN_ROOT}/hooks/note.sh",
+          "copilot",
+          "PostToolUse"
+        ],
+        "timeoutSec": 10
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "type": "command",
+        "matcher": "bash|powershell",
+        "exec": "sh",
+        "args": [
+          "${PLUGIN_ROOT}/hooks/note.sh",
+          "copilot",
+          "PostToolUseFailure"
+        ],
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
