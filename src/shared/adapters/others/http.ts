@@ -2,6 +2,7 @@ import type { Next, NextAnswer, Now } from '../../domain/forms.ts';
 import type { Others } from '../../ports/others.ts';
 
 const LONGEST = 4 << 20;
+const SHUT = Symbol('shut');
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -28,8 +29,14 @@ const disk = (v: unknown) => has(v, {
 });
 
 async function ask(address: string, what: 'now' | 'next'): Promise<unknown> {
+  // what a refused connection is called, by the system and by a name that has two addresses
+  const refused = (error: unknown) => ((error as { cause?: { code?: unknown } }).cause?.code === 'ECONNREFUSED');
   try {
     const answer = await fetch(`${address.replace(/\/+$/, '')}/${what}`, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
+    if (answer.status >= 500) {
+      await answer.body?.cancel();
+      return SHUT;
+    }
     let body = '';
     const decoder = new TextDecoder();
     for await (const part of answer.body ?? []) {
@@ -38,9 +45,9 @@ async function ask(address: string, what: 'now' | 'next'): Promise<unknown> {
       if (body.length > LONGEST) return null;
     }
     return answer.ok ? JSON.parse(body) : null;
-  } catch {
-    // no such computer, no answer in time, or no JSON: each means that it could not be asked
-    return null;
+  } catch (error) {
+    // refused says that the computer is there; no such computer, no answer in time, or no JSON say only that it could not be asked
+    return refused(error) ? SHUT : null;
   }
 }
 
@@ -50,8 +57,9 @@ export function httpOthers(): Others {
       const answer = await ask(address, 'now');
       return has(answer, { form: (f) => f === 1, minute: orNull(minute), disk: orNull(disk) }) ? (answer as Now) : null;
     },
-    async next(address): Promise<Next[] | null> {
+    async next(address): Promise<Next[] | null | 'shut'> {
       const answer = await ask(address, 'next');
+      if (answer === SHUT) return 'shut';
       return has(answer, { form: (f) => f === 1, next: each({ id: text, at: text, text, over: textOrNull }) }) ? (answer as NextAnswer).next : null;
     },
   };

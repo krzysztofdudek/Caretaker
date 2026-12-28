@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.2.0 (2026-12-28)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### For the agent that updates
+
+- **Why:** Caretaker learns how a crontab line ended only from a line that starts with `caretaker run`. systemd timers and launchd agents are watched without it.
+- **Do:** in `crontab -l`, put `~/.local/bin/caretaker run <job> <every> --` before the command, as in `0 3 * * *  ~/.local/bin/caretaker run backup 1d -- ~/bin/backup --all`. `<job>` is letters, digits and dashes. `<every>` is how often the line should run, such as `5m`, `1h` or `1d`. The command runs without a shell, so wrap one with a pipe or a redirection in `sh -c '...'`. A systemd timer or a launchd agent can take the same words, and then `caretaker jobs <job>` also shows its runs and its output.
+- **Only when:** there is a job that the person wants to hear about. Without one there is nothing to do.
+- **Restarts:** none.
+- **Check:** `caretaker jobs` shows the job by its name. It reads `not run yet` until its first run, and then `works` or `failed once`.
+
+### Before you upgrade
+
+- The next in line now hears about jobs that fail or stop, also about ones that were already failing when you upgraded. `"tell": {"jobs": false}` in the settings switches these words off.
+- The word to the next in line about the disk is now about the whole computer. It replaces the one about a single conversation, so change anything that reads the old text. Notes to agents about their disk stay as they were.
+- `install/off` changes nothing and ends with 1 while a crontab line, a systemd service or a launchd agent runs a job through `caretaker run`. It names them. Take `caretaker run` out of them and run it again.
+
+### Added
+
+- `caretaker jobs` lists your systemd timers and services, your launchd agents, your crontab lines and the jobs that report to Caretaker, with those in trouble first. It exits with 1 while one is in trouble. Of a crontab line it keeps only the name of the program and of its script, or a runner's first word.
+- `caretaker jobs <job>` shows the last runs of a job. `jobs today <job>` exits with 0 when it ran well today. `jobs off <job> "<why>"` keeps quiet about it until it runs again, and `jobs forget <job>` drops it.
+- `caretaker run <job> <every> -- <command>` puts a command into the log of jobs and ends with the command's own code. It works without the service and without Node.
+- `caretaker report <job> <every> ok|failed ["note"]` records the result of a job that has no command.
+- The next in line hears once when a job fails, is cut off, is late or never ran, or when a program that should always run is down or keeps restarting. It hears once more when that is over.
+- A computer named in `look_at` that is on but whose Caretaker has not answered for 45 minutes is told the same way.
+- The next in line hears when under 40 GB of the disk have been free for 10 minutes, again under 25 GB, and when 45 GB are free again. The first two words name what grew most. The limit is `limits.disk_free_gb`, a virtual machine with a `host` that answers leaves these words to it, and `"tell": {"disk": false}` switches the words off. The word also says what `caretaker tidy` would free, or, with tidying on, what the last round freed.
+- The settings `jobs.watch` and `jobs.means` switch the looking off and give a job your own sentences for its failure.
+- `caretaker --disk` shows the swap files, and Docker's own count of images, volumes and build cache.
+- `caretaker tidy` lists what could be tidied from the disk, and why each thing would go or stays: working copies, temporary files, scratch folders of ended sessions, old versions of VS Code servers and Copilot, npm's cache and what Docker keeps. The service makes the list once an hour.
+- Nothing is removed until you say yes. `caretaker tidy on` lets all of the list go but docker, and once an hour what becomes like it, without asking again. `caretaker tidy on docker` adds Docker, which may hold the only copy of something. A working copy takes with it what git ignores there, such as builds and `.env`.
+- `caretaker tidy off` takes the yes back, and `caretaker tidy --last 7d` says what went. `"tidy": {"list": false}` in the settings switches tidying off.
+
+### Changed
+
+- `caretaker check` says when systemd, launchd or cron has not answered, and lists looking at jobs among what is switched off.
+- The plugin's skill tells an agent to put what it schedules into the log of jobs, and how to ask about jobs.
+
+### Fixed
+
+- A folder that Caretaker read for the first time was told as grown by its whole size, so a note could say that an agent's folders grew by many GB when nothing had changed. Such a folder now has a size and no growth until it is read a second time, unless it was made since.
+
 ## 0.1.3 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

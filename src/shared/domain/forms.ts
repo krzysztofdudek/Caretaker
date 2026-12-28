@@ -36,7 +36,8 @@ export type Taker = {
 
 export type Minute = { at: string; seconds: number; computer: Computer; takers: Taker[] };
 
-export type Where = 'working copy' | 'repository' | 'scratch' | 'container' | 'other';
+/** `images`, `volumes` and `build cache` are Docker's own count and are in no sum. */
+export type Where = 'working copy' | 'repository' | 'scratch' | 'container' | 'other' | 'swap' | 'images' | 'volumes' | 'build cache';
 export type WhyNot = 'no time' | 'short' | 'not allowed' | 'no python3' | 'no docker';
 
 export type Place = {
@@ -47,7 +48,14 @@ export type Place = {
   conversation: string | null;
   bytes: number | null;
   why_not: WhyNot | null;
+  /** When the folder was made, in seconds since 1970; null where the disk does not tell. */
+  born: number | null;
+  /** The largest file over 100 MB that came since the reading before; a reading of an earlier version names none. */
+  file?: { file: string; bytes: number } | null;
 };
+
+/** Whether a place that an earlier reading did not have was made since then, and so grew from nothing. */
+export const madeSince = (place: Place, at: string) => typeof place.born === 'number' && place.born >= Math.floor(Date.parse(at) / 1000);
 
 export type DiskReading = { at: string; total: number | null; free: number | null; places: Place[] };
 
@@ -59,3 +67,21 @@ export type NextAnswer = { form: 1; next: Next[] };
 
 export type Project = { project: string | null; cpu: number | null; memory: number | null; disk: number | null };
 export type ByProject = { form: 1; at: string | null; seconds: number | null; projects: Project[] };
+
+/** A job or a computer in trouble: docs/tidying-and-jobs.md, parts 8 and 9. Moments are milliseconds since 1970. */
+export type Broken = {
+  key: string;
+  state: 'failed' | 'cannot start' | 'late' | 'never ran' | 'down' | 'falls' | 'silent';
+  job: string;
+  since: number;
+  every: string | null;
+  code: number | null;
+  /** The sentences of the settings, where they hold for this failure. */
+  means: { failed: string; over: string } | null;
+};
+
+/** How a round of tidying went, for its line in the log of jobs. */
+/** What a word about the disk may say of tidying: what would go with the yes, or what the last round freed. */
+export type Freeing = { would: number } | { freed: number; at: number } | null;
+
+export type Went = { how: 'ok' | 'failed' | 'put off'; note: string };

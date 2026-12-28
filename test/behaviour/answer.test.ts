@@ -27,9 +27,9 @@ const minute: Minute = {
   ],
 };
 
-const place = (gb: number | null, more: Partial<Place>): Place => ({ folder: null, kind: 'other', in: 'disk', project: null, conversation: null, bytes: gb === null ? null : gb * GB, why_not: null, ...more });
+const place = (gb: number | null, more: Partial<Place>): Place => ({ folder: null, kind: 'other', in: 'disk', project: null, conversation: null, bytes: gb === null ? null : gb * GB, why_not: null, born: null, ...more });
 const films = (gb: number) => place(gb, { folder: '/home/alice/code/films', kind: 'repository', project: 'alice/films' });
-const order = (gb: number) => place(gb, { folder: '/home/alice/trees/films/order', kind: 'working copy', project: 'alice/films', conversation: 'films' });
+const order = (gb: number) => place(gb, { folder: '/home/alice/trees/films/order', kind: 'working copy', project: 'alice/films', conversation: 'films', born: Date.parse('2030-05-02T09:00:00Z') / 1000 });
 const containers = (gb: number) => place(gb, { kind: 'container', project: 'alice/garden' });
 const disk: DiskReading = {
   at: '2030-05-02T14:05:00.000Z', total: 460 * GB, free: 61.2 * GB,

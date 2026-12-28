@@ -1,9 +1,18 @@
-import type { Minute, Now, NextAnswer } from './shared/domain/forms.ts';
-import { admits, tellsNames, type Settings } from './shared/domain/settings.ts';
+import type { Minute, Now, NextAnswer, Went } from './shared/domain/forms.ts';
+import { admits, GB, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
 import type { T3 } from './shared/ports/t3.ts';
+import { jobs } from './jobs/acts/typed.ts';
+import type { Computer as Here, TidyPorts } from './tidy/acts/list.ts';
+import { round } from './tidy/acts/round.ts';
+import { ASKED, freeing, tidy, troubles as tidyTroubles } from './tidy/acts/typed.ts';
+import type { Remover } from './tidy/ports/remover.ts';
+import { own } from './jobs/acts/own.ts';
+import { troubles as jobTroubles, unasked } from './jobs/acts/troubles.ts';
+import type { Timers } from './jobs/ports/timers.ts';
+import { heardOf, tellComputer } from './tell/acts/computer.ts';
 import { hear } from './tell/acts/hear.ts';
 import { tell } from './tell/acts/tell.ts';
 import { troubles } from './tell/acts/troubles.ts';
@@ -13,7 +22,7 @@ import { ask } from './usage/acts/ask.ts';
 import { check } from './usage/acts/check.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
 import { measuring } from './usage/acts/measure.ts';
-import { serviceSettings } from './usage/acts/settings.ts';
+import { damagedSince, serviceSettings } from './usage/acts/settings.ts';
 import { sparing } from './usage/acts/sparing.ts';
 import { typedOf } from './usage/domain/answer.ts';
 import { withoutNames } from './usage/domain/without-names.ts';
@@ -26,7 +35,10 @@ import type { Repositories } from './usage/ports/repositories.ts';
 export type Ports = {
   clock: Clock; store: Store; t3: T3; others: Others;
   computer: Computer; containers: Containers; queue: Queue; repositories: Repositories; disk: Disk;
-  person: Person;
+  person: Person; timers: Timers;
+  copies: TidyPorts['copies']; files: TidyPorts['files']; docker: TidyPorts['docker']; packages: TidyPorts['packages']; uses: TidyPorts['uses']; remover: Remover;
+  /** The computer as tidying needs it. */
+  here: Here;
 };
 
 /** What typed words are answered with: the text to print and the exit code. */
@@ -36,6 +48,8 @@ export type App = {
   /** The service. It ends only by a fault. */
   run(): Promise<never>;
   typed(words: string[]): Promise<Answer>;
+  /** How a round of tidying went: its line in the log of jobs. */
+  tidied(went: Went): Promise<void>;
   /** What the door answers to /now and /next. */
   now(): Promise<Now>;
   next(): Promise<NextAnswer>;
@@ -46,20 +60,40 @@ export type App = {
 const RHYTHM_MS = 5000;
 const FIRST_LINE_MS = 10_000;
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const PUT_OFF_MS = 10 * MINUTE_MS;
 
 export function makeApp(given: Ports, zone: string): App {
   const ports: Ports = { ...given, store: sparing(given.store) };
   // one for the service and the door: a damaged file leaves both with the last good settings
   let held: Settings | null = null;
-  const settingsNow = async () => (held = await serviceSettings(ports, held));
+  // after a start with a damaged file, what the person switched on is not known until the file can be read
+  let read = false;
+  const settingsNow = async () => {
+    held = await serviceSettings(ports, held);
+    read ||= await damagedSince(ports.store) === null;
+    return held;
+  };
 
-  /** Writes about the minute, and passes on what waits on the computers in `look_at`. */
+  /** Writes about the minute, passes on what waits on the computers in `look_at`, and looks at the jobs. */
   const telling = async (minute: Minute | null, settings: Settings): Promise<void> => {
-    if (minute) await tell(ports, minute, await lastDisk(ports.store), settings, await ports.queue.here(), zone);
+    const disk = await lastDisk(ports.store);
+    if (!settings.tidy.list) await tidied('off', settings);
+    if (minute) await tell(ports, minute, disk, settings, await ports.queue.here(), zone);
+    const broken = await jobTroubles(ports, ports.clock.now(), minute?.seconds ?? 0, settings);
     await Promise.all(Object.entries(settings.look_at).map(async ([name, address]) => {
       const next = await ports.others.next(address);
-      if (next) await hear(ports, name, next, settings, zone);
+      await heardOf(ports, name, Array.isArray(next) ? 'answered' : next === 'shut' ? 'shut' : 'silent');
+      if (Array.isArray(next)) await hear(ports, name, next, settings, zone);
     }));
+    // only the word about a full disk says it, so it is read only then
+    const full = minute !== null && minute.computer.disk_free !== null && minute.computer.disk_free < settings.limits.disk_free_gb * GB;
+    if (minute) await tellComputer(ports, broken, minute, disk, full && settings.tidy.list ? await freeing(ports) : null, settings, zone);
+  };
+
+  /** The line of `caretaker-tidy`; with the list switched off it is as switched off on purpose. */
+  const tidied = async (went: Went | 'off', settings: Settings): Promise<void> => {
+    if (read) await own(ports, 'caretaker-tidy', '1h', settings.tidy.list ? went : 'off');
   };
 
   const namesTold = async () => tellsNames(await settingsNow());
@@ -82,10 +116,24 @@ export function makeApp(given: Ports, zone: string): App {
       const keep = (error: unknown) => { failed = { error }; };
       let reading = false;
       const read = () => { reading = false; };
+      // a round of tidying runs beside the looks too, once an hour, one at a time
+      let tidying = false;
+      let roundDue = began + HOUR_MS;
+      let woke = began - (await ports.clock.passed()).seconds * 1000;
+      const tidy = async (settings: Settings, name: string) => {
+        // where the repositories are is known from the last reading of the disk
+        const places = (await lastDisk(ports.store))?.places ?? [];
+        const repositories = places.flatMap((place) => (place.kind === 'repository' && place.folder !== null ? [place.folder] : []));
+        const about = { computer: ports.here, name, queueHere: await ports.queue.here(), repositories };
+        const went = await round({ ...ports, log: given.store }, settings, about, { awakeSince: woke, zone });
+        if (went.how === 'put off') roundDue = Math.min(roundDue, ports.clock.now() + PUT_OFF_MS);
+        await tidied(went, await settingsNow());
+      };
       for (;;) {
         await ports.clock.wait(Math.max(0, Math.min(RHYTHM_MS, due - ports.clock.now())));
         if (failed) throw (failed as { error: unknown }).error;
         const slept = await measure.slept();
+        if (slept) woke = ports.clock.now();
         if (!slept && ports.clock.now() < due) {
           if (settings.measure.programs) await measure.look();
           continue;
@@ -98,9 +146,20 @@ export function makeApp(given: Ports, zone: string): App {
           reading = true;
           measure.readDisk(settings).then(read).catch(keep);
         }
+        const asked = await ports.store.read(ASKED) !== null;
+        if (!tidying && settings.tidy.list && (asked || ports.clock.now() >= roundDue)) {
+          tidying = true;
+          roundDue = ports.clock.now() + HOUR_MS;
+          if (asked) await ports.store.remove(ASKED);
+          const name = settings.name ?? minute?.computer.name ?? 'This computer';
+          tidy(settings, name).then(() => { tidying = false; }).catch(keep);
+        }
       }
     },
-    typed: async (words) => (typedOf(words).what === 'check' ? check(ports, await troubles(ports), zone) : ask(ports, words, zone)),
+    typed: async (words) => (words[0] === 'jobs' ? jobs(ports, words.slice(1), zone)
+      : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
+      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone)], zone) : ask(ports, words, zone)),
+    tidied: async (went) => tidied(went, await settingsNow()),
     now,
     next,
     async door(path, forwardedFor) {

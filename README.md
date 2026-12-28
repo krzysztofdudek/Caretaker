@@ -24,7 +24,8 @@ The disk was read at 09:01. `caretaker --disk` lists the folders.
 - **It writes down every minute** which conversation and which project takes processor and memory, and once an hour the disk. Containers count too, and a virtual machine that runs Caretaker too, and that the settings name, is split into its own conversations.
 - **It writes to the agent, once.** When a conversation uses over 3 cores for a minute, or holds over 4 GB while memory runs out, or fills a disk that is almost full, its agent reads a note after its next command. You hear only when it still goes on 10 minutes later.
 - **What was not measured is "not known".** It never shares a figure out by guess.
-- **It ends nothing, pauses nothing and deletes nothing** that is not its own.
+- **It watches what runs by itself.** Put `caretaker run backup 1d --` before a command in a timer or a crontab, and you hear once when the backup fails or stops running, and once when it works again. It also sees systemd and launchd jobs that nobody prepared.
+- **It tidies, once you say yes.** `caretaker tidy` lists finished working copies, old temporary files, scratch of ended sessions, old versions and npm's cache, with the reason why each would go or stays. Nothing is removed until you type `caretaker tidy on`. What has unsaved work, is in use, or cannot be told stays. A finished working copy goes whole, also with the files that git ignores there.
 - **It stays on your computer.** No port is open. It writes down the names of programs, never their command lines.
 
 ## Install

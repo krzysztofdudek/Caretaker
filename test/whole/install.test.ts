@@ -34,8 +34,9 @@ function computer(t: TestContext, { system = HERE, node = '' } = {}) {
   standIn('uname', `echo ${system}`);
   standIn('systemctl', `echo "systemctl $*" >>"${called}"\ncase "$*" in *restart*) ${STARTED} ;; esac`);
   standIn('launchctl', `echo "launchctl $*" >>"${called}"\ncase "$1" in bootstrap) ${STARTED} ;; esac`);
+  standIn('crontab', 'exit 1');
   if (node) standIn('node', node);
-  const env = { HOME: home, XDG_CONFIG_HOME: '', PATH: `${stand}:${dirname(process.execPath)}:/usr/bin:/bin`, CARETAKER_WAIT: '5' };
+  const env = { HOME: home, XDG_CONFIG_HOME: '', CARETAKER_SYSTEM_UNITS: join(home, 'etc'), PATH: `${stand}:${dirname(process.execPath)}:/usr/bin:/bin`, CARETAKER_WAIT: '5' };
   const oma = join(home, '.oma', 'caretaker');
   return {
     home, oma, standIn,
@@ -73,7 +74,7 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.1\.3 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.3 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.2\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.2\.0 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -131,4 +132,33 @@ test('on a Mac launchd starts node itself', async (t) => {
   assert.match(c.called(), /launchctl bootstrap gui\/\d+ /);
   await c.run('install/off');
   assert.equal(c.has('Library/LaunchAgents/dev.oma.caretaker.plist'), false);
+});
+
+test('the command takes a job through the wrapper also without Node, and off refuses while a job goes through it', async (t) => {
+  const c = computer(t);
+  assert.equal((await c.run('install/up')).code, 0);
+  c.write('.local/bin/caretaker', c.read('.local/bin/caretaker').replace(/^node=.*$/m, "node='/nowhere/bin/node'"));
+  const launcher = relative(process.cwd(), join(c.home, '.local', 'bin', 'caretaker'));
+  const ran = await c.run(launcher, 'run', 'backup', '1d', '--', 'sh', '-c', 'echo saved; exit 3');
+  assert.deepEqual([ran.code, ran.stdout], [3, 'saved\n']);
+  assert.equal((await c.run(launcher, 'report', 'backup', '1d', 'ok')).code, 0);
+
+  const goes: [string, string][] = [
+    ['.config/systemd/user/backup.service', '[Service]\nExecStart=%h/.local/bin/caretaker run backup 1d -- %h/bin/backup\n'],
+    ['etc/backup.service', '[Service]\nExecStart="/home/alice/.local/bin/caretaker" run backup 1d -- backup\n'],
+    ['Library/LaunchAgents/garden.plist', '<array>\n  <string>/Users/alice/.oma/caretaker/job.sh</string>\n  <string>run</string>\n</array>\n'],
+  ];
+  for (const [path, text] of goes) {
+    c.write(path, text);
+    const off = await c.run('install/off');
+    assert.equal(off.code, 1, path);
+    assert.ok(off.stderr.includes(path) && off.stderr.endsWith('Nothing was changed.\n'), off.stderr);
+    assert.ok(c.has('.oma/caretaker/job.sh') && c.has('.oma/caretaker/program') && c.has(SERVICE.unit));
+    rmSync(join(c.home, path));
+  }
+  c.standIn('crontab', 'echo "0 3 * * *  ~/.local/bin/caretaker run backup 1d -- ~/bin/backup"');
+  assert.match((await c.run('install/off')).stderr, /: your crontab\. Nothing was changed\./);
+  c.standIn('crontab', 'echo "# 0 3 * * *  caretaker run backup 1d -- backup"');
+  assert.equal((await c.run('install/off')).code, 0);
+  assert.equal(c.has('.oma/caretaker/job.sh'), false);
 });

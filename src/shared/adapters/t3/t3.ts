@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import type { T3 } from '../../ports/t3.ts';
 
 const LIMIT_MS = 10_000;
+const DAY_MS = 86_400_000;
+// a thread is closed by the first of these that is set
+const CLOSED = "coalesce(t.deleted_at, t.archived_at, json_extract(t.payload_json, '$.settledAt'))";
 
 // T3 gives its database a new name with a new shape: the newest counts, and none at all is an error, never "no threads".
 function database(home: string): string {
@@ -15,7 +18,8 @@ function database(home: string): string {
   return join(folder, newest);
 }
 
-export function realT3(home = homedir()): T3 {
+/** `now` is the computer's time, which says what was closed within the day; only `open` needs it. */
+export function realT3(home = homedir(), now?: () => number): T3 {
   const program = () => ['.local/bin/t3', '.t3/bin/t3'].map((path) => join(home, path)).find((path) => existsSync(path)) ?? 't3';
 
   async function rows(sql: string, ...values: string[]): Promise<Record<string, unknown>[]> {
@@ -32,6 +36,25 @@ export function realT3(home = homedir()): T3 {
   });
 
   return {
+    async open() {
+      if (!existsSync(join(home, '.t3'))) return 'no T3';
+      if (!now) throw new Error('T3 was made without the time, and cannot say what was closed within the day');
+      try {
+        const since = new Date(now() - DAY_MS).toISOString();
+        const open = `(${CLOSED} IS NULL OR ${CLOSED} > ?)`;
+        // a thread without a worktree of its own works in its project's folder
+        const folders = await rows(`SELECT DISTINCT coalesce(nullif(json_extract(t.payload_json, '$.worktreePath'), ''), p.workspace_root) AS folder
+          FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p ON p.project_id = t.project_id WHERE ${open}`, since);
+        const sessions = await rows(`SELECT DISTINCT json_extract(s.payload_json, '$.nativeThreadRef.nativeId') AS session
+          FROM orchestration_v2_projection_provider_threads s JOIN orchestration_v2_projection_threads t ON t.thread_id = s.thread_id WHERE ${open}`, since);
+        const texts = (found: Record<string, unknown>[], key: string) => found.map((row) => row[key]).filter((value): value is string => typeof value === 'string' && value !== '');
+        return { folders: texts(folders, 'folder'), sessions: texts(sessions, 'session') };
+      } catch {
+        // whatever keeps the database from being read, what is open is not known
+        return null;
+      }
+    },
+
     async titles(ids) {
       try {
         const found = ids.length ? await rows(`SELECT thread_id, title FROM orchestration_v2_projection_threads WHERE thread_id IN (${ids.map(() => '?').join(',')})`, ...ids) : [];

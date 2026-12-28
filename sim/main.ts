@@ -6,15 +6,19 @@ import { typed } from '../src/doors/command.ts';
 import { REAL_SETS, type RealSet } from './real-sets.ts';
 import { openWorld, type Move, type World } from './world.ts';
 import { busyDay } from './worlds/busy-day.ts';
+import { jobsDay } from './worlds/jobs-day.ts';
 
-const USAGE = `node sim/main.ts new <file> [seed] [${Object.keys(REAL_SETS).join('|')}]   begins the day
+const WORLDS = { 'busy-day': busyDay, 'jobs-day': jobsDay };
+type Name = keyof typeof WORLDS;
+
+const USAGE = () => `node sim/main.ts new <file> [${Object.keys(WORLDS).join('|')}] [seed] [${Object.keys(REAL_SETS).join('|')}]   begins the day
 node sim/main.ts <file> to <HH:MM> | suspend <HH:MM> | run <conversation> | end <conversation>
 node sim/main.ts <file> silent|answers docker|queue|t3|Builder
 node sim/main.ts <file> hold|release store.write|store.move
 node sim/main.ts <file> caretaker [words]                what a person can type
 node sim/main.ts save <file>                             prints what the store holds`;
 
-type Journal = { seed: number; firstDay: string; set: RealSet; moves: Move[] };
+type Journal = { world?: Name; seed: number; firstDay: string; set: RealSet; moves: Move[] };
 
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SIDES = ['docker', 'queue', 't3', 'Builder'] as const;
@@ -34,10 +38,10 @@ function moveOf(verb: string, what: string): Move | null {
 }
 
 /** Opens the world of a journal, with its real things in a folder of its own that goes away again. */
-async function inWorld<T>({ seed, firstDay, set, moves }: Journal, use: (world: World) => Promise<T>): Promise<T> {
+async function inWorld<T>({ world: name = 'busy-day', seed, firstDay, set, moves }: Journal, use: (world: World) => Promise<T>): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), 'caretaker-day-'));
   try {
-    const world = await openWorld({ description: busyDay, seed, firstDay, real: REAL_SETS[set](folder) });
+    const world = await openWorld({ description: WORLDS[name], seed, firstDay, real: REAL_SETS[set](folder) });
     for (const move of moves) await world.move(move);
     return await use(world);
   } finally {
@@ -59,10 +63,15 @@ async function stored(world: World, folder: string): Promise<void> {
 async function main(words: string[]): Promise<number> {
   const [first = '', second = '', third = ''] = words;
   if (first === 'new' && second) {
-    const set = among(Object.keys(REAL_SETS) as RealSet[], words[3] ?? 'nothing');
-    const seed = Number(third || 1);
-    if (set && Number.isInteger(seed)) {
-      const journal: Journal = { seed, firstDay: '2031-03-10', set, moves: [] };
+    const rest = words.slice(2);
+    const names = Object.keys(WORLDS) as Name[];
+    const name = among(names, rest.find((one) => among(names, one)) ?? 'busy-day')!;
+    const others = rest.filter((one) => one !== name);
+    const seed = Number(others.find((one) => /^\d+$/.test(one)) ?? 1);
+    const left = others.filter((one) => !/^\d+$/.test(one));
+    const set = among(Object.keys(REAL_SETS) as RealSet[], left[0] ?? 'nothing');
+    if (set && left.length <= 1) {
+      const journal: Journal = { world: name, seed, firstDay: '2031-03-10', set, moves: [] };
       await inWorld(journal, async (world) => console.log(`${world.what} It is ${world.time()} on ${world.look().computer.name}.`));
       await keep(second, journal);
       return 0;
@@ -87,7 +96,7 @@ async function main(words: string[]): Promise<number> {
       });
     }
   }
-  console.error(USAGE);
+  console.error(USAGE());
   return 2;
 }
 

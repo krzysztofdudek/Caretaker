@@ -16,6 +16,7 @@ export function datedStore(now: () => number, pace?: Pace) {
   const written = new Map<string, number>();
   const store: Store = {
     read: under.read,
+    readFrom: under.readFrom,
     list: under.list,
     async write(name, text) {
       await under.write(name, text);

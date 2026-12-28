@@ -16,6 +16,20 @@ export function forbidden(folder: string, home: string, platform: string = proce
     || (inside(low, '/users') && !inside(low, own));
 }
 
+/** The real path of a file and what it takes by its own record, without opening it; null when there is no such file. */
+export function record(file: string, home: string): { file: string; bytes: number } | null {
+  const given = path.resolve(file);
+  if (forbidden(given, home)) return null;
+  try {
+    const real = fs.realpathSync.native(given);
+    const stat = fs.statSync(real);
+    return forbidden(real, home) || !stat.isFile() ? null : { file: real, bytes: stat.blocks * 512 };
+  } catch {
+    // gone or closed: there is no file here that could be counted
+    return null;
+  }
+}
+
 export type Looked = { real: string } | { refused: string } | null;
 
 /** The real path of a folder, checked before and after its links are followed; null when there is no such folder. */

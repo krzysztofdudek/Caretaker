@@ -4,13 +4,13 @@ import type { WhyNot } from '../../../shared/domain/forms.ts';
 import { low } from './run.ts';
 
 export interface Job { folder: string; without: string[] }
-export interface Measured { bytes: number | null; why_not: WhyNot | null }
+export interface Measured { bytes: number | null; why_not: WhyNot | null; large?: [file: string, bytes: number][] }
 
 const UNENDED = 1000;
 const BLOCKS = path.join(import.meta.dirname, 'blocks.py');
 
 /** `took` keeps how long each folder took the last time; one that did not end counts as the slowest. */
-export function measure(python: string, jobs: Job[], seconds: number, took: Map<string, number>): Promise<Measured[]> {
+export function measure(python: string, jobs: Job[], seconds: number, took: Map<string, number>, largeFrom: number): Promise<Measured[]> {
   const all = (why_not: WhyNot) => jobs.map(() => ({ bytes: null, why_not }));
   if (!jobs.length) return Promise.resolve([]);
   if (seconds < 0.2) return Promise.resolve(all('no time'));
@@ -24,7 +24,7 @@ export function measure(python: string, jobs: Job[], seconds: number, took: Map<
         const found = JSON.parse(out) as (Measured & { took: number | null })[];
         done(found.map((f, i) => {
           took.set(jobs[i].folder, f.took ?? UNENDED);
-          return { bytes: f.bytes, why_not: f.why_not };
+          return { bytes: f.bytes, why_not: f.why_not, large: f.large };
         }));
       } catch {
         // no answer at all: python is not there, or it was cut before it could say anything
@@ -34,6 +34,6 @@ export function measure(python: string, jobs: Job[], seconds: number, took: Map<
     child.stdin?.on('error', () => {
       // python ended before it read the jobs; the callback above says so
     });
-    child.stdin?.end(JSON.stringify({ seconds: own, jobs: jobs.map((j) => ({ ...j, before: took.get(j.folder) ?? 0 })) }));
+    child.stdin?.end(JSON.stringify({ seconds: own, large_from: largeFrom, jobs: jobs.map((j) => ({ ...j, before: took.get(j.folder) ?? 0 })) }));
   });
 }

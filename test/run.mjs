@@ -23,10 +23,14 @@ const PROGRAMS_MOST = {
   // the real hook, a shell program started for each thing it promises and twice for two at once, and one `ps`
   'test/whole/hook.test.ts': 25,
   // the installer's scripts, each time it is run by a test, with the node they call
-  'test/whole/install.test.ts': 10,
+  'test/whole/install.test.ts': 30,
+  // the wrapper is a shell script: what it promises is seen only when it runs, with the commands of its jobs
+  'test/whole/job.test.ts': 40,
   // the shipped command, once for each thing typed
   'test/whole/command.test.ts': 3,
   // the stand-in for `t3`, and on this computer one `t3 thread list` for each project with a thread of one title
+  // stand-ins for systemd, launchd and cron, asked anew by each promise
+  'test/contracts/jobs/timers.test.ts': 30,
   'test/contracts/shared/t3.test.ts': 10,
   // the shell of a command, and the stand-ins for the programs that show a notification
   'test/contracts/tell/person.test.ts': 8,
@@ -34,8 +38,20 @@ const PROGRAMS_MOST = {
   'test/contracts/usage/queue.test.ts': 4,
   // git, `ps` and the reader in Python, on repositories made for the test, and Docker's own command
   'test/contracts/usage/repositories.test.ts': 42,
-  'test/contracts/usage/disk.test.ts': 24,
+  'test/contracts/usage/disk.test.ts': 36,
   'test/contracts/usage/containers.test.ts': 6,
+  // git on repositories made for the test: what each case does to its copy, and what the adapter asks of it; a Mac asks `mount` too
+  'test/contracts/tidy/copies.test.ts': 440,
+  // Docker's own command, on an image, a volume and four containers that the test makes
+  'test/contracts/tidy/docker.test.ts': 90,
+  // git on repositories made for the test, `mkfifo`, and the walker of each look
+  'test/contracts/tidy/files.test.ts': 135,
+  // `sh` and `npm` to find the library that fills the cache
+  'test/contracts/tidy/packages.test.ts': 5,
+  // git, npm and Docker on things made for the test, and each removal as a user unit of its own
+  'test/contracts/tidy/remover.test.ts': 125,
+  // `cat` as a program that works in a folder or names it, a stand-in for the queue, and the walker
+  'test/contracts/tidy/uses.test.ts': 40,
 };
 /** Tests that may be skipped, as 'the name of the test': 'why, and who allowed it'. */
 const MAY_SKIP = {};

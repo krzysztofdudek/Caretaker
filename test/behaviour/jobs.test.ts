@@ -1,0 +1,256 @@
+// The log of jobs in a world: what is in trouble, what `caretaker jobs` says, and what the next in line hears.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openWorld, type World, type WorldDescription } from '../../sim/world.ts';
+import { busyDay } from '../../sim/worlds/busy-day.ts';
+import type { Unit } from '../../src/jobs/domain/forms.ts';
+
+const quiet: WorldDescription = { ...busyDay, machines: [], conversations: [], activities: [], reads: [], sleeps: [], memoryLeft: [], disk: [] };
+
+const unit = (name: string, more: Partial<Unit> = {}): Unit => ({
+  name, always: false, on: true, wrapped: null, last: null, next: null, every: null, well: null, code: null, up: null, starts: null, ...more,
+});
+
+async function open(description: WorldDescription = quiet, settings: object = {}) {
+  const world = await openWorld({ description });
+  const { store, t3, timers } = world.ports;
+  const before = JSON.parse((await store.read('config/settings.json'))!) as object;
+  await store.write('config/settings.json', JSON.stringify({ ...before, tidy: { list: false }, ...settings }));
+  const units: Unit[] = [];
+  timers.set = async () => ({ systemd: structuredClone(units), launchd: [], cron: [] });
+  const running = new Set<number>();
+  timers.alive = async (runs) => runs.filter((run) => running.has(run.program));
+  const heard: string[] = [];
+  const { send } = t3;
+  t3.send = async (id, text) => { await send(id, text); heard.push(text); };
+  let program = 100;
+  const line = async (job: string, every: string, what: string, code: number | '', run: number | '') => {
+    const at = Math.floor(world.ports.clock.now() / 1000);
+    await store.append('data/jobs/runs-2031-03.tsv', [at, job, every, what, code, '', run, run && 1, run && 'boot', ''].join('\t'));
+  };
+  return {
+    world, units, heard, running,
+    began: async (job: string, every = '1h') => { const run = ++program; await line(job, every, 'began', '', run); return run; },
+    ran: async (job: string, code = 0, every = '1h') => { const run = ++program; await line(job, every, 'began', '', run); await line(job, every, code ? 'failed' : 'ok', code, run); },
+    to: (hour: string) => world.move({ to: hour }),
+    typed: (words: string) => world.app.typed(words.split(' ')),
+  };
+}
+
+test('a job that goes on failing is told once after 75 minutes, and once when it runs well again', async () => {
+  const day = await open();
+  await day.ran('backup', 0);
+  await day.to('08:10');
+  await day.ran('backup', 1);
+  await day.to('09:20');
+  assert.deepEqual(day.heard, []);
+  assert.match((await day.typed('jobs')).text, /failed once {2}backup/);
+  await day.to('09:40');
+  assert.deepEqual(day.heard, ['Caretaker, a program, on Attic. Began: the job backup has failed since 08:10, last with code 1; `caretaker jobs backup` says where its output is.']);
+  const table = await day.typed('jobs');
+  assert.equal(table.code, 1);
+  assert.match(table.text, /^Attic, 09:40: 1 of 1 jobs is in trouble\.\n\nSTATE {3}JOB {5}EVERY {2}LAST RUN\nfailed {2}backup {2}1 h {4}08:10, code 1; since 08:10$/);
+  await day.ran('backup', 0);
+  await day.to('09:50');
+  assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic. Over: the job backup runs well again.');
+  assert.equal(day.heard.length, 2);
+  assert.equal((await day.typed('jobs today backup')).code, 0);
+});
+
+test('a job whose program is not there is told after 15 minutes, one whose sentences the settings hold by those', async () => {
+  const day = await open(quiet, { jobs: { means: { disk: { after_minutes: 5, failed: 'the backup disk is not plugged in', over: 'the backup disk is there again' } } } });
+  await day.ran('gone', 127);
+  await day.ran('disk', 1);
+  await day.to('08:12');
+  assert.deepEqual(day.heard, ['Caretaker, a program, on Attic. Began: the job disk: the backup disk is not plugged in.']);
+  await day.to('08:22');
+  assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic. Began: the job gone cannot start since 08:00: its program is not there.');
+  await day.ran('disk', 0);
+  await day.to('08:29');
+  assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic. Over: the job disk: the backup disk is there again.');
+});
+
+test('a run that was cut off counts as failed, one that still runs does not', async () => {
+  const day = await open();
+  await day.began('lost');
+  day.running.add(await day.began('long'));
+  await day.to('09:30');
+  assert.match(day.heard.join('\n'), /the job lost has failed since 08:00, its last run cut off/);
+  assert.doesNotMatch(day.heard.join('\n'), /long/);
+});
+
+test('a service that should always run is down after 20 minutes, one started again and again falls', async () => {
+  const day = await open();
+  day.units.push(unit('garden-sync', { always: true, up: false, starts: 0 }), unit('films', { always: true, up: true, starts: 0 }));
+  for (let minute = 1; minute <= 27; minute++) {
+    day.units[1]!.starts = minute;
+    await day.to(`08:${String(minute).padStart(2, '0')}`);
+  }
+  assert.match(day.heard.join('\n'), /he program garden-sync, which should always run, is down since 08:0\d\./);
+  assert.match(day.heard.join('\n'), /the program films, which should always run, falls again and again since /);
+  day.units[0]!.up = true;
+  await day.to('08:35');
+  assert.match(day.heard.at(-1)!, /Over: the program garden-sync runs again\./);
+});
+
+test('what is switched off is no trouble, and the end of what was told is not told', async () => {
+  const day = await open();
+  await day.ran('old-import', 1);
+  await day.to('09:30');
+  assert.equal(day.heard.length, 1);
+  assert.equal((await day.typed('jobs off old-import')).code, 2);
+  assert.equal((await day.world.app.typed(['jobs', 'off', 'old-import', 'until the move'])).code, 0);
+  await day.to('09:45');
+  assert.equal(day.heard.length, 1);
+  const table = await day.typed('jobs');
+  assert.equal(table.code, 0);
+  assert.match(table.text, /off {4}old-import {2}1 h {4}“until the move”, 09:30/);
+  await day.ran('old-import', 0);
+  await day.to('09:50');
+  assert.match((await day.typed('jobs')).text, /works {2}old-import/);
+  assert.equal((await day.typed('jobs forget old-import')).code, 0);
+  assert.match((await day.typed('jobs')).text, /no job is known yet/);
+  assert.equal(day.heard.length, 1);
+});
+
+test('a unit switched off in the system is left alone', async () => {
+  const day = await open();
+  day.units.push(unit('garden-sync', { always: true, up: false, starts: 0 }));
+  await day.to('08:30');
+  assert.equal(day.heard.length, 1);
+  day.units[0]!.on = false;
+  await day.to('08:45');
+  assert.equal(day.heard.length, 1);
+  assert.match((await day.typed('jobs')).text, /off {4}garden-sync {2}always {2}switched off in the system/);
+});
+
+test('a night of sleep makes no job late, and a full disk begins the counting anew', async () => {
+  const asleep = await open({ ...quiet, sleeps: [{ from: '08:10', to: '20:00' }] });
+  await asleep.ran('hourly', 0);
+  await asleep.to('20:30');
+  assert.deepEqual(asleep.heard, []);
+  await asleep.to('22:30');
+  assert.match(asleep.heard.join('\n'), /the job hourly, of every 1 h, has not run since 08:00;/);
+
+  const full = await open({ ...quiet, disk: [{ from: '08:30', to: '09:00', conversation: 'nobody', takesGb: 44.5 }] }, { tell: { disk: false } });
+  await full.ran('hourly', 0);
+  await full.to('10:30');
+  assert.deepEqual(full.heard, []);
+  await full.to('11:30');
+  assert.match(full.heard.join('\n'), /hourly/);
+});
+
+test('a timer that never ran is told 75 minutes after its first time', async () => {
+  const day = await open();
+  day.units.push(unit('photos', { every: 7 * 86_400, next: Date.parse('2031-03-10T08:30:00Z') }));
+  await day.to('08:20');
+  assert.match((await day.typed('jobs')).text, /not run yet {2}photos {2}7 d {4}due 08:30/);
+  await day.to('09:40');
+  assert.deepEqual(day.heard, []);
+  await day.to('09:55');
+  assert.match(day.heard.join('\n'), /the job photos has never run, though its first time passed at 08:30\./);
+});
+
+test('a cron line that is not wrapped is not known, and the looking can be switched off', async () => {
+  const day = await open(quiet, { jobs: { watch: false } });
+  day.world.ports.timers.set = async () => ({ systemd: [], launchd: [], cron: [unit('cron: python3 count.py')] });
+  await day.ran('backup', 1);
+  await day.to('11:00');
+  assert.deepEqual(day.heard, []);
+  assert.match((await day.typed('jobs')).text, /not known +cron: python3 count\.py +put `caretaker run` before it/);
+});
+
+test('a computer in `look_at` that is on and shut for 45 minutes is told, and when it answers again', async () => {
+  const day = await open(quiet, { look_at: { Studio: 'https://studio.example.net' } });
+  let answer: 'shut' | null | [] = 'shut';
+  day.world.ports.others.next = async () => answer;
+  await day.to('08:44');
+  assert.deepEqual(day.heard, []);
+  answer = null;
+  await day.to('09:30');
+  assert.deepEqual(day.heard, []);
+  answer = 'shut';
+  await day.to('09:35');
+  assert.deepEqual(day.heard, ['Caretaker, a program, on Attic. Began: Studio is on, but its Caretaker has not answered since 08:00.']);
+  answer = [];
+  await day.to('09:45');
+  assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic. Over: Studio answers again.');
+});
+
+test('the disk of the computer is told once under 40 GB, once under 25, and once when it is over', async () => {
+  const day = await open({
+    ...quiet, conversations: busyDay.conversations.filter((c) => c.name === 'Films in order'),
+    disk: [
+      { from: '08:10', to: '09:00', conversation: 'Films in order', takesGb: 12 },
+      { from: '08:30', to: '09:00', conversation: 'Films in order', takesGb: 10 },
+    ],
+  });
+  await day.to('08:18');
+  assert.deepEqual(day.heard, []);
+  await day.to('08:29');
+  assert.equal(day.heard.length, 1);
+  assert.match(day.heard[0]!, /^Caretaker, a program, on Attic: 33 GB of the disk are free \(the limit is 40\)\. Since 10 Mar \d\d:\d\d, when 45 GB were last free, these grew most: ~\/trees\/films\/order by 12\.0 GB \(“Films in order”, claude; its agent was written to at 08:1\d and has not read it yet\)\.$/);
+  await day.to('08:59');
+  assert.equal(day.heard.length, 2);
+  assert.match(day.heard[1]!, /23 GB of the disk are free \(the limit is 25\)\./);
+  await day.to('09:10');
+  assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic: 45 GB of the disk are free again. It is over.');
+  assert.equal(day.heard.length, 3);
+});
+
+test('a word for elsewhere holds no name at a door that tells none', async () => {
+  const day = await open(quiet, { then: 'elsewhere', door: { port: 4747, names: false, for: ['192.0.2.7'] } });
+  await day.ran('backup', 1);
+  await day.to('09:30');
+  const { next } = await day.world.app.next();
+  assert.deepEqual(next.map((word) => [word.text, word.over]), [['Caretaker, a program: Began: a job has failed since 08:00, last with code 1.', null]]);
+});
+
+test('a job that could write no line is judged by what the system says of its unit', async () => {
+  const day = await open();
+  day.units.push(unit('backup', { wrapped: { job: 'backup', every: '1d' }, last: day.world.ports.clock.now(), well: false, code: 1 }));
+  await day.to('09:30');
+  assert.match(day.heard.join('\n'), /the job backup has failed since 08:00, last with code 1/);
+});
+
+test('a service that was restarted and goes on is not failed for good', async () => {
+  for (const every of ['-', '1d']) {
+    const day = await open();
+    if (every === '1d') day.units.push(unit('serve', { always: true, up: true, starts: 1, wrapped: { job: 'serve', every } }));
+    await day.ran('serve', 143, every);
+    day.running.add(await day.began('serve', every));
+    await day.to('10:00');
+    assert.deepEqual(day.heard, [], every);
+    assert.match((await day.typed('jobs')).text, /works +serve/);
+  }
+});
+
+test('a failure stands until a run has ended well', async () => {
+  const day = await open();
+  day.units.push(unit('backup', { every: 86_400, last: day.world.ports.clock.now(), well: false, code: 1 }));
+  await day.to('09:30');
+  assert.equal(day.heard.length, 1);
+  // it runs again, or the computer was started anew
+  day.units[0] = unit('backup', { every: 86_400, last: null, well: null });
+  await day.to('09:45');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  assert.match((await day.typed('jobs')).text, /failed +backup/);
+  day.units[0] = unit('backup', { every: 86_400, last: day.world.ports.clock.now(), well: true, code: 0 });
+  await day.to('09:55');
+  assert.match(day.heard.at(-1)!, /Over: the job backup runs well again\./);
+});
+
+test('the log is not read whole at each look, and what is kept of it stays small', async () => {
+  const day = await open();
+  const { store } = day.world.ports;
+  for (let i = 0; i < 300; i++) await day.ran('hourly', 0);
+  await day.to('08:05');
+  const whole: string[] = [];
+  const { read } = store;
+  store.read = async (name) => { if (name.endsWith('.tsv')) whole.push(name); return read(name); };
+  await day.ran('backup', 1);
+  await day.to('09:40');
+  assert.deepEqual(whole, []);
+  assert.match(day.heard.join('\n'), /the job backup has failed/);
+  assert.ok((await read('data/jobs/read.json'))!.length < 20_000);
+});

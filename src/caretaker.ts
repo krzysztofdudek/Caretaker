@@ -1,29 +1,38 @@
 // The program that ships: `caretaker` as a person types it, and with --service the service. It alone meets the real computer.
-import { homedir } from 'node:os';
+import { statfs } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeApp, type Ports } from './app.ts';
 import { typed } from './doors/command.ts';
 import { openDoor, type Door } from './doors/http.ts';
+import { realTimers } from './jobs/adapters/timers/timers.ts';
 import { systemClock } from './shared/adapters/clock/system.ts';
 import { httpOthers } from './shared/adapters/others/http.ts';
 import { fileStore } from './shared/adapters/store/files.ts';
 import { realT3 } from './shared/adapters/t3/t3.ts';
 import { checkSettings, whileDamaged, type Settings } from './shared/domain/settings.ts';
+import { localCopies } from './tidy/adapters/copies/local.ts';
+import { engine } from './tidy/adapters/docker/engine.ts';
+import { localFiles } from './tidy/adapters/files/local.ts';
+import { npmPackages } from './tidy/adapters/packages/npm.ts';
+import { remover } from './tidy/adapters/remover/remove.ts';
+import { localUses } from './tidy/adapters/uses/local.ts';
 import { realPerson } from './tell/adapters/person/person.ts';
 import { linuxComputer } from './usage/adapters/computer/linux.ts';
 import { macComputer } from './usage/adapters/computer/mac.ts';
 import { dockerContainers } from './usage/adapters/containers/docker.ts';
-import { localDisk } from './usage/adapters/disk/read.ts';
+import { isShort, localDisk } from './usage/adapters/disk/read.ts';
 import { leaseQueue } from './usage/adapters/queue/lease.ts';
 import { gitRepositories } from './usage/adapters/repositories/git.ts';
 
 const home = homedir();
 const clock = systemClock();
 const mac = process.platform === 'darwin' ? macComputer({ clock }) : null;
+const store = fileStore(join(home, '.oma', 'caretaker'));
 const ports: Ports = {
   clock,
-  store: fileStore(join(home, '.oma', 'caretaker')),
-  t3: realT3(home),
+  store,
+  t3: realT3(home, clock.now),
   others: httpOthers(),
   computer: mac ?? linuxComputer({ clock }),
   containers: dockerContainers(),
@@ -31,6 +40,18 @@ const ports: Ports = {
   repositories: gitRepositories({ home }),
   disk: localDisk({ home, now: clock.now }),
   person: realPerson(),
+  timers: realTimers(),
+  copies: localCopies({ now: clock.now }),
+  files: localFiles(home),
+  docker: engine(),
+  packages: npmPackages({ cache: join(home, '.npm') }),
+  uses: localUses({ home, now: clock.now, queueWasHere: async () => JSON.parse(await store.read('data/tidy/seen.json') ?? '{}').queueWasHere === true }),
+  remover: remover({ home, npmCache: join(home, '.npm') }),
+  here: {
+    home, mac: mac !== null, temporary: mac ? [tmpdir(), '/private/tmp'] : ['/tmp'],
+    short: isShort,
+    free: () => statfs(home).then((disk) => disk.bavail * disk.bsize, () => null),
+  },
 };
 const app = makeApp(ports, Intl.DateTimeFormat().resolvedOptions().timeZone);
 

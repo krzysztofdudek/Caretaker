@@ -2,7 +2,8 @@
 # Linux: the file system tells where the parts of a file lie (FIEMAP). macOS: files of one clone id share their blocks,
 # and getattrlistbulk tells that for a whole folder in one call.
 # In, as JSON on stdin: {"seconds": to end within, "jobs": [{"folder", "without": [folders inside it], "before": seconds}]}
-# The order of the jobs says who gets a shared block. Out: [{"bytes", "why_not", "took"}] in the same order.
+# The order of the jobs says who gets a shared block. Out: [{"bytes", "why_not", "took", "large"}] in the same order; "large"
+# holds [path, bytes] of each file from "large_from" bytes up. A file in "without" is not counted either.
 import collections, ctypes, errno, json, os, stat, struct, sys, threading, time
 
 MAC = sys.platform == "darwin"
@@ -25,8 +26,13 @@ def gone(error):
 
 
 class Tally:
-    def __init__(self):
+    def __init__(self, large_from):
         self.own, self.shared = 0, {}
+        self.large_from, self.large = large_from, []
+
+    def seen(self, path, bytes):
+        if bytes >= self.large_from:
+            self.large.append((path, bytes))
 
 
 if MAC:
@@ -64,6 +70,11 @@ if MAC:
                             if path not in without:
                                 todo.append(path)
                         elif kind == 1:
+                            path = os.path.join(here, os.fsdecode(buffer[at + 24 + name:at + 24 + name + size - 1]))
+                            if path in without:
+                                at += length
+                                continue
+                            tally.seen(path, taken)
                             if extra and clone:
                                 tally.shared[("clone", clone)] = taken
                             elif links > 1:
@@ -134,7 +145,8 @@ else:
                             # number 256 on another device is a btrfs subvolume, which lies on the same disk
                             if entry.path not in without and (s.st_dev == device or s.st_ino == 256):
                                 todo.append(entry.path)
-                        elif stat.S_ISREG(s.st_mode):
+                        elif stat.S_ISREG(s.st_mode) and entry.path not in without:
+                            tally.seen(entry.path, s.st_blocks * 512)
                             file(entry.path, s, tally)
             except OSError as e:
                 gone(e)
@@ -154,7 +166,7 @@ def main():
                 i = take()
             except IndexError:
                 return
-            started, tally = time.time(), Tally()
+            started, tally = time.time(), Tally(asked["large_from"])
             try:
                 folder = jobs[i]["folder"]
                 walk(folder, set(jobs[i]["without"]), os.stat(folder).st_dev, until, tally)
@@ -176,7 +188,7 @@ def main():
         if tally is None:
             out.append({**one, "bytes": None, "why_not": one["why_not"] or "no time"})
             continue
-        out.append({**one, "bytes": tally.own + sum(n for key, n in tally.shared.items() if key not in seen)})
+        out.append({**one, "large": tally.large, "bytes": tally.own + sum(n for key, n in tally.shared.items() if key not in seen)})
         seen.update(tally.shared)
     json.dump(out, sys.stdout)
     sys.stdout.flush()

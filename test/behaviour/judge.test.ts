@@ -13,7 +13,7 @@ const taker = (more: Partial<Taker> = {}): Taker => ({
 type Line = Partial<Taker> & { left?: number | null; free?: number | null; computer?: number | null; seconds?: number };
 const reading = (free: number, bytes: number | null): DiskReading => ({
   at: '2031-03-09T08:00:00.000Z', total: 460 * GB, free: free * GB,
-  places: [{ folder: '/home/alice/trees/films/order', kind: 'working copy', in: 'disk', project: 'alice/films', conversation: 'c-1', bytes: bytes === null ? null : bytes * GB, why_not: null }],
+  places: [{ folder: '/home/alice/trees/films/order', kind: 'working copy', in: 'disk', project: 'alice/films', conversation: 'c-1', bytes: bytes === null ? null : bytes * GB, why_not: null, born: null }],
 });
 
 /** A conversation and its next in line, minute by minute. Words arrive unless `lost`. */
@@ -160,10 +160,10 @@ test('jobs, terminals and what a virtual machine does are never written about', 
 });
 
 test('each half can be switched off, and no note reaches a conversation known by its folder', () => {
-  const agentOff = day({ tell: { agent: false, next: true } }).run(11, { cpu: 6 });
+  const agentOff = day({ tell: { ...DEFAULTS.tell, agent: false } }).run(11, { cpu: 6 });
   assert.equal(agentOff.notes.length, 0);
   assert.match(agentOff.said()[0]!, /Its agent was not written to, because that is switched off\.$/);
-  assert.equal(day({ tell: { agent: true, next: false } }).run(30, { cpu: 6 }).words.length, 0);
+  assert.equal(day({ tell: { ...DEFAULTS.tell, next: false } }).run(30, { cpu: 6 }).words.length, 0);
   const folder = day().run(11, { cpu: 6, conversation: 'folder:/home/alice/trees/films/order', title: null });
   assert.equal(folder.notes.length, 0);
   assert.match(folder.said()[0]!, /claude in alice\/films has used.*No note can reach its agent\.$/);

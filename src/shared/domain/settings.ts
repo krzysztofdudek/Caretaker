@@ -9,7 +9,7 @@ export type Settings = {
   /** null: the computer's own name. */
   name: string | null;
   measure: { programs: boolean; disk: boolean };
-  tell: { agent: boolean | Agent[]; next: boolean };
+  tell: { agent: boolean | Agent[]; next: boolean; jobs: boolean; disk: boolean };
   then: Then;
   limits: { cores: number; memory_gb: number; memory_left_percent: number; disk_free_gb: number; disk_grown_gb: number };
   folders: string[];
@@ -18,12 +18,16 @@ export type Settings = {
   host: string | null;
   look_at: Record<string, string>;
   door: null | { port: number; names: boolean; for: string[] | null };
+  tidy: { list: boolean; copies_in: string[]; temporary_names: string[]; leave: string[]; leave_labels: string[]; npm_gb: number; builds_gb: number | null };
+  jobs: { watch: boolean; means: Record<string, Means> };
 };
+
+export type Means = { after_minutes: number | null; failed: string; over: string };
 
 export const DEFAULTS: Settings = {
   name: null,
   measure: { programs: true, disk: true },
-  tell: { agent: true, next: true },
+  tell: { agent: true, next: true, jobs: true, disk: true },
   then: null,
   limits: { cores: 3, memory_gb: 4, memory_left_percent: 10, disk_free_gb: 40, disk_grown_gb: 5 },
   folders: [],
@@ -32,6 +36,8 @@ export const DEFAULTS: Settings = {
   host: null,
   look_at: {},
   door: null,
+  tidy: { list: true, copies_in: [], temporary_names: [], leave: [], leave_labels: ['engine-room.'], npm_gb: 3, builds_gb: null },
+  jobs: { watch: true, means: {} },
 };
 
 export type Checked = { settings: Settings } | { wrong: string };
@@ -65,6 +71,9 @@ const agents: Check<boolean | Agent[]> = (value, at) => {
   const wrong = value.find((one) => !AGENTS.includes(one as Agent));
   return wrong === undefined ? { value: value as Agent[] } : { wrong: `\`${at}\` holds "${String(wrong)}", which is no agent: ${AGENTS.join(', ')}` };
 };
+
+// the star stands for what a program makes up; without it a name would let go what a person named
+const patterns = must('a list of names with a `*`, such as "films-*"', (v): v is string[] => Array.isArray(v) && v.every((one) => isText(one) && one.includes('*') && !one.includes('/')));
 
 const orNull = <T>(check: Check<T>): Check<T | null> => (value, at) => (value === null ? { value } : check(value, at));
 
@@ -115,7 +124,7 @@ const then: Check<Then> = (value, at) => {
 const all = object<Settings>({
   name: orNull(text),
   measure: object<Settings['measure']>({ programs: flag, disk: flag }, DEFAULTS.measure),
-  tell: object<Settings['tell']>({ agent: agents, next: flag }, DEFAULTS.tell),
+  tell: object<Settings['tell']>({ agent: agents, next: flag, jobs: flag, disk: flag }, DEFAULTS.tell),
   then,
   limits: object<Settings['limits']>({ cores: amount, memory_gb: amount, memory_left_percent: percent, disk_free_gb: amount, disk_grown_gb: amount }, DEFAULTS.limits),
   folders: texts,
@@ -124,6 +133,8 @@ const all = object<Settings>({
   host: orNull(text),
   look_at: named(text),
   door: orNull(object<NonNullable<Settings['door']>>({ port, names: flag, for: orNull(addresses) }, { names: false, for: null })),
+  tidy: object<Settings['tidy']>({ list: flag, copies_in: texts, temporary_names: patterns, leave: texts, leave_labels: texts, npm_gb: amount, builds_gb: orNull(amount) }, DEFAULTS.tidy),
+  jobs: object<Settings['jobs']>({ watch: flag, means: named(object<Means>({ after_minutes: orNull(amount), failed: text, over: text }, { after_minutes: null })) }, DEFAULTS.jobs),
 }, DEFAULTS);
 
 /** Whether this agent is written to; one that is not named by a list is not. */
@@ -154,5 +165,6 @@ export function checkSettings(file: string | null): Checked {
   return 'wrong' in found ? found : { settings: found.value };
 }
 
-/** What holds while the file is damaged: what held before; at a start, nothing is told and no door opened. */
-export const whileDamaged = (before: Settings | null): Settings => before ?? { ...DEFAULTS, tell: { agent: false, next: false }, door: null };
+/** What holds while the file is damaged: what held before; at a start, nothing is told, no door opened and nothing tidied, since what to leave is not known. */
+export const whileDamaged = (before: Settings | null): Settings =>
+  before ?? { ...DEFAULTS, tell: { agent: false, next: false, jobs: false, disk: false }, door: null, tidy: { ...DEFAULTS.tidy, list: false } };

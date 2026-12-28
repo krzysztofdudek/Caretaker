@@ -19,6 +19,7 @@ export function sparing(store: Store): Store {
   };
   return {
     read: async (name) => held.get(name) ?? store.read(name),
+    readFrom: (name, from) => store.readFrom(name, from),
     async write(name, text) {
       if (await unlessFull(store.write(name, text))) held.delete(name);
       else if (HELD.test(name)) held.set(name, text);

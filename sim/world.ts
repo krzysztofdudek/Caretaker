@@ -2,6 +2,8 @@ import { makeApp, type App, type Ports } from '../src/app.ts';
 import type { Agent, Minute } from '../src/shared/domain/forms.ts';
 import { nameOf } from '../src/shared/domain/name.ts';
 import { GB } from '../src/shared/domain/settings.ts';
+import type { Box, Copy, Heap, Pack, Thing } from '../src/tidy/domain/forms.ts';
+import type { Unit } from '../src/jobs/domain/forms.ts';
 import type { Store } from '../src/shared/ports/store.ts';
 import type { Container, Job, Look, Program } from '../src/usage/domain/forms.ts';
 import { chanceOf } from './chance.ts';
@@ -10,6 +12,13 @@ import { makePace, type Pace } from './pace.ts';
 import { simulatedClock } from './ports/shared/clock.ts';
 import { simulatedOthers, type SimulatedComputer } from './ports/shared/others.ts';
 import { simulatedT3 } from './ports/shared/t3.ts';
+import { simulatedCopies } from './ports/tidy/copies.ts';
+import { simulatedDocker } from './ports/tidy/docker.ts';
+import { simulatedFiles } from './ports/tidy/files.ts';
+import { simulatedPackages } from './ports/tidy/packages.ts';
+import { simulatedUses } from './ports/tidy/uses.ts';
+import { simulatedRemover } from './ports/tidy/remover.ts';
+import { simulatedTimers, type SimulatedTimers } from './ports/jobs/timers.ts';
 import { simulatedPerson } from './ports/tell/person.ts';
 import { simulatedComputer } from './ports/usage/computer.ts';
 import { simulatedContainers } from './ports/usage/containers.ts';
@@ -55,6 +64,25 @@ export type WorldDescription = {
   /** The share of memory left, where the day says it and the sum of the programs would not. */
   memoryLeft: { from: string; to: string; percent: number }[];
   disk: { from: string; to: string; conversation: string; takesGb: number }[];
+  jobs?: {
+    /** What the wrapper writes. With `code` null the run began, and its program is gone without an end. */
+    runs: { at: string; job: string; every: string; code: number | null }[];
+    /** The timers and services as systemd tells them at the start, and what changes of them later. */
+    units: Unit[];
+    changes: { at: string; name: string; set: Partial<Unit> }[];
+    /** Computers in `look_at` that are on and shut for a while. */
+    shut: { name: string; address: string; from: string; to: string }[];
+  };
+  /** What lies about on the computer, for tidying. */
+  tidy?: {
+    things: Thing[];
+    /** What programs work in, what T3's threads work in and name, and links by what they lead to. */
+    works: string[];
+    threads: { folder?: string; sessions?: string[] }[];
+    links: Record<string, string>;
+    /** The sessions that run. */
+    sessions: { id: string; folder: string }[];
+  };
 };
 
 export type Side = 'docker' | 'queue' | 't3' | 'Builder';
@@ -71,6 +99,28 @@ export type Move =
   | { hold: Operation }
   | { release: Operation };
 
+/** The ports of tidying of a world; what is removed is gone from them. */
+function tidying(description: WorldDescription) {
+  const things = structuredClone(description.tidy?.things ?? []);
+  const of = <T extends Thing>(is: (one: Thing) => boolean) => things.filter(is) as T[];
+  const copies = simulatedCopies(of<Copy>((one) => one.kind === 'copies'));
+  const files = simulatedFiles(of<Heap>((one) => 'from' in one));
+  const docker = simulatedDocker(of<Box>((one) => 'what' in one && !('keys' in one)));
+  const packages = simulatedPackages(of<Pack>((one) => 'keys' in one));
+  const uses = simulatedUses();
+  uses.works.push(...description.tidy?.works ?? []);
+  uses.sessions.push(...description.tidy?.sessions ?? []);
+  Object.assign(uses.links, description.tidy?.links);
+  const remover = simulatedRemover((gone) => {
+    copies.all = copies.all.filter((one) => one.id !== gone.id);
+    files.all = files.all.filter((one) => one.id !== gone.id);
+    docker.all = docker.all.filter((one) => one.id !== gone.id);
+    packages.all = packages.all.filter((one) => one.id !== gone.id);
+  });
+  return { copies, files, docker, packages, uses, remover };
+}
+export type Tidying = ReturnType<typeof tidying>;
+
 export type WorldAsk = {
   description: WorldDescription;
   seed?: number;
@@ -81,6 +131,8 @@ export type WorldAsk = {
 };
 
 export type World = {
+  /** The simulated side of what tidying asks and removes; a test changes what is there. */
+  tidy: Tidying;
   /** The line every result opens with. */
   what: string;
   journal: Move[];
@@ -123,6 +175,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const person = simulatedPerson();
   const computer = simulatedComputer();
   const queue = simulatedQueue();
+  const timers: SimulatedTimers = { systemd: [], launchd: [], cron: [], runs: [] };
   const chance = chanceOf(seed);
   const silent = new Set<Side>();
   const sleeps = description.sleeps.map((s) => ({ from: at(firstDay, s.from), to: at(firstDay, s.to) }));
@@ -262,7 +315,31 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       now: { get: () => ({ form: 1, minute: minuteOf(machine, clock.now()), disk: null }) },
     });
   }
+  for (const one of description.jobs?.shut ?? []) {
+    machines[one.address] = Object.defineProperties({ next: [] } as unknown as SimulatedComputer, {
+      shut: { get: () => at(firstDay, one.from) <= clock.now() && clock.now() < at(firstDay, one.to) },
+    });
+  }
   const others = simulatedOthers(machines, pace);
+  Object.defineProperty(timers, 'systemd', {
+    get: () => (description.jobs?.units ?? []).map((unit) => Object.assign({}, unit,
+      ...description.jobs!.changes.filter((one) => one.name === unit.name && at(firstDay, one.at) <= clock.now()).map((one) => one.set))),
+  });
+  /** The runs that wait for their time, oldest first. */
+  const runs = [...description.jobs?.runs ?? []].sort((a, b) => at(firstDay, a.at) - at(firstDay, b.at));
+  let program = 5000;
+  /** Writes the lines of the runs up to a moment, as the wrapper does: before anybody can look at that moment. */
+  async function wrapper(until: number): Promise<void> {
+    while (runs[0] && at(firstDay, runs[0].at) <= until) {
+      const one = runs.shift()!;
+      const seconds = at(firstDay, one.at) / 1000;
+      const line = (what: string, code: number | '') => ports.store.append(`data/jobs/runs-${firstDay.slice(0, 7)}.tsv`,
+        [seconds, one.job, one.every, what, code, '', program, seconds, 'boot', ''].join('\t'));
+      program++;
+      await line('began', '');
+      if (one.code !== null) await line(one.code === 0 ? 'ok' : 'failed', one.code);
+    }
+  }
   /** What a machine says of the minute behind it. */
   function minuteOf(machine: WorldDescription['machines'][number], now: number): Minute {
     const running = machine.runs.filter((r) => at(firstDay, r.from) < now && now <= at(firstDay, r.to));
@@ -282,7 +359,13 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   for (const c of talks.values()) if (c.thread) t3.threads.push({ id: c.thread, title: c.name, created: start, settled: false, asks: false });
   t3.threads.push({ id: 'thread-desk', title: description.next, created: start, settled: false, asks: false });
 
-  const ports: Ports = { clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, ...real };
+  const tidy = tidying(description);
+  for (const [index, one] of (description.tidy?.threads ?? []).entries()) {
+    t3.threads.push({ id: `tidy-${index}`, title: `tidy ${index}`, created: start, settled: false, asks: false, ...one });
+  }
+  const ports: Ports = { clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, timers: simulatedTimers(timers, pace),
+      ...tidy,
+      here: { home: '/home/alice', mac: false, temporary: ['/tmp'], short: async () => false, free: async () => 100 * GB }, ...real };
   // a day has thousands of stops: the store is read again only after somebody wrote to it
   let written = false;
   const under = ports.store;
@@ -292,6 +375,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const dated = (name: string) => () => void dates.set(name, clock.now());
   ports.store = {
     read: (name) => under.read(name),
+    readFrom: (name, from) => under.readFrom(name, from),
     list: (folder) => under.list(folder),
     write: (name, text) => noting(under.write(name, text).then(dated(name))),
     append: (name, line) => noting(under.append(name, line).then(dated(name))),
@@ -305,6 +389,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   };
   const hooked: DatedStore = { ...ports.store, files: store.files, done: store.done, written: real.store ? (name) => dates.get(name) ?? null : store.written };
   await writePast(ports.store, description, firstDay, [...talks.values()]);
+  await wrapper(start);
   let failed: unknown = null;
   const failure = Promise.withResolvers<void>();
   let kill = () => {};
@@ -404,6 +489,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       const woken = clock.asked();
       const held = pace.anyReached();
       const due = clock.due();
+      await wrapper(sleep ? Math.min(sleep.to, target) : next);
       if (sleep) clock.suspend(Math.min(sleep.to, target));
       else clock.set(next);
       if (due !== null && due <= clock.now()) await Promise.race([woken, held, failure.promise]);
@@ -455,6 +541,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   }
 
   return {
+    tidy,
     what: `Real: ${Object.keys(real).join(', ') || 'nothing'}. World: ${description.name}, seed ${seed}, first day ${firstDay}.`,
     journal,
     get app() { return app; },
@@ -496,6 +583,7 @@ async function writePast(store: Store, description: WorldDescription, firstDay: 
     name: computer.name,
     then: { thread: description.next },
     machines: Object.fromEntries(machines.map((m) => [m.name, { address: m.address, program: m.program }])),
+    look_at: Object.fromEntries((description.jobs?.shut ?? []).map((one) => [one.name, one.address])),
   }));
   const background = description.activities.filter((a) => !a.conversation && at(firstDay, a.from) <= start);
   const line = (end: number, seconds: number): Minute => ({
@@ -517,7 +605,7 @@ async function writePast(store: Store, description: WorldDescription, firstDay: 
     at: `${yesterday}T17:05:00.000Z`,
     total: computer.diskGb * GB,
     free: computer.diskFreeGb * GB,
-    places: talks.map((c) => ({ folder: c.folder, kind: 'working copy', in: 'disk', project: c.project, conversation: c.id, bytes: 2 * GB, why_not: null })),
+    places: talks.map((c) => ({ folder: c.folder, kind: 'working copy', in: 'disk', project: c.project, conversation: c.id, bytes: 2 * GB, why_not: null, born: null })),
   });
   await store.write('data/disk.json', reading);
   await store.append(`data/disk/${yesterday.slice(0, 7)}.jsonl`, reading);

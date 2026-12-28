@@ -1,4 +1,4 @@
-import type { Agent, DiskReading, Minute, Place, Taker } from '../../shared/domain/forms.ts';
+import { madeSince, type Agent, type DiskReading, type Minute, type Place, type Taker } from '../../shared/domain/forms.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import { GB, writesTo, type Settings } from '../../shared/domain/settings.ts';
 
@@ -156,10 +156,14 @@ function rename(memory: Memory, minute: Minute): void {
 
 function learnSizes(memory: Memory, reading: DiskReading, settings: Settings): void {
   const enough = reading.free !== null && reading.free >= (settings.limits.disk_free_gb + MARGIN) * GB;
-  if (!enough && memory.base) return;
-  const bytes = { ...memory.base?.bytes };
-  for (const place of reading.places) if (place.bytes !== null) bytes[placeKey(place)] = place.bytes;
-  memory.base = { at: reading.at, enough, bytes };
+  const { base } = memory;
+  const bytes = { ...base?.bytes };
+  const keeps = !enough && base !== null;
+  for (const place of reading.places) {
+    // a base that is kept knows nothing of a folder that is only now read: it is taken up as large as it is
+    if (place.bytes !== null && (!keeps || (!(placeKey(place) in bytes) && !madeSince(place, base.at)))) bytes[placeKey(place)] = place.bytes;
+  }
+  memory.base = keeps ? { ...base, bytes } : { at: reading.at, enough, bytes };
 }
 
 export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Action[] } {
@@ -185,6 +189,13 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Ac
 
     for (const thing of THINGS) {
       const key = JSON.stringify([conversation, thing]);
+      // of a conversation known only by its folder nobody knows who wrote there
+      if (thing === 'disk' && !reachable(conversation)) {
+        const kept = memory.matters[key];
+        if (kept) memory.words = memory.words.filter((word) => word.matter !== kept.id);
+        delete memory.matters[key];
+        continue;
+      }
       let matter: Matter | undefined = memory.matters[key];
       const look = thing === 'disk' ? disk(conversation, seen, memory.base) : figure(thing, conversation, seen);
       const facts = (since: number): Facts => ({
@@ -255,7 +266,8 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Ac
         first ||= !matter.offered;
         matter.offered = true;
       }
-      if (settings.tell.next && matter.next === 'not told' && Math.round(matter.lasted) >= NEXT_S) {
+      // the disk of the next in line is the computer's: see `computer.ts`
+      if (thing !== 'disk' && settings.tell.next && matter.next === 'not told' && Math.round(matter.lasted) >= NEXT_S) {
         matter.next = 'on its way';
         // to an agent that a list leaves out, as to a conversation without an id, no note goes
         const agents: Agents = !reachable(conversation) || (Array.isArray(settings.tell.agent) && !writes) ? { kind: 'out of reach' }

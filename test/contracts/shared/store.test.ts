@@ -28,6 +28,18 @@ const suite = (it: Case<Rig>) => {
     await store.append('data/minutes/b.jsonl', '3');
     assert.equal(await store.read('data/minutes/b.jsonl'), '{"at":\n3\n');
   }));
+  test(...it('the whole lines come from a byte on, and each part says where the next begins', async ({ store, cut }) => {
+    assert.equal(await store.readFrom('data/jobs/a.tsv', 0), null);
+    await cut('data/jobs/a.tsv', 'één\ntwo\nhalf');
+    const first = await store.readFrom('data/jobs/a.tsv', 0);
+    assert.deepEqual(first, { text: 'één\ntwo\n', next: 10 });
+    assert.deepEqual(await store.readFrom('data/jobs/a.tsv', first.next), { text: '', next: 10 });
+    await cut('data/jobs/a.tsv', 'new\n');
+    assert.deepEqual(await store.readFrom('data/jobs/a.tsv', 10), { text: 'new\n', next: 4 });
+    await cut('data/jobs/big.tsv', `${'x'.repeat(99)}\n`.repeat(20_000));
+    const part = (await store.readFrom('data/jobs/big.tsv', 0))!;
+    assert.ok(part.next > 0 && part.next <= 1 << 20 && part.next % 100 === 0 && part.text.length === part.next);
+  }));
   test(...it('a folder lists its names in order, and one that is not there lists none', async ({ store }) => {
     assert.deepEqual(await store.list('data/notes'), []);
     await store.write('data/notes/b', '');

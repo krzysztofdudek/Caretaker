@@ -8,4 +8,6 @@ export type T3 = {
   send(id: string, text: string): Promise<void>;
   /** Whether this text stands in the thread since then, in milliseconds since 1970. */
   holds(id: string, text: string, since: number): Promise<boolean>;
+  /** The folders, as T3 writes them, and the agents' sessions of the threads that are open, or were closed within the day. */
+  open(): Promise<{ folders: string[]; sessions: string[] } | null | 'no T3'>;
 };

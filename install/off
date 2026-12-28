@@ -5,6 +5,20 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/common.sh"
 
+# the timers, crontab lines and agents that run a job through Caretaker: without it they would not run at all
+through() {
+  # a plist gives each word an element of its own, on one line or on several
+  sed -e '/^[[:space:]]*#/d' | tr '\n' ' ' | sed 's/<\/string>[[:space:]]*<string>/ /g' |
+    grep -Eq '(caretaker|job\.sh)["'"'"']?[[:space:]]+run([[:space:]<]|$)'
+}
+jobs=
+crontab -l 2>/dev/null | through && jobs=' your crontab'
+for file in "${XDG_CONFIG_HOME:-$HOME/.config}"/systemd/user/*.service "${CARETAKER_SYSTEM_UNITS:-/etc/systemd/system}"/*.service \
+  "$HOME"/Library/LaunchAgents/*.plist; do
+  [ -f "$file" ] && through <"$file" && jobs="$jobs $file"
+done
+[ -z "$jobs" ] || refuse "Jobs run through Caretaker, and without it they would not run. Take \`caretaker run\` out of these first, then run install/off again:$jobs. Nothing was changed."
+
 if [ -f "$unit" ] && ! foreign "$unit"; then
   if [ "$system" = Darwin ]; then
     launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
@@ -18,6 +32,6 @@ fi
 if [ -f "$program/.caretaker" ]; then
   launcher=$(sed -n "s/^$mark: //p" "$program/.caretaker")
   [ -n "$launcher" ] && ! foreign "$launcher" && rm -f "$launcher"
-  rm -rf "$program" "$oma/cache" "$oma/data/notes" "$oma/data/notes-taken"
+  rm -rf "$program" "$wrapper" "$oma/cache" "$oma/data/notes" "$oma/data/notes-taken"
 fi
 say 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.'

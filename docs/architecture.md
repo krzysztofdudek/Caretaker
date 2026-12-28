@@ -41,15 +41,15 @@ TypeScript that Node 24 runs directly, no build, no packages in what ships. For 
 | `test/*.mjs` | `test-tool` | runs the tests | |
 | `docs/architecture.md`, `.lawcheck/law.yaml` | `described-law` | the law and the page that explains it | |
 
-`plugin/` and `install/` are shell for other programs and have no type.
+`plugin/`, `install/` and `wrapper/` (not built yet) are shell for other programs and have no type.
 
-Three areas: `shared`, `usage` (who takes what) and `tell` (who is written to). `usage` and `tell` do not know each other, so neither has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
+The areas: `shared`, `usage` (who takes what), `tell` (who is written to), and not built yet `tidy` (what goes) and `jobs` (what runs by itself). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
 
 ## 2. The rules
 
 | Rule | On | Why |
 |---|---|---|
-| `areas-apart` | every type under `src/` with an area | `usage` and `tell` can each be switched off, and changed without reading the other. An area uses itself and `shared`. |
+| `areas-apart` | every type under `src/` with an area | Each can be switched off, and changed without reading the others. An area uses itself and `shared`. |
 | `nothing-from-outside` | `domain`, `port`, `act`, `app`, `simulated-side`, `simulator`, `world` | What reaches a file or a program by itself can be tried only on a real computer that is just then overloaded, asleep or full. `node:crypto` is let in, for SHA-256 alone. |
 | `time-and-chance-through-ports` | the same, `adapter`, `door`, `program`, `real-sets` | "10 minutes later" has to be tried without waiting 10 minutes. |
 | `refusals-are-returned` | `domain`, `act` | A refusal is a value: words not understood, no such computer. Then every exception in a world is a fault, thrown as `fault(…)` of `src/shared/domain/fault.ts`. |
@@ -59,11 +59,12 @@ Three areas: `shared`, `usage` (who takes what) and `tell` (who is written to). 
 | `tests-never-wait` | `behaviour-test`, `contract`, `whole-test` | A wait is too long on a fast computer and too short on a busy one. The contract of `clock` tries `wait` with the mocked timers of `node:test`, and names the span in a lowercase variable, such as `span`. |
 | `tests-start-nothing` | `behaviour-test` | These run at each change, so they have to be quick. |
 | `invented-only` | all of the simulator and the tests but `test-tool` | The repository is public. |
+| `removes-in-one-place` | `adapter`, `adapter-of-time`, `door`, `program` | Removing does the most harm. It stands only in `src/tidy/adapters/remover/remove.ts`, where one reader finds all of it, and in the store, for Caretaker's own files. The rule sees calls of `node:fs` and words of a command in a list, no more. |
 | `document-names-the-law` | `described-law` | A type or rule that this page does not explain is loosened by the first person it stops. |
 
 **What the law cannot see,** so a test or a reader looks:
 
-- that nothing is ended, paused or deleted but Caretaker's own helpers, files and notes. An adapter ends only a program that it started itself;
+- that nothing is ended, paused or removed but Caretaker's own helpers, files and notes, and what part 8 lets go. An adapter ends only a program that it started itself;
 - that a figure is `null` and not 0 after a failed look: the contract of each port that measures asks it;
 - that a command line is never kept: the contract of `computer` starts a program with an invented password in its arguments, and looks for it in the answer;
 - that the hook and measuring find the same id: both tests read `test/saved/marks.json`;
@@ -130,6 +131,7 @@ A port that reads gives `null` when it could not ask; an empty list means that i
 // src/shared/ports
 type Clock  = { now(): number; slept(since: number): Promise<boolean>; wait(ms: number): Promise<void> };
 type Store  = { read(name: string): Promise<string | null>;      // null: there is none. Any other failure throws
+                readFrom(name: string, from: number): Promise<{ text: string; next: number } | null>;  // what came since
                 write(name: string, text: string): Promise<void>;  // whole or not at all
                 append(name: string, line: string): Promise<void>;
                 list(folder: string): Promise<string[]>;
@@ -290,3 +292,99 @@ After `caretaker` stands anything a person can type, with the same answer and ex
 **Of the rest:** each row of both tables of design part 5 · a null minute · a slow look that is no sleep · a nested agent · damaged settings.
 
 Then part 11 of the design on a real computer.
+
+## 8. Tidying and jobs (not built yet)
+
+The design is [tidying-and-jobs.md](tidying-and-jobs.md).
+
+**One service.** Rounds run in it, beside the looks, as the reading of the disk does. Short programs with low priority walk folders and remove, so the service keeps its limits. A round that fails goes into the log of jobs and does not end the service. Only the service removes, so two rounds never meet; the typed command reads files and leaves a wish in `data/tidy/asked`.
+
+**A removal outlives the service.** On Linux it is a unit of its own (`systemd-run --user --collect --unit=caretaker-remove-…`), on a Mac a process group of its own, with `AbandonProcessGroup` in the agent. It inherits nothing: `PATH`, the low priority and, for Docker, `--host` with the socket that was checked are given openly. `Remover.busy()` finds one from before a restart, on a Mac by the `Run` that stands beside `going`. No round begins until it is gone; `null` counts as busy. Then the round first settles each `going` without an end: absent writes `gone`, present writes `half removed`.
+
+**The wrapper is no part of the service.** `wrapper/job.sh` is plain `sh`. `install/up` puts it at `~/.oma/caretaker/job.sh` by renaming, outside `program`, which is gone for a moment during an update. The command hands it `run` and `report` before it asks for Node.
+
+### Ports
+
+An adapter tells facts. Whether something goes is decided in `src/tidy/domain/verdict.ts`, so the simulator can try every rule.
+
+```ts
+// src/tidy/ports; null: it could not look
+type Gone     = { gone: true } | { gone: false; why: string };
+type Copies   = { look(places: string[]): Promise<Copy[] | null>; again(one: Copy): Promise<Copy | null> };
+type Files    = { look(ask: FilesAsk): Promise<Heap[] | null>; again(one: Heap): Promise<Heap | null> };  // temporary, scratch, versions
+type Docker   = { look(): Promise<Box[] | null>; again(one: Box): Promise<Box | null> };  // no Docker: []
+type Packages = { look(npm_gb: number): Promise<Pack[] | null>; again(one: Pack): Promise<Pack | null> };
+type Remover  = { remove(one: Thing): Promise<Gone>; busy(): Promise<boolean | null> };   // the only one that removes
+type Uses     = { of(asked: Asked[]): Promise<Use[]> };   // one for each asked, in their order
+// src/jobs/ports
+type Timers   = { set(): Promise<{ systemd: Unit[] | null; launchd: Unit[] | null; cron: Unit[] | null }>; alive(runs: Run[]): Promise<Run[] | null> };   // those that still run
+type Run      = { program: number; started: number; boot: string };   // boot: the start of the computer, by the id the system gives it
+// src/shared/ports, new
+T3.open(): Promise<{ folders: string[]; sessions: string[] } | null | 'no T3'>;   // threads that are open, or were closed within the day
+Others.next(address): Promise<Next[] | null | 'shut'>;                             // shut: refused, or 5xx from what stands in front
+Clock.passed(): Promise<{ boot: string; seconds: number }>;                      // since the start of the computer, sleep included, whatever the time of day does
+
+type Broken = { key: string; state: 'failed' | 'cannot start' | 'late' | 'never ran' | 'down' | 'falls' | 'silent'; job: string;   // shared/domain/forms.ts
+                since: number; every: string | null; code: number | null; means: { failed: string; over: string } | null };
+type Thing  = Copy | Heap | Box | Pack;   // { id, kind, name, bytes } and its facts, each null where it could not be read
+type Asked  = { id: string; folder: string | null; names: string[]; sessions: string[]; ask: ('programs' | 'containers' | 'sessions' | 'queue' | 'fresh')[] };
+type Use    = { used: string } | { free: true } | { unknown: string };   // a piece of a sentence, never a command line
+type Entry  = { id: string; kind: Kind; name: string; bytes: number | null; goes: boolean; why: string };
+type Unit   = { name: string; always: boolean; on: boolean; wrapped: { job: string; every: string } | null; last: number | null; next: number | null;
+                every: number | null; well: boolean | null; code: number | null; up: boolean | null; starts: number | null };
+```
+
+**How the adapters ask:**
+
+- **Docker:** `docker inspect` as JSON, for labels too, never a list split into fields. Only when the endpoint is `unix://`, and every command gets it as `--host`. `ENOENT` and `ECONNREFUSED` at the socket mean that no container runs: `[]`. Any other failure is `null`.
+- **git:** without hooks and `fsmonitor`, and with `GIT_OPTIONAL_LOCKS=0`. Words on its error output make the fact `null`. Hidden files: `git ls-files -v`, a small letter or `S`. The reflog: `git rev-list <its commits> --not --branches --tags --remotes <the reflog of its branch>`. Never `prune`.
+- **Sessions:** a running one stands in a command line or in `~/.claude/sessions/<program>.json`. A record is `~/.claude/projects/<folder>/<session>.jsonl`, the folder with `-` for all but letters and digits.
+- **The queue:** `lease status --json`. It is an answer when `form` is 1 and `own` is a list; each entry has `command` and `folder`. A command that is `null` or ends in `…` or `...` was hidden or cut: missing. The queue was here once when `~/.oma/engine-room` is there or `seen.json` says so.
+- **systemd:** `systemctl show --timestamp=unix`.
+- **File systems:** ext, xfs, btrfs, zfs, f2fs, overlay, tmpfs, apfs and hfs count as this computer's own.
+
+The adapter of `Uses` is made with `queueWasHere()`, which the round answers from `tidy/seen.json`. The round sets how much build cache to `keep` before it hands it to `remove`. The act names the folders of `temporary` in `FilesAsk`. `Uses` keeps no command line. `T3.open` gives folders as T3 writes them; `Uses` and `verdict` get real paths, `null` where one could not be followed.
+
+### How they meet
+
+| Name | Takes | Gives back | When it cannot |
+|---|---|---|---|
+| `verdict(thing, use, open, seen, settings, now)` | the facts, what is in use, T3's answer, what earlier rounds saw | an `Entry`. Pure | a fact of `null`: it stays, and `why` says what is missing |
+| `round(settings, { awakeSince, short })` | when the computer last woke, whether it is short | `{ how: 'ok' \| 'failed' \| 'put off', note }`. Writes the list; before each `remove` it asks `again`, `of` and `open`, and writes `going`, afterwards `gone` or `stayed` | `how: 'failed'` |
+| `own(job, every, went)` in `jobs` | what `round` gave, from `app.ts`; with `tidy.list` false `app.ts` gives `'off'` | nothing. Writes the line of `caretaker-tidy` into Caretaker's own file. `put off` ends no failure and begins none; `'off'` is as switched off on purpose | throws |
+| `troubles(now, awake, settings)` in `jobs` | the time, and the seconds measured since the minute before | `Broken[]`, all that holds now | a source of `null` keeps what it said before |
+| `tellComputer(broken, minute, disk, frees, settings, zone)` in `tell` | that, the newest reading, and what the list would free | nothing. Waits, joins, tells once; the disk of the computer too | keeps the word for the next minute |
+| `heardOf(name, answer, awake)` in `tell` | what a computer in `look_at` answered to `/next`, `'shut'` or nothing, and the seconds awake | nothing. Keeps since when it is shut, for `silent` | while it does not answer at all, the 45 minutes stand still |
+
+`app.ts` joins them, and sends typed words to the area of their first word. `judge` makes no word about a disk for the next in line any more; `tellComputer` finds in its memory which note was read.
+
+| File, below `data/` | What |
+|---|---|
+| `jobs/runs-<month>.tsv` | written by the wrapper alone, one `printf` with `>>` a line, so it needs no lock: time, job, every, `began`, `ok` or `failed`, code, seconds, the program's number, its start, the start of the computer, last printed line. The service removes files older than two months |
+| `jobs/own-<month>.tsv` | the same form, and `put off` too; written by the service alone |
+| `jobs/memory.json`, `jobs/off.json` | each job's last run, since when it fails; what was switched off, why and when |
+| `jobs/read.json` | how far the log of jobs was read, so that a look reads only what came since |
+| `tidy/list.json`, `tidy/removed/<month>.jsonl` | `Entry[]` with the time; `going`, then `gone`, `stayed` or `half removed` |
+| `tidy/seen.json` | for how long in all an image had no container; since when a container slept; whether a queue was ever here; the time of day and `passed` of the last round |
+
+### The simulator
+
+Two worlds beside the old day, so that the builders share none. **`sim/worlds/tidy-day.ts`:** of each kind one that goes, and one for each line of the design's table that keeps it; the yes at 10:00; T3 silent for an hour; T3 names a copy through a link; the time of day jumps a week; a file comes into a copy while its round is held; the service falls during a removal. **`sim/worlds/jobs-day.ts`:** a job that fails once, one that goes on failing, one cut off, a service that falls, one switched off, a night of sleep, a computer that is on and shut.
+
+What must always hold: nothing goes without the yes, nor what the description marks as kept; what went stands in `removed`.
+
+Contracts try git, Docker, npm, systemd and launchd on things the test made itself. No test runs a round on the real home folder.
+
+### Who builds what
+
+Two builders. A step begins when the one before it is on `main`.
+
+| Step | A: tidying | B: jobs |
+|---|---|---|
+| 1 | the new forms, settings and `--help`, for both | `wrapper/job.sh` with its whole test, `install/` |
+| 2 | the ports of `tidy`, `T3.open`, `Clock.passed` | `Timers`, `Others.next`, what is new in the reading of the disk |
+| 3 | `verdict`, the list, `caretaker tidy`; removes nothing, and is of use alone | `own`, `troubles`, `caretaker jobs`, `tellComputer`; of use alone |
+| 4 | `tidy-day`, the round, the yes | `jobs-day`, `check`, the skill's text |
+| 5 | live: the list for some days, then the yes on one Linux | live: beside what was there before |
+
+**Believed, not tried:** that `launchctl print` tells runs and the last code on every macOS; that `docker builder prune` with `--max-used-space` and `until` spares what is younger.

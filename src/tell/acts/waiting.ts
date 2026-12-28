@@ -10,7 +10,9 @@ export async function sweep(ports: Pick<TellPorts, 'clock' | 'store'>): Promise<
     if (!name.endsWith('.json')) continue;
     const kept = await load<Kept | null>(ports, `${WAITING}/${name}`, null);
     if (!kept) continue;
-    if (kept.over && ports.clock.now() - Date.parse(kept.over) > DONE_MS) await ports.store.remove(`${WAITING}/${name}`);
+    // a word of the computer's has no end of its own: it goes a day after it was said
+    const done = kept.over ?? (kept.once ? kept.at : null);
+    if (done && ports.clock.now() - Date.parse(done) > DONE_MS) await ports.store.remove(`${WAITING}/${name}`);
     else out.push(kept);
   }
   return out;

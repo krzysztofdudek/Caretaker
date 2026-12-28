@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { promisify } from 'node:util';
 import type { Clock } from '../../ports/clock.ts';
 
@@ -38,5 +39,10 @@ export function systemClock(): Clock {
       return asleep() - before.asleep > JITTER_MS;
     },
     wait: (ms) => new Promise((done) => { setTimeout(done, ms); }),
+    async passed() {
+      const boot = linux ? readFileSync('/proc/sys/kernel/random/boot_id', 'utf8') : (await run('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { timeout: 5000 })).stdout;
+      // counts sleep, and both systems keep it as it is when the time of day is set
+      return { boot: boot.trim(), seconds: uptime() };
+    },
   };
 }

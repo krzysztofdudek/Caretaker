@@ -5,8 +5,8 @@ import type { Place, Where } from '../../../shared/domain/forms.ts';
 import type { DiskAsk } from '../../domain/forms.ts';
 import type { Disk } from '../../ports/disk.ts';
 import { gitRepositories, linked, namesProject, repository, rootOf } from '../repositories/git.ts';
-import { sizes, type Written } from './docker.ts';
-import { look } from './guard.ts';
+import { sizes, totals, type Written } from './docker.ts';
+import { look, record } from './guard.ts';
 import { measure, type Measured } from './measure.ts';
 import { programs, run } from './run.ts';
 
@@ -22,6 +22,10 @@ export interface DiskAt {
   /** A folder of a file system in memory is listed from this size. */
   atLeast?: number;
   docker?: string;
+  /** A file is named as new from this size. */
+  largeFrom?: number;
+  /** Where the system lists its swap files. */
+  swaps?: string;
 }
 
 const MAC = process.platform === 'darwin';
@@ -32,7 +36,7 @@ const ORDER: Where[] = ['repository', 'working copy', 'other', 'scratch', 'conta
 
 interface Found { folder: string; kind: Where; project: string | null; refused?: boolean; session?: string; top?: string }
 
-async function isShort(): Promise<boolean> {
+export async function isShort(): Promise<boolean> {
   if (os.loadavg()[0] > 4 * os.availableParallelism()) return true;
   try {
     if (MAC) return Number((await run('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], AbortSignal.timeout(5000))).out) > 1;
@@ -92,8 +96,44 @@ function scratch(tops: string[], home: string, ids: Set<string>): Found[] {
   return found;
 }
 
-export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker' }: DiskAt): Disk {
+/** What swap files take: a partition takes nothing of a file system. On a Mac `at` is the folder that holds them. */
+function swapBytes(at: string): number {
+  try {
+    if (!fs.statSync(at).isDirectory()) {
+      return fs.readFileSync(at, 'utf8').split('\n').map((line) => line.trim().split(/\s+/)).filter((line) => line[1] === 'file')
+        .reduce((so, line) => so + Number(line[2]) * 1024, 0);
+    }
+    return fs.readdirSync(at).filter((name) => name.startsWith('swapfile')).reduce((so, name) => so + fs.statSync(path.join(at, name)).size, 0);
+  } catch {
+    // a system without this list has no swap file that could be named
+    return 0;
+  }
+}
+
+/** When it was made, in seconds; a file system that does not tell says 0. */
+function born(path: string): number | null {
+  try {
+    const at = fs.statSync(path).birthtimeMs;
+    return at > 0 ? Math.floor(at / 1000) : null;
+  } catch {
+    // gone or closed: not known
+    return null;
+  }
+}
+
+export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker', largeFrom = 100e6, swaps = MAC ? '/System/Volumes/VM' : '/proc/swaps' }: DiskAt): Disk {
   const took = new Map<string, number>();
+  /** The large files of each folder at the last reading that read it, and the folders of the reading before. */
+  const larges = new Map<string, Set<string>>();
+  let listed: Set<string> | null = null;
+  /** The largest of those that came. Of a folder that was listed before and never read, none is known to be new. */
+  const came = (folder: string, large: [string, number][] | undefined) => {
+    if (!large) return null;
+    const before = larges.get(folder) ?? (listed && !listed.has(folder) ? new Set<string>() : null);
+    larges.set(folder, new Set(large.map(([file]) => file)));
+    const [file, bytes] = large.filter(([file]) => before && !before.has(file)).sort((a, b) => b[1] - a[1])[0] ?? [];
+    return file === undefined ? null : { file, bytes: bytes! };
+  };
   return {
     async read(ask: DiskAsk) {
       const started = now();
@@ -145,7 +185,13 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
         const root = await know(c.folder);
         if (root) rootsOf.set(c.id, root);
       }
-      for (const folder of ask.folders) await know(folder);
+      // a file that the settings name, such as the disk of a virtual machine, counts by its own record
+      const files: { file: string; bytes: number }[] = [];
+      for (const folder of ask.folders) {
+        const one = record(folder.replace(/^~(?=\/|$)/, home), home);
+        if (one) files.push(one);
+        else await know(folder);
+      }
 
       const ownerOf = new Map(ask.conversations.flatMap((c) => [c.id, ...c.sessions].map((session) => [session, c.id] as const)));
       for (const one of scratch(temporary ?? [os.tmpdir(), '/tmp'], home, new Set(ownerOf.keys()))) add(one);
@@ -156,14 +202,15 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
       const places = [...found.values()].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.folder < b.folder ? -1 : 1));
       const busy = await short();
       const readable = places.filter((p) => !p.refused);
-      const jobs = readable.map((p) => ({ folder: p.folder, without: places.map((q) => q.folder).filter((f) => f.startsWith(`${p.folder}/`)) }));
+      const jobs = readable.map((p) => ({ folder: p.folder, without: [...places.map((q) => q.folder), ...files.map((f) => f.file)].filter((f) => f.startsWith(`${p.folder}/`)) }));
       const none = (why_not: 'short' | 'no python3'): Measured[] => jobs.map(() => ({ bytes: null, why_not }));
       // undefined: Docker was not asked, so nothing is said about containers
       const [measured, containers] = await Promise.all([
-        busy ? none('short') : !python ? none('no python3') : measure(python, jobs, left(), took),
+        busy ? none('short') : !python ? none('no python3') : measure(python, jobs, left(), took, largeFrom),
         busy || signal.aborted ? Promise.resolve<Written[] | null | undefined>(undefined) : sizes(docker, signal),
       ]);
 
+      const own = busy || signal.aborted ? null : await totals(docker, signal);
       const whose = (root: string) => {
         const here = ask.conversations.filter((c) => rootsOf.get(c.id) === root);
         return here.length === 1 ? here[0].id : null;
@@ -176,7 +223,7 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
           folder: p.folder, kind: p.kind, in: !p.refused && inMemory(p.folder) ? 'memory' : 'disk',
           project: p.session ? (root ? found.get(root)?.project ?? null : null) : p.project,
           conversation: p.session ? owner : whose(p.folder),
-          bytes: m.bytes, why_not: m.why_not, top: p.top,
+          bytes: m.bytes, why_not: m.why_not, born: born(p.folder), file: came(p.folder, m.large), top: p.top,
         };
       });
       // of what lies at the top of a file system in memory only the largest are listed
@@ -184,7 +231,14 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
         : lines.filter((l) => l.top === top && l.bytes !== null && l.bytes >= atLeast).sort((a, b) => b.bytes! - a.bytes!).slice(0, LARGEST)));
       const out: Place[] = lines.filter((l) => l.top === undefined || largest.has(l)).map(({ top: _, ...place }) => place);
 
-      const nothing = { kind: 'container', in: 'disk' } as const;
+      listed = new Set(places.map((p) => p.folder));
+      const unnamed = { in: 'disk', project: null, conversation: null, why_not: null, born: null, file: null } as const;
+      for (const one of files) out.push({ ...unnamed, folder: one.file, kind: 'other', bytes: one.bytes, born: born(one.file) });
+      const swapped = swapBytes(swaps);
+      if (swapped) out.push({ ...unnamed, folder: null, kind: 'swap', bytes: swapped });
+      for (const one of own ?? []) out.push({ ...unnamed, folder: null, kind: one.kind, bytes: one.bytes, why_not: one.bytes === null ? 'no docker' : null });
+
+      const nothing = { kind: 'container', in: 'disk', born: null } as const;
       if (containers === null) out.push({ ...nothing, folder: null, project: null, conversation: null, bytes: null, why_not: 'no docker' });
       for (const c of containers ?? []) {
         // a container belongs to a project only when all the repositories mounted into it say the same one

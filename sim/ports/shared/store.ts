@@ -17,6 +17,15 @@ export function simulatedStore(pace?: Pace): SimulatedStore {
     files,
     done,
     read: async (name) => files.get(storeName(name)) ?? null,
+    async readFrom(name, from) {
+      const text = files.get(storeName(name));
+      if (text === undefined) return null;
+      const bytes = Buffer.from(text);
+      const start = from > bytes.length ? 0 : from;
+      const part = bytes.subarray(start, start + (1 << 20));
+      const end = part.lastIndexOf(10) + 1;
+      return { text: part.toString('utf8', 0, end), next: start + (end || (part.length === 1 << 20 ? part.length : 0)) };
+    },
     async write(name, text) {
       const key = storeName(name);
       await pace?.take('store.write');

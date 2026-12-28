@@ -1,15 +1,16 @@
-# Caretaker: design of the first piece
+# Caretaker: design
 
-When many agents work at once, the computer does not choke, and nobody has to look for who did it. Caretaker does two things:
+When many agents work at once, the computer does not choke, and nobody has to look for who did it. Caretaker does these things:
 
 1. It writes down all the time which conversation of an agent, and which project, takes processor, memory and disk, and answers "what takes my computer".
 2. It writes to the agent that takes too much, once. A person hears only when that did not help.
+3. It removes what is finished and old, once the person said yes, and keeps a log of what runs by itself (not built yet). Both have a page of their own: [tidying-and-jobs.md](tidying-and-jobs.md).
 
-It ends nothing, pauses nothing and deletes nothing that is not its own.
+It pauses nothing. It ends and removes only what that page names, and until the yes nothing that is not its own.
 
 How it is put together: [architecture.md](architecture.md).
 
-**Later:** pausing the heaviest work · ceilings for each conversation · agents that stand · tidying · guards · one log of the jobs that run by themselves.
+**Later:** pausing the heaviest work · ceilings for each conversation · agents that stand · guards.
 
 In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
 
@@ -94,6 +95,7 @@ Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among
 | `caretaker --by project` | the same, one line for each project |
 | `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. Only now, so not with `--last` |
 | `--json` with any of them | the form of part 8 |
+| `caretaker tidy`, `caretaker jobs` (not built yet) | [the page of the second piece](tidying-and-jobs.md) |
 | `caretaker --help` | these lines |
 
 ```
@@ -112,7 +114,7 @@ In memory, not on the disk:
    1.1 GB            whose: not known, /tmp/tmp.x4Kd
 ```
 
-"In a day" compares with the reading closest to a day ago; a folder that was not there then grew from nothing. While no reading is at least 12 hours old, that column is left out. What takes under 0.5 GB and grew by less than that is folded into one line, "143 smaller ones"; a figure that is not known never is. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
+"In a day" compares with the reading closest to a day ago; a folder that was made since then grew from nothing. One that is only read for the first time has a size and no growth: its cell stays empty, and it is in no matter and no word about the disk, until there are two readings of it. While no reading is at least 12 hours old, that column is left out. What takes under 0.5 GB and grew by less than that is folded into one line, "143 smaller ones"; a figure that is not known never is. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
 
 **The first minute.** The first line comes 10 seconds after the start, and the first reading of the disk within a minute. Until then:
 
@@ -135,7 +137,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.1.3 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.2.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -150,6 +152,8 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 | disk | The disk was last read at 09:05. |
 | the next in line | Nobody can be told on this computer: set `then`, or switch `tell.next` off. |
 | a word on its way | "Desk" has not been reached since 14:40: no open T3 thread has that title. |
+| tidying (not built yet) | config/tidy.json cannot be read, so nothing is removed. · T3 has not answered since 13:20, so no working copy and no scratch goes. |
+| jobs | systemd has not answered since 13:20. What runs by itself is not looked after. |
 | elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
 
 It also says, and still ends with 0: what is switched off; what Caretaker itself took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask."
@@ -168,7 +172,7 @@ One **matter** is one conversation and one thing. Only what the agent itself run
 |---|---|
 | at once | A note waits for the agent. |
 | the agent runs its next command | The agent reads the note. |
-| 10 minutes later it is not over, read or not | The next in line hears it, once. |
+| 10 minutes later it is not over, read or not | The next in line hears it, once. Of the disk they hear in the word about the computer's disk, which names the conversations ([part 9 there](tidying-and-jobs.md), not built yet; until then as of the others). |
 | it is over before the note was read | The note is taken back. |
 | it is over, and the next in line heard of it | The next in line hears that too, once. |
 | it comes back within 6 hours of a note that was read | The same matter: no second note. The next in line hears it after 10 minutes, unless they have heard of it already. |
@@ -177,7 +181,7 @@ One **matter** is one conversation and one thing. Only what the agent itself run
 
 The limits stand in the settings. The end of a shortage is 5 points or 5 GB above its limit, so that a figure that swings about the limit is one matter.
 
-Minutes in which the figure is not known, or the computer slept, count for neither side.
+Minutes in which the figure is not known, or the computer slept, count for neither side. A conversation that is known only by its folder has no matter of the disk, because nobody knows who wrote there.
 
 **A note is true when it is read.** While the matter lasts, the note is written anew every minute with the figures of that minute. In a minute under the limit it is left as it is. The hook hands over only a note younger than 3 minutes. So neither a service that stands nor a computer that just woke brings old news. A finished conversation is not woken.
 
@@ -246,6 +250,8 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
 }
 ```
 
+(Not built yet:) `limits.disk_low_gb` 25, `tell.jobs` and `tell.disk` true, and `tidy` and `jobs` as their page says.
+
 `name` is the computer's own name when left out. `tell.agent` may also be a list, `["claude", "codex"]`: then only those are written to, `check` says nothing about the hooks of others, and a matter of another agent goes to the next in line, who reads that no note can reach it. The file is read every minute. When it is damaged, the settings from before hold; at a start with a damaged file Caretaker measures, tells nobody and opens no door.
 
 `look_at` holds names and addresses, `{"Studio": "https://studio.example.net"}`, and `host` one address. `machines` also names the program on this computer in which the machine runs: `{"Builder": {"address": "https://builder.example.net", "program": "VM Host"}}`.
@@ -265,6 +271,8 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
    "cpu":4.2,"memory":6764573491,"memory_files":1932735283,"programs":21,"most":"node test/run.mjs"}]}
 ```
 
+A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. The last three are Docker's own count and are in no sum. `file` is the largest file over 100 MB that came since the reading before: `{"file":"~/…/take-2.mov","bytes":…}` or `null`. A file named in `folders`, such as the disk of a virtual machine, counts by its own record and is not opened.
+
 `data/disk.json` is the last reading and `data/disk/<month>.jsonl` all of them:
 
 ```
@@ -272,7 +280,7 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
   "in":"disk","project":"alice/films","conversation":null,"bytes":44238012416,"why_not":null}]}
 ```
 
-The `folder` of a place is `null` for a container in which no repository is mounted, and for the one place that says that Docker does not answer. `machine` is `null` when that could not be found out. The `title` of a program, a container or a machine is its name, and `programs` of the smaller ones is how many lines were folded.
+`born` of a place is when its folder was made, in seconds, or `null` where the disk does not tell; then it counts as not made since. The `folder` of a place is `null` for a container in which no repository is mounted, and for the one place that says that Docker does not answer. `machine` is `null` when that could not be found out. The `title` of a program, a container or a machine is its name, and `programs` of the smaller ones is how many lines were folded.
 
 No older data exists. Later versions only add fields. A line that cannot be read is left out and stays in its file.
 
@@ -280,11 +288,13 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.1.3 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.1.3 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.2.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.2.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
+
+(Not built yet:) while a timer, an agent of launchd or the person's cron starts a job through `caretaker run`, `install/off` changes nothing, names those jobs and ends with 1, because they would stop with it.
 
 `install/off` stops the service and removes it, the command, `program`, `cache` and the notes that wait. It says: "Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker." The agent's own program adds and removes the plugin.
 

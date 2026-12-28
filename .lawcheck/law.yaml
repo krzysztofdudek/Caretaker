@@ -24,6 +24,8 @@ rules:
     why: Behaviour tests run at each change, so they have to be quick.
   invented-only:
     why: The repository is public.
+  removes-in-one-place:
+    why: What is removed without a last look has cost people their work, and one place can be read whole.
   document-names-the-law:
     why: A type or rule that the architecture does not explain is loosened by the first person it stops.
 
@@ -47,12 +49,12 @@ types:
   adapter:
     about: The real side of the port its folder is named after.
     paths: ["src/*/adapters/**", "!src/shared/adapters/clock/**"]
-    rules: [areas-apart, time-and-chance-through-ports, faults-reach-the-door, port-has-two-sides, app-does-not-know-the-simulator]
+    rules: [areas-apart, time-and-chance-through-ports, faults-reach-the-door, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place]
     may_use: [domain, port, adapter]
   adapter-of-time:
     about: The only code that asks the computer for the time.
     paths: ["src/shared/adapters/clock/**"]
-    rules: [areas-apart, port-has-two-sides, app-does-not-know-the-simulator]
+    rules: [areas-apart, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place]
     may_use: [port]
   app:
     about: Puts the acts together from the ports it is given. The service and the simulator share it.
@@ -62,12 +64,12 @@ types:
   door:
     about: How a call enters, as typed words or from another computer. The simulator uses the same.
     paths: ["src/doors/**"]
-    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place]
     may_use: [domain, app, door]
   program:
     about: The program that ships. It alone hands real adapters to the app.
     paths: ["src/caretaker.ts"]
-    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place]
     may_use: [domain, app, door, adapter, adapter-of-time]
 
   # The simulator. Nothing above may use it.

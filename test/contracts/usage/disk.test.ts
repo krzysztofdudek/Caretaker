@@ -27,7 +27,7 @@ const folders = (t: TestContext, top?: string) => {
   return () => temporaryFolder(made, top);
 };
 const file = (name: string, size = 4 * MB) => fs.writeFileSync(name, Buffer.alloc(size, 'caretaker'));
-const local = (home: string, more: Partial<DiskAt> = {}) => localDisk({ home, now: () => NOW, temporary: [], memory: [], short: () => false, docker: path.join(home, 'no-docker'), ...more });
+const local = (home: string, more: Partial<DiskAt> = {}) => localDisk({ home, now: () => NOW, temporary: [], memory: [], short: () => false, swaps: path.join(home, 'no-swaps'), docker: path.join(home, 'no-docker'), ...more });
 const ask = (more: Partial<DiskAsk> = {}): DiskAsk => ({ conversations: [], folders: [], container_label: 'caretaker.conversation', seconds: 30, ...more });
 const about = (bytes: number | null, expected: number) => assert.ok(bytes !== null && bytes >= expected && bytes < expected + MB, `${bytes} is not about ${expected}`);
 const notContainers = (places: Place[]) => places.filter((p) => p.kind !== 'container');
@@ -43,7 +43,7 @@ function real(t: TestContext): Fixture {
 
 function simulated(): Fixture {
   const folder = '/home/alice/kept';
-  const state = () => ({ total: 500, free: 100, docker: 'answers' as const, places: [{ folder, kind: 'other', in: 'disk', project: null, conversation: null, bytes: 4 * MB, why_not: null } as Place] });
+  const state = () => ({ total: 500, free: 100, docker: 'answers' as const, places: [{ folder, kind: 'other', in: 'disk', project: null, conversation: null, bytes: 4 * MB, why_not: null, born: null } as Place] });
   const at = () => new Date(NOW).toISOString();
   return { port: simulatedDisk({ ...state(), short: false }, at, makePace()), short: simulatedDisk({ ...state(), short: true }, at, makePace()), folder };
 }
@@ -66,6 +66,51 @@ function suite(it: Case<Fixture>) {
     assert.deepEqual((await short.read(ask({ folders: [folder] }))).places.map((p) => [p.bytes, p.why_not]), [[null, 'short']]);
   }));
 }
+
+test('real disk: the largest file that came since the reading before is named, and at the first reading none', async (t) => {
+  const fresh = folders(t), home = fresh(), folder = path.join(home, 'order');
+  fs.mkdirSync(folder);
+  file(path.join(folder, 'old'), 3 * MB);
+  const disk = local(home, { largeFrom: MB });
+  const named = async () => notContainers((await disk.read(ask({ folders: [folder] }))).places)[0]!.file;
+  assert.equal(await named(), null);
+  file(path.join(folder, 'take-1'), 2 * MB);
+  file(path.join(folder, 'take-2'), 3 * MB);
+  file(path.join(folder, 'small'), 1000);
+  execFileSync('sync');
+  const came = (await named())!;
+  assert.equal(came.file, path.join(folder, 'take-2'));
+  about(came.bytes, 3 * MB);
+  assert.equal(await named(), null);
+});
+
+test('real disk: a file named in the folders counts by its own record, and not again with the folder it lies in', async (t) => {
+  const fresh = folders(t), home = fresh(), folder = path.join(home, 'machines');
+  fs.mkdirSync(folder);
+  file(path.join(folder, 'attic.img'), 8 * MB);
+  file(path.join(folder, 'notes'), 4 * MB);
+  execFileSync('sync');
+  const places = notContainers((await local(home).read(ask({ folders: [folder, path.join(folder, 'attic.img')] }))).places);
+  assert.deepEqual(places.map((p) => [p.folder, p.kind]), [[folder, 'other'], [path.join(folder, 'attic.img'), 'other']]);
+  about(places[0]!.bytes, 4 * MB);
+  about(places[1]!.bytes, 8 * MB);
+});
+
+test('real disk: swap files are one line and a partition is none', async (t) => {
+  const home = folders(t)(), swaps = path.join(home, 'swaps');
+  const read = async () => (await local(home, { swaps }).read(ask())).places.map((p) => [p.kind, p.folder, p.bytes]);
+  fs.writeFileSync(swaps, 'Filename Type Size Used Priority\n/dev/zram0 partition 500 0 100\n/swap.img file 1000 0 -2\n/more file 24 0 -3\n');
+  assert.deepEqual(await read(), [['swap', null, 1024 * 1024]]);
+  fs.writeFileSync(swaps, 'Filename Type Size Used Priority\n/dev/zram0 partition 500 0 100\n');
+  assert.deepEqual(await read(), []);
+});
+
+test("real disk: images, volumes and the build cache stand by Docker's own count", async (t) => {
+  const home = folders(t)();
+  const docker = stand(home, `[ "$1" = system ] && printf 'Images\\t1.5GB\\nContainers\\t3MB\\nLocal Volumes\\t973.6MB\\nBuild Cache\\t0B\\n'; exit 0`);
+  const { places } = await local(home, { docker }).read(ask());
+  assert.deepEqual(places.map((p) => [p.kind, p.folder, p.bytes]), [['images', null, 1_500_000_000], ['volumes', null, 973_600_000], ['build cache', null, 0]]);
+});
 
 contract('simulated', 'disk', simulated, suite);
 contract('real', 'disk', real, suite);
@@ -180,4 +225,14 @@ test('real disk: a real reading of this computer', async (t) => {
   const read = reading.places.filter((p) => p.bytes !== null);
   t.diagnostic(`${reading.places.length} places, ${read.length} read, free ${reading.free} of ${reading.total}`);
   assert.ok(reading.places.some((p) => p.conversation === 'here'));
+});
+
+test('real disk: a folder tells when it was made, where the file system does', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-born-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const folder = path.join(home, 'order');
+  fs.mkdirSync(folder);
+  const [place] = notContainers((await local(home).read(ask({ folders: [folder] }))).places);
+  const made = fs.statSync(folder).birthtimeMs;
+  assert.equal(place!.born, made > 0 ? Math.floor(made / 1000) : null);
 });

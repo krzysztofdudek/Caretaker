@@ -2,7 +2,7 @@ import type { Next, Now } from '../../../src/shared/domain/forms.ts';
 import type { Others } from '../../../src/shared/ports/others.ts';
 import type { Pace } from '../../pace.ts';
 
-export type SimulatedComputer = { now: Now; next: Next[]; silent?: boolean };
+export type SimulatedComputer = { now: Now; next: Next[]; silent?: boolean; shut?: boolean };
 
 /** `computers` by address. A question can be held as `others.now` or `others.next`. */
 export function simulatedOthers(computers: Record<string, SimulatedComputer>, pace: Pace) {
@@ -15,8 +15,14 @@ export function simulatedOthers(computers: Record<string, SimulatedComputer>, pa
     return computer && !computer.silent ? computer : null;
   };
   const port: Others = {
-    now: async (address) => structuredClone((await at('now', address))?.now ?? null),
-    next: async (address) => structuredClone((await at('next', address))?.next ?? null),
+    now: async (address) => {
+      const computer = await at('now', address);
+      return computer?.shut ? null : structuredClone(computer?.now ?? null);
+    },
+    next: async (address) => {
+      const computer = await at('next', address);
+      return computer?.shut ? 'shut' : structuredClone(computer?.next ?? null);
+    },
   };
   return { ...port, computers, asked, unforeseen };
 }

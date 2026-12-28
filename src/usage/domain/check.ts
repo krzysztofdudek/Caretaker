@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.1.3';
+export const VERSION = '0.2.0';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -56,6 +56,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
     !settings.measure.disk && 'reading the disk',
     !settings.tell.agent && 'writing to the agent',
     !settings.tell.next && 'telling the next in line',
+    !settings.jobs.watch && 'looking at jobs',
   ].filter((one) => one !== false);
   if (off.length) also.push(`Switched off: ${off.join(', ')}.`);
   const own = alive && alive.cores !== null && alive.memory !== null

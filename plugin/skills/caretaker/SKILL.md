@@ -1,11 +1,11 @@
 ---
 name: caretaker
-description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, or when Caretaker itself does something wrong.
+description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk, what runs by itself, and what could be tidied from the disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, when you set up or check a timer, a cron line, a service or another job that runs on a schedule, or when Caretaker itself does something wrong.
 ---
 
 # Caretaker
 
-Caretaker is a service that writes down which conversation of an agent and which project take the computer, and writes to an agent that takes too much. It ends and pauses nothing, and deletes nothing that is not its own.
+Caretaker is a service that writes down which conversation of an agent and which project take the computer, writes to an agent that takes too much, and keeps a log of the jobs that run by themselves. It pauses nothing. Once the person said yes, it also removes what is finished and old.
 
 ## What takes the computer
 
@@ -37,6 +37,59 @@ It comes after one of your commands and says that your conversation is over a li
 End and remove only what you started or made yourself. What belongs to another conversation or to the person stays; tell the person about it instead.
 
 If you go on as before, somebody else hears about it 10 minutes after the note.
+
+## What could be tidied
+
+```sh
+caretaker tidy            # what could go and what stays, by kind
+caretaker tidy --all      # each one by name, with why
+caretaker tidy --json     # the same, for a program
+```
+
+The service makes the list once an hour. It covers working copies, temporary files, the scratch folders of ended sessions, old versions of VS Code servers and Copilot, npm's cache and what Docker keeps. It says of each one why it would go or why it stays, and about how much it frees. The sizes are estimates, and Docker's can be several times too high. The first line says when the list was made; something may have changed since.
+
+Nothing is removed until your person says yes. From the first hour the service only makes the list, and anybody may read it. `caretaker tidy on` is that yes: all of it goes but docker, and once an hour what becomes like it, without asking again. `caretaker tidy on docker` switches Docker on too, because Docker may hold the only copy of something. A working copy takes with it what git ignores there, such as builds and `.env`. `caretaker tidy off` takes the yes back, and `caretaker tidy --last 7d` says what went.
+
+Do not remove anything yourself because the list says it would go: tell the person. What you started or made yourself you may remove, as before. Type `caretaker tidy on` only when your person asked for exactly that.
+
+## What runs by itself
+
+Caretaker keeps a log of the jobs that run without anybody watching, and tells the person when one fails or stops. It can watch a job well only when the job writes into that log.
+
+### When you schedule something
+
+Put `caretaker run <job> <every> --` before the command, in a systemd service, a crontab line or a launchd agent. These have almost no `PATH`, so write where `caretaker` lies: `~/.local/bin/caretaker` in a crontab, `%h/.local/bin/caretaker` in a systemd unit, and the whole path from `/` in a launchd agent:
+
+```
+0 3 * * *  ~/.local/bin/caretaker run backup 1d -- ~/bin/backup --all
+```
+
+- `<job>`: letters, digits and dashes, 60 at most. Take a name that says what the job does, and one that no other job has.
+- `<every>`: how often it should run, `5m`, `1h`, `1d`, or `-` for a job that runs on an event.
+- The command is run as it stands, without a shell. For a pipe or a redirection write `-- sh -c '...'`.
+- The job ends with the command's own code. Code 0 means it ran well, so do not hide a failure with `|| true`.
+- The last line the job prints is kept in the log, and the output of the last run, its last 5 MB, in a file. Neither may hold a password or a key.
+
+A job without a command, such as a task that an application or an agent runs on a schedule, reports its result when it ends:
+
+```sh
+caretaker report <job> <every> ok "what was done"
+caretaker report <job> <every> failed "what went wrong"
+```
+
+After you set up a job, run it once and look at `caretaker jobs <job>`. Until it has run it is `not run yet`, and you cannot say that it works.
+
+### When you ask
+
+```sh
+caretaker jobs                  # every job and its state, those in trouble first
+caretaker jobs <job>            # its last runs, and where its output lies
+caretaker jobs today <job>      # exits 0 when it ran well today
+caretaker jobs off <job> "why"  # say nothing of it until it runs again
+caretaker jobs forget <job>     # drop a job that is gone
+```
+
+`caretaker jobs` exits with 1 while a job is in trouble. Type `off` and `forget` only when the person asked for it.
 
 ## Reporting a fault
 

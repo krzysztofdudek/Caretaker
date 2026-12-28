@@ -1,0 +1,45 @@
+// What the next in line hears about the computer itself, once a minute.
+import type { Broken, DiskReading, Freeing, Minute } from '../../shared/domain/forms.ts';
+import type { Settings } from '../../shared/domain/settings.ts';
+import { judgeComputer, looked, newComputed, type Computed, type Said } from '../domain/computer.ts';
+import { newMemory, type Memory } from '../domain/judge.ts';
+import { moment } from '../domain/words.ts';
+import { deliver, settle } from './deliver.ts';
+import { COMPUTER, inTurn, load, MATTERS, save, WAITING, type Kept, type TellPorts } from './kept.ts';
+
+/** Jobs that were switched off or forgotten, as `jobs` writes it down. */
+type Off = { off: Record<string, unknown>; forgot: Record<string, number> };
+
+export function tellComputer(ports: TellPorts, broken: Broken[], minute: Minute, disk: DiskReading | null, tidy: Freeing, settings: Settings, zone: string): Promise<void> {
+  return inTurn(ports.store, async () => {
+    const off = await load<Off>(ports, 'data/jobs/off.json', { off: {}, forgot: {} });
+    const memory = judgeComputer(await load<Computed>(ports, COMPUTER, newComputed()), {
+      broken, dropped: [...Object.keys(off.off), ...Object.keys(off.forgot)], minute, disk, tidy, settings,
+      matters: (await load<Memory>(ports, MATTERS, newMemory())).matters,
+    }, zone);
+    await save(ports.store, COMPUTER, memory);
+
+    for (const word of [...memory.words]) {
+      const key = `computer|${word.id}`;
+      if (settings.then === 'elsewhere') await keep(ports, word, zone);
+      else if (!await deliver(ports, settings.then, key, word.text, zone)) continue;
+      memory.words = memory.words.filter((one) => one !== word);
+      await save(ports.store, COMPUTER, memory);
+      await settle(ports, key);
+    }
+  });
+}
+
+/** Notes whether a computer in `look_at` answered, refused, or said nothing. */
+export function heardOf(ports: TellPorts, name: string, answer: 'answered' | 'shut' | 'silent'): Promise<void> {
+  return inTurn(ports.store, async () => {
+    const memory = await load<Computed>(ports, COMPUTER, newComputed());
+    const next = looked(memory, name, answer, ports.clock.now());
+    if (JSON.stringify(next) !== JSON.stringify(memory)) await save(ports.store, COMPUTER, next);
+  });
+}
+
+const keep = (ports: TellPorts, word: Said, zone: string): Promise<void> => {
+  const kept: Kept = { id: word.id, at: new Date(word.at).toISOString(), since: moment(word.at, zone, false), text: word.text, bare: word.bare, over: null, once: true };
+  return save(ports.store, `${WAITING}/${word.id}.json`, kept);
+};

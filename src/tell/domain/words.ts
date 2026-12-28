@@ -2,7 +2,7 @@ import { GB } from '../../shared/domain/settings.ts';
 import type { Facts, Word } from './judge.ts';
 
 // Titles and names of programs are other people's text.
-const clean = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 120);
+export const clean = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 120);
 
 export function moment(at: number, zone: string, day: boolean): string {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at);
@@ -10,8 +10,9 @@ export function moment(at: number, zone: string, day: boolean): string {
   return `${day ? `${part('day')} ${part('month')} ` : ''}${part('hour')}:${part('minute')}`;
 }
 
-const one = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
-const folder = (path: string) => clean(path.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/)/, '~'));
+export const gb = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
+const one = gb;
+export const folder = (path: string) => clean(path.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/)/, '~'));
 
 function who(facts: Facts, names: boolean): string {
   if (!names) return facts.agent ? `a conversation of ${facts.agent}` : 'a conversation';

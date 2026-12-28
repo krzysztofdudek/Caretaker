@@ -37,7 +37,7 @@ test('what is wrong is said, and nothing of the file holds', () => {
 test('while the file is damaged the old settings hold, and at a start nobody is told and no door opens', () => {
   const before = settings('{"limits":{"cores":6}}');
   assert.equal(whileDamaged(before), before);
-  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false });
+  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false, jobs: false, disk: false });
   assert.equal(whileDamaged(null).door, null);
 });
 
@@ -59,7 +59,16 @@ test('the last address of the header counts, and only a named one is answered', 
 });
 
 test('`tell.agent` is true, false or a list of agents, and a wrong one is named', () => {
-  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true });
+  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true, jobs: true, disk: true });
   assert.equal(wrong('{"tell":{"agent":["clause"]}}'), '`tell.agent` holds "clause", which is no agent: claude, codex, copilot, cursor, antigravity');
   assert.equal(wrong('{"tell":{"agent":"claude"}}'), '`tell.agent` must be true, false or a list of agents');
+});
+
+test('the settings of tidying and jobs: lines left out keep their defaults, and a name without a star is refused', () => {
+  const read = settings('{"tidy":{"temporary_names":["films-*"]},"jobs":{"means":{"backup":{"failed":"the disk is not in","over":"it is there"}}}}');
+  assert.deepEqual(read.tidy, { ...DEFAULTS.tidy, temporary_names: ['films-*'] });
+  assert.deepEqual(read.jobs, { watch: true, means: { backup: { after_minutes: null, failed: 'the disk is not in', over: 'it is there' } } });
+  for (const one of ['films', 'a/b-*']) assert.equal(wrong(`{"tidy":{"temporary_names":["${one}"]}}`), '`tidy.temporary_names` must be a list of names with a `*`, such as "films-*"');
+  assert.equal(wrong('{"tidy":{"copies":[]}}'), '`tidy.copies` is no setting');
+  assert.equal(whileDamaged(null).tidy.list, false);
 });

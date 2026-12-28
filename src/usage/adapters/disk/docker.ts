@@ -10,6 +10,20 @@ export function written(size: string): number | null {
   return m ? Math.round(Number(m[1]) * UNITS[m[2]]) : null;
 }
 
+const KINDS = { Images: 'images', 'Local Volumes': 'volumes', 'Build Cache': 'build cache' } as const;
+
+/** What Docker says its images, volumes and build cache take. null: it did not say. */
+export async function totals(docker: string, within: AbortSignal): Promise<{ kind: (typeof KINDS)[keyof typeof KINDS]; bytes: number | null }[] | null> {
+  if (!installed(docker)) return [];
+  const said = await run(docker, ['system', 'df', '--format', '{{.Type}}\t{{.Size}}'], AbortSignal.any([within, AbortSignal.timeout(10_000)]));
+  if (said.ended !== 'well') return null;
+  return said.out.split('\n').flatMap((line) => {
+    const [type = '', size = ''] = line.split('\t');
+    const kind = KINDS[type as keyof typeof KINDS];
+    return kind ? [{ kind, bytes: written(size) }] : [];
+  });
+}
+
 /** Every container, stopped ones too, for they take the disk as well. null: Docker is there and does not answer. */
 export async function sizes(docker: string, within: AbortSignal): Promise<Written[] | null> {
   // not installed: there are no containers to tell of

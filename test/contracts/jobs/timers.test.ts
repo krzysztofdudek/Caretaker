@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { makePace } from '../../../sim/pace.ts';
+import { simulatedTimers } from '../../../sim/ports/jobs/timers.ts';
+import { realTimers } from '../../../src/jobs/adapters/timers/timers.ts';
+import type { Run, Unit } from '../../../src/jobs/domain/forms.ts';
+import type { Timers } from '../../../src/jobs/ports/timers.ts';
+import { contract, type Case } from '../../driver/contract.ts';
+
+const unit = (name: string, more: Partial<Unit> = {}): Unit => ({
+  name, always: false, on: true, wrapped: null, last: null, next: null, every: null, well: null, code: null, up: null, starts: null, ...more,
+});
+const AT = 1_900_000_000;
+const SYSTEMD = [
+  unit('garden-sync', { always: true, last: AT * 1000, well: false, code: 1, up: false, starts: 4 }),
+  unit('backup', { wrapped: { job: 'backup', every: '1d' }, last: (AT + 100) * 1000, next: (AT + 3700) * 1000, every: 3600, well: true, code: 0, starts: 0 }),
+  unit('old-import', { on: false, up: false, starts: 0 }),
+  unit('slow', { last: (AT + 200) * 1000, starts: 0 }),
+];
+const LAUNCHD = [
+  unit('garden.sync', { always: true, well: false, code: 2, up: true, starts: 3 }),
+  unit('garden.photos', { on: false, wrapped: { job: 'photos', every: '7d' }, every: 604800, up: false }),
+];
+const CRON = [unit('cron: python3 count.py'), unit('letters', { wrapped: { job: 'letters', every: '5m' } }), unit('cron: python3 count.py (2)'), unit('cron: run-log backup'), unit('cron: run-log garden'), unit('cron: mount-films'), unit('cron: pg_dump'), unit('cron: a line that cannot be read'), unit('cron: mail')];
+
+const RUNS: Run[] = [{ program: 41, started: 7000, boot: 'b-1' }, { program: 42, started: 8000, boot: 'b-1' }];
+
+type Rig = { timers: Timers; state: (now: 'set' | 'none' | 'silent') => Promise<void> };
+
+function suite(it: Case<Rig>) {
+  test(...it('each timer, service, agent and crontab line is told as it stands, and no command line with it', async ({ timers, state }) => {
+    await state('set');
+    const set = await timers.set();
+    assert.deepEqual(set, { systemd: SYSTEMD, launchd: LAUNCHD, cron: CRON });
+    assert.ok(!JSON.stringify(set).includes('invented-password'));
+  }));
+  test(...it('where nothing is set the lists are empty', async ({ timers, state }) => {
+    await state('none');
+    assert.deepEqual(await timers.set(), { systemd: [], launchd: [], cron: [] });
+  }));
+  test(...it('a manager that does not answer is not an empty one', async ({ timers, state }) => {
+    await state('silent');
+    assert.deepEqual(await timers.set(), { systemd: null, launchd: null, cron: null });
+  }));
+  test(...it('a run is alive only with the same program, start and start of the computer', async ({ timers, state }) => {
+    await state('set');
+    const [first, second] = RUNS;
+    const others = [{ ...first!, started: 7001 }, { ...second!, boot: 'b-0' }, { program: 43, started: 7000, boot: 'b-1' }];
+    assert.deepEqual(await timers.alive([...RUNS, ...others]), RUNS);
+  }));
+}
+
+contract('simulated', 'timers', () => {
+  const timers = simulatedTimers({ systemd: [], launchd: [], cron: [], runs: RUNS }, makePace());
+  return {
+    timers,
+    state: async (now) => {
+      const all = now === 'set' ? [SYSTEMD, LAUNCHD, CRON] : now === 'none' ? [[], [], []] : [null, null, null];
+      [timers.state.systemd, timers.state.launchd, timers.state.cron] = all as [Unit[], Unit[], Unit[]];
+    },
+  };
+}, suite);
+
+/** The stand-ins answer in the words of the real programs, about things this test made. */
+contract('real', 'timers', async (t: TestContext) => {
+  const home = await mkdtemp(join(tmpdir(), 'caretaker-timers-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const write = async (path: string, text: string) => {
+    await mkdir(join(home, path, '..'), { recursive: true });
+    await writeFile(join(home, path), text);
+  };
+  const program = async (name: string, body: string) => {
+    await write(name, `#!/bin/sh\n${body}\n`);
+    await chmod(join(home, name), 0o755);
+  };
+  const says = (name: string, text: string) => `cat <<'END'\n${text}\nEND`;
+
+  const stat = (start: number) => `1 (sh (x)) S ${Array(18).fill(0).join(' ')} ${start} 0`;
+  await write('proc/sys/kernel/random/boot_id', 'b-1\n');
+  await write('proc/41/stat', stat(7000));
+  await write('proc/42/stat', stat(8000));
+
+  const show = {
+    'garden-sync.service': ['Id=garden-sync.service', 'ActiveState=failed', 'Result=exit-code', 'ExecMainCode=1', 'ExecMainStatus=1', `ExecMainStartTimestamp=@${AT}`, 'NRestarts=4', 'Restart=always', 'FragmentPath=/etc/x', 'ExecStart={ path=/usr/bin/sync ; argv[]=/usr/bin/sync --password=invented-password ; }'],
+    'backup.timer': ['Id=backup.timer', 'Triggers=backup.service', 'TimersMonotonic={ OnBootUSec=5min ; next_elapse=1h }', 'TimersCalendar={ OnCalendar=*-*-* *:00:00 ; next_elapse=@1 }', 'FragmentPath=/etc/x'],
+    'backup.service': ['Id=backup.service', 'ActiveState=inactive', 'Result=success', 'ExecMainCode=1', 'ExecMainStatus=0', `ExecMainStartTimestamp=@${AT}`, 'NRestarts=0', 'Restart=no', 'ExecStart={ path=/h/.local/bin/caretaker ; argv[]=/h/.local/bin/caretaker run backup 1d -- backup --password=invented-password ; }'],
+    'old-import.service': ['Id=old-import.service', 'ActiveState=inactive', 'Result=success', 'ExecMainCode=0', 'ExecMainStartTimestamp=', 'NRestarts=0', 'Restart=no', 'FragmentPath=/etc/x'],
+    'slow.timer': ['Id=slow.timer', 'Triggers=slow.service', 'FragmentPath=/etc/x'],
+    'slow.service': ['Id=slow.service', 'ActiveState=activating', 'SubState=start', 'Result=success', 'ExecMainCode=0', 'ExecMainStatus=0', `ExecMainStartTimestamp=@${AT + 200}`, 'NRestarts=0', 'Restart=no'],
+    'brought.service': ['Id=brought.service', 'FragmentPath=/usr/lib/systemd/system/brought.service'],
+    // the system's own, masked through a link to /dev/null
+    'hushed.service': ['Id=hushed.service', 'LoadState=masked', 'UnitFileState=masked', 'FragmentPath=/etc/systemd/system/hushed.service'],
+  };
+  const calendar = ['    Next elapse: Mon 2030-03-18 10:00:00 UTC', '   Iteration #2: Mon 2030-03-18 11:00:00 UTC', '       From now: 1h left'].join('\n');
+  await program('analyze', says('analyze', calendar));
+  await program('plutil', `cat "$5"`);
+
+  return {
+    timers: realTimers({
+      home, config: join(home, 'config'), etc: join(home, 'etc'), uid: 501, proc: join(home, 'proc'),
+      systemctl: join(home, 'systemctl'), analyze: join(home, 'analyze'), launchctl: join(home, 'launchctl'), plutil: join(home, 'plutil'), crontab: join(home, 'crontab'),
+    }),
+    state: async (now) => {
+      if (now === 'silent') {
+        for (const name of ['systemctl', 'launchctl', 'crontab']) await program(name, 'echo "Failed to connect" >&2; exit 1');
+        return;
+      }
+      if (now === 'none') {
+        await program('systemctl', `echo '[]'`);
+        await program('launchctl', `echo 'disabled services = {'; echo '}'`);
+        await program('crontab', 'echo "no crontab for alice" >&2; exit 1');
+        return;
+      }
+      for (const name of ['garden-sync.service', 'backup.timer', 'backup.service', 'old-import.service', 'brought.service', 'hushed.service', 'slow.timer', 'slow.service']) await write(`config/systemd/user/${name}`, '');
+      const listed = Object.keys(show).map((name) => ({ unit_file: name, state: name === 'old-import.service' ? 'disabled' : name === 'hushed.service' ? 'masked' : 'enabled' }));
+      // the manager of the computer has no unit of its own here
+      await program('systemctl', `[ "$1" = --user ] || { echo '[]'; exit 0; }
+shift
+case $1 in
+list-unit-files) ${says('list', JSON.stringify(listed))}
+;;
+list-timers) echo '[{"unit":"backup.timer","last":${(AT + 100) * 1_000_000},"next":${(AT + 3700) * 1_000_000}}]' ;;
+show) shift
+for unit; do case $unit in
+${Object.entries(show).map(([name, lines]) => `${name}) ${says(name, lines.join('\n'))}\necho ;;`).join('\n')}
+esac; done ;;
+esac`);
+      const agent = (Label: string, more: object) => JSON.stringify({ Label, ...more });
+      await write('Library/LaunchAgents/a.plist', agent('garden.sync', { KeepAlive: true, ProgramArguments: ['sync', '--password=invented-password'] }));
+      await write('Library/LaunchAgents/b.plist', agent('garden.photos', { StartCalendarInterval: [{ Weekday: 0, Hour: 4 }], ProgramArguments: ['/h/.oma/caretaker/job.sh', 'run', 'photos', '7d', '--', 'index'] }));
+      await program('launchctl', `case "$1 $2" in
+"print-disabled gui/501") printf 'disabled services = {\\n\\t"other" => disabled\\n}\\n' ;;
+"print gui/501/garden.sync") printf 'x = {\\n\\tstate = running\\n\\truns = 3\\n\\tlast exit code = 2\\n}\\n' ;;
+*) echo 'Could not find service' >&2; exit 113 ;;
+esac`);
+      await program('crontab', says('crontab', ['# m h dom mon dow command', 'PATH=/usr/bin', '0 3 * * *  cd /h && TOKEN=invented-password python3 /h/count.py --password invented-password',
+        '*/5 * * * * ~/.local/bin/caretaker run letters 5m -- fetch', '@daily python3 count.py',
+        '0 4 * * * ~/bin/run-log backup 1d -- dump --password=invented-password', '0 5 * * * run-log garden 1d -- water', '@reboot mount-films invented-password',
+        '0 1 * * * PGPASSWORD="invented password" OTHER=\'a b\' pg_dump garden', '0 2 * * * TOKEN="invented-password send', '0 6 * * * mail alice%invented-password'].join('\n')));
+    },
+  };
+}, suite);

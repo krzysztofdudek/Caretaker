@@ -1,5 +1,5 @@
 // Every text of design part 4 but `check`.
-import type { ByProject, DiskReading, Minute, Now, Place, Project, Taker, WhyNot } from '../../shared/domain/forms.ts';
+import { madeSince, type ByProject, type DiskReading, type Minute, type Now, type Place, type Project, type Taker, type Where, type WhyNot } from '../../shared/domain/forms.ts';
 import { GB } from '../../shared/domain/settings.ts';
 
 /** A question about the figures. */
@@ -67,6 +67,18 @@ caretaker --disk       what takes the disk, folder by folder
 caretaker --on Attic   another computer, by its name in look_at or machines; only now
 caretaker --json       with any of them, the same as data
 caretaker check        whether it works
+caretaker tidy         what tidying would remove; it changes nothing. With --all or --json
+caretaker tidy on      the yes: all but docker, or the kinds you name. off takes it back
+caretaker tidy now     a round within a minute
+caretaker tidy --last 7d
+                       what was removed
+caretaker jobs         what runs by itself, and what is in trouble. jobs <job>, jobs today <job>
+caretaker jobs off <job> "<why>"
+                       say nothing of it until it runs again. jobs forget <job> drops it
+caretaker run <job> <every> -- <command>
+                       puts that command into the log of jobs. --first runs it if it never ran
+caretaker report <job> <every> ok|failed ["note"]
+                       a result that a job got without a command
 caretaker --help       these lines`;
 
 // Titles, names of programs and folders are other people's text.
@@ -186,7 +198,9 @@ const REASONS: Record<WhyNot, string> = {
   'no docker': 'Docker does not answer',
 };
 
-type Row = { bytes: number | null; where: string; why: WhyNot | null; keys: string[] };
+const OF_DOCKER: Where[] = ['images', 'volumes', 'build cache'];
+
+type Row = { bytes: number | null; where: string; why: WhyNot | null; keys: string[]; place?: Place };
 
 /** The places of one kind of memory, the containers of a project in one line. */
 function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
@@ -204,6 +218,11 @@ function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
       containers.set(p.project, row);
       continue;
     }
+    const counted = OF_DOCKER.includes(p.kind) ? `${p.kind}, by Docker's count` : p.kind === 'swap' ? 'swap files' : null;
+    if (counted) {
+      rows.push({ bytes: p.bytes, where: counted, why: p.why_not, keys: [key] });
+      continue;
+    }
     const folder = p.folder === null ? 'containers' : short(p.folder);
     let where: string;
     if (p.bytes === null) where = folder;
@@ -212,7 +231,7 @@ function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
         : p.conversation === null && (p.kind === 'scratch' || p.kind === 'other') ? `whose: not known, ${folder}`
           : `${p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
     } else where = `${p.kind === 'other' ? 'folder' : p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
-    rows.push({ bytes: p.bytes, where, why: p.why_not, keys: [key] });
+    rows.push({ bytes: p.bytes, where, why: p.why_not, keys: [key], place: p });
   }
   return rows.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1));
 }
@@ -223,9 +242,10 @@ function diskText(disk: DiskReading, minute: Minute | null, about: About, name: 
   const dayAgo = about.dayAgo && Date.parse(disk.at) - Date.parse(about.dayAgo.at) >= DAY_LEAST_MS ? about.dayAgo : null;
   const before = new Map(rowsOf((dayAgo?.places ?? []).filter((p) => p.in === 'disk'), titles).flatMap((r) => r.keys.map((key) => [key, r.bytes] as const)));
   const onDisk = rowsOf(disk.places.filter((p) => p.in === 'disk'), titles);
-  // a folder that was not there a day ago grew from nothing; one that was there and not read says nothing
+  // a folder made since a day ago grew from nothing; one that was not read then says nothing
   const grown = (row: Row) => {
-    const then = before.has(row.keys[0]!) ? before.get(row.keys[0]!)! : 0;
+    const made = row.place !== undefined && dayAgo !== null && madeSince(row.place, dayAgo.at);
+    const then = before.has(row.keys[0]!) ? before.get(row.keys[0]!)! : made ? 0 : null;
     return !dayAgo || row.bytes === null || then === null ? null : row.bytes - then;
   };
   const change = (row: Row) => {
@@ -239,7 +259,8 @@ function diskText(disk: DiskReading, minute: Minute | null, about: About, name: 
     return rows;
   };
   const rows = folded(onDisk, grown, change);
-  const known = onDisk.reduce((so, r) => so + (r.bytes ?? 0), 0);
+  // Docker counts what images share once for each, so its figures are in no sum
+  const known = onDisk.reduce((so, r) => so + (OF_DOCKER.some((kind) => r.keys[0]!.startsWith(`${kind}\n`)) ? 0 : r.bytes ?? 0), 0);
   const rest = disk.total === null || disk.free === null ? null : disk.total - disk.free - known;
   rows.push([inGb(rest === null || rest < 0 ? null : rest), '', onDisk.some((r) => r.bytes === null) ? 'in no folder that has a figure' : 'in no folder that Caretaker knows']);
   const memory = folded(rowsOf(disk.places.filter((p) => p.in === 'memory'), titles), () => null, () => '');
