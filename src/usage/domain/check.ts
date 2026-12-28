@@ -61,7 +61,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   const own = alive && alive.cores !== null && alive.memory !== null
     ? `${(alive.cores * 100).toFixed(1)} % of a core and ${Math.round(alive.memory / 1024 ** 2)} MB` : null;
   if (own && (alive!.seconds ?? 0) >= HOUR_SECONDS && (alive!.cores! > 0.02 || alive!.memory! > 150 * 1024 ** 2)) also.push(`That is over its limit of 2 % of a core and 150 MB.`);
-  if (settings.door?.names && !settings.door.for?.length) also.push('The door gives no names: `names` needs `for`, the addresses that may ask.');
+  if (settings.door && !settings.door.for?.length) also.push('The door answers no other computer: set `for`, the addresses that may ask.');
   for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
   for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {

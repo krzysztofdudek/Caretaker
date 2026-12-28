@@ -190,7 +190,7 @@ test('check says that it works, and says each thing that does not', async () => 
   assert.equal((await typed(world.app, ['check'])).code, 0);
 });
 
-test('the door answers by the settings of that minute, and `check` says when `names` has nobody to go to', async () => {
+test('the door answers by the settings of that minute, and `check` says when it has nobody to answer', async () => {
   const world = await open();
   await world.move({ to: '08:05' });
   const door = async (door: object, path: string, from?: string) => {
@@ -201,13 +201,16 @@ test('the door answers by the settings of that minute, and `check` says when `na
   const titled = /"title":"Films/;
   assert.equal(await door({ names: true }, '/now', '192.0.2.7'), null);
   assert.doesNotMatch(JSON.stringify(await door({ names: true }, '/now')), titled);
-  assert.match(await said(world, 'check'), /^The door gives no names: `names` needs `for`, the addresses that may ask\.$/m);
+  const nobody = /^The door answers no other computer: set `for`, the addresses that may ask\.$/m;
+  assert.match(await said(world, 'check'), nobody);
+  await door({ names: false, for: [] }, '/now');
+  assert.match(await said(world, 'check'), nobody);
   const named = { names: true, for: ['192.0.2.7'] };
   assert.match(JSON.stringify(await door(named, '/now', '192.0.2.7')), titled);
   assert.notEqual(await door(named, '/next', '192.0.2.7'), null);
   assert.equal(await door(named, '/next', '192.0.2.8'), null);
   assert.equal(await door(named, '/other', '192.0.2.7'), null);
-  assert.doesNotMatch(await said(world, 'check'), /gives no names/);
+  assert.doesNotMatch(await said(world, 'check'), nobody);
 });
 
 test('what Caretaker takes is judged over an hour, not over the minute of its first reading', async () => {
