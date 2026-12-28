@@ -58,7 +58,7 @@ Every figure is a number or `null`, and `null` is printed as "not known". What t
 - **Files that lie in memory,** such as `/tmp` on many Linux computers, take no disk. The reading lists them apart. On Linux they count to the memory of whoever wrote them. What a finished conversation left there is "whose: not known" in the minute, and named in the reading: it also lists the ten largest folders at the top of each file system in memory, from 0.1 GB, with "whose: not known" where no session names them.
 - **Time in which the computer slept** is in no line. A look that comes late because the computer is overloaded is counted.
 
-Only the name of a program and of its script is written down, never the command line, because that may hold a password.
+Only the name of a program and of its script is written down, of a whole path its last part, never the command line, because that may hold a password.
 
 A line for each minute stays 2 days, the mean of each hour 60 days, each reading of the disk 60 days.
 
@@ -112,7 +112,7 @@ In memory, not on the disk:
    1.1 GB            whose: not known, /tmp/tmp.x4Kd
 ```
 
-"In a day" compares with the reading closest to a day ago; a folder that was not there then grew from nothing. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
+"In a day" compares with the reading closest to a day ago; a folder that was not there then grew from nothing. While no reading is at least 12 hours old, that column is left out. What takes under 0.5 GB and grew by less than that is folded into one line, "143 smaller ones"; a figure that is not known never is. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
 
 **The first minute.** The first line comes 10 seconds after the start, and the first reading of the disk within a minute. Until then:
 
