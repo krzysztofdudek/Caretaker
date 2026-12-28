@@ -1,5 +1,5 @@
 import type { Minute, Now, NextAnswer } from './shared/domain/forms.ts';
-import { admits, DEFAULTS, tellsNames, type Settings } from './shared/domain/settings.ts';
+import { admits, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
@@ -49,7 +49,9 @@ const MINUTE_MS = 60_000;
 
 export function makeApp(given: Ports, zone: string): App {
   const ports: Ports = { ...given, store: sparing(given.store) };
-  const settingsNow = (before: Settings | null) => serviceSettings(ports, before);
+  // one for the service and the door: a damaged file leaves both with the last good settings
+  let held: Settings | null = null;
+  const settingsNow = async () => (held = await serviceSettings(ports, held));
 
   /** Writes about the minute, and passes on what waits on the computers in `look_at`. */
   const telling = async (minute: Minute | null, settings: Settings): Promise<void> => {
@@ -60,7 +62,7 @@ export function makeApp(given: Ports, zone: string): App {
     }));
   };
 
-  const namesTold = async () => tellsNames(await settingsNow(DEFAULTS));
+  const namesTold = async () => tellsNames(await settingsNow());
   const now = async (): Promise<Now> => {
     const all: Now = { form: 1, minute: await lastMinute(ports.store, ports.clock.now()), disk: await lastDisk(ports.store) };
     return await namesTold() ? all : withoutNames(all);
@@ -70,7 +72,7 @@ export function makeApp(given: Ports, zone: string): App {
   return {
     async run() {
       const measure = measuring(ports);
-      let settings = await settingsNow(null);
+      let settings = await settingsNow();
       const began = ports.clock.now();
       await ports.store.write('data/began', String(began));
       await measure.line(settings);
@@ -88,7 +90,7 @@ export function makeApp(given: Ports, zone: string): App {
           if (settings.measure.programs) await measure.look();
           continue;
         }
-        settings = await settingsNow(settings);
+        settings = await settingsNow();
         const minute = await measure.line(settings, slept ? { endedAt: measure.lastLook()! } : {});
         await telling(minute, settings);
         due = (Math.floor(ports.clock.now() / MINUTE_MS) + 1) * MINUTE_MS;
@@ -103,7 +105,7 @@ export function makeApp(given: Ports, zone: string): App {
     next,
     async door(path, forwardedFor) {
       const route = path === '/now' ? now : path === '/next' ? next : null;
-      return route && admits(await settingsNow(DEFAULTS), forwardedFor) ? route() : null;
+      return route && admits(await settingsNow(), forwardedFor) ? route() : null;
     },
   };
 }

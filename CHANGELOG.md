@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-28)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
 
 ### Before you upgrade
 
 - If other computers ask yours through the door, list their addresses in `door.for`, in `~/.oma/caretaker/config/settings.json`: `"door": {"port": 4747, "names": false, "for": ["192.0.2.7", "2001:db8::7"]}`. Until you do, they get a 404 and see your computer as not answering. Calls from your own computer are still answered.
+- The program that brings the door to the network has to write the caller's address into `X-Forwarded-For`, as `tailscale serve` does for http and https. Behind one that does not, every caller counts as your own computer and is answered.
 - With `"names": true`, titles, projects, folders and names of programs now go only to the computers in `for`. While a door has no `for`, `caretaker check` says that it answers no other computer.
 
 ### Changed

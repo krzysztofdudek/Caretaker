@@ -174,7 +174,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.1\.1 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.1\.2 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');
@@ -211,6 +211,21 @@ test('the door answers by the settings of that minute, and `check` says when it 
   assert.equal(await door(named, '/next', '192.0.2.8'), null);
   assert.equal(await door(named, '/other', '192.0.2.7'), null);
   assert.doesNotMatch(await said(world, 'check'), nobody);
+});
+
+test('a damaged file leaves the door with the settings from before, and at a start no caller is named', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  const file = JSON.parse((await store.read('config/settings.json'))!) as object;
+  await store.write('config/settings.json', JSON.stringify({ ...file, door: { port: 4747, names: true, for: ['192.0.2.7'] } }));
+  await world.move({ to: '08:05' });
+  await store.write('config/settings.json', '{');
+  assert.match(JSON.stringify(await world.app.door('/now', '192.0.2.7')), /"title":"Films/);
+  await world.move({ to: '08:07' });
+  assert.notEqual(await world.app.door('/next', '192.0.2.7'), null);
+  assert.equal(await world.app.door('/now', '192.0.2.8'), null);
+  await world.restart();
+  assert.equal(await world.app.door('/now', '192.0.2.7'), null);
 });
 
 test('what Caretaker takes is judged over an hour, not over the minute of its first reading', async () => {
