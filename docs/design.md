@@ -86,7 +86,7 @@ CORES   MEMORY     DISK  WHO
 The disk was read at 14:05. `caretaker --disk` lists the folders.
 ```
 
-Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among the smaller ones. The title is that of T3's thread; without one a conversation is called by its agent and project.
+Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among the smaller ones. Programs of the system whose memory nobody may read, as on a Mac, and which use under 0.1 core, are one line too: "226 programs of the system", with their cores and "not known". The title is that of T3's thread; without one a conversation is called by its agent and project.
 
 | Typed | What it answers |
 |---|---|
@@ -246,7 +246,7 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
 }
 ```
 
-`name` is the computer's own name when left out. The file is read every minute. When it is damaged, the settings from before hold; at a start with a damaged file Caretaker measures, tells nobody and opens no door.
+`name` is the computer's own name when left out. `tell.agent` may also be a list, `["claude", "codex"]`: then only those are written to, `check` says nothing about the hooks of others, and a matter of another agent goes to the next in line, who reads that no note can reach it. The file is read every minute. When it is damaged, the settings from before hold; at a start with a damaged file Caretaker measures, tells nobody and opens no door.
 
 `look_at` holds names and addresses, `{"Studio": "https://studio.example.net"}`, and `host` one address. `machines` also names the program on this computer in which the machine runs: `{"Builder": {"address": "https://builder.example.net", "program": "VM Host"}}`.
 
@@ -284,7 +284,7 @@ Caretaker 0.1.2 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/
 Caretaker 0.1.2 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
-It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1.
+It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
 
 `install/off` stops the service and removes it, the command, `program`, `cache` and the notes that wait. It says: "Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker." The agent's own program adds and removes the plugin.
 
