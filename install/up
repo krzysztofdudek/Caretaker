@@ -48,6 +48,8 @@ xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 
 entry=$program/src/caretaker.ts
 quiet=--disable-warning=ExperimentalWarning
+# left alone, V8 lets the space for new objects grow past 100 MB, and the service past its limit of memory
+small=--max-semi-space-size=1
 {
   say '#!/bin/sh'
   say "# $mark"
@@ -75,7 +77,7 @@ if [ "$system" = Darwin ]; then
 <plist version="1.0"><dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key><array>
-    <string>$(xml "$node")</string><string>$quiet</string><string>$(xml "$entry")</string><string>--service</string>
+    <string>$(xml "$node")</string><string>$quiet</string><string>$small</string><string>$(xml "$entry")</string><string>--service</string>
   </array>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(xml "$path")</string></dict>
   <key>RunAtLoad</key><true/>
@@ -99,7 +101,7 @@ else
 Description=Caretaker: who takes this computer
 
 [Service]
-ExecStart=$(unit_quoted "$node") $quiet $(unit_quoted "$entry") --service
+ExecStart=$(unit_quoted "$node") $quiet $small $(unit_quoted "$entry") --service
 Environment=$(unit_quoted "PATH=$path")
 Restart=always
 RestartSec=5

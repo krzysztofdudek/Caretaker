@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The service could take more than the 150 MB of memory it allows itself, about 250 MB after a few minutes. In an hour of measuring on Linux it now stayed under 120 MB. Run `install/up` again to get it.
+
 ## 0.1.2 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
