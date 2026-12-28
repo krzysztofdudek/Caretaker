@@ -1,5 +1,6 @@
 import type { Next } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
+import { dated } from '../domain/words.ts';
 import { deliver, settle } from './deliver.ts';
 import { DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
@@ -23,7 +24,7 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
       one.seen = now;
       // a matter that was over before it was told is not told
       if (word.over ? !one.matter || one.end : one.matter) continue;
-      const text = line(word.text).replace(/^Caretaker, a program: /, `Caretaker on ${line(name)}, a program: `);
+      const text = dated(line(word.text).replace(/^Caretaker, a program(?=: |, at )/, `Caretaker on ${line(name)}, a program`), Date.parse(word.over ?? word.at), now, zone);
       const part = word.over ? 'end' : 'matter';
       if (!await deliver(ports, then, `${key}|${part}`, text, zone)) continue;
       one[part] = true;

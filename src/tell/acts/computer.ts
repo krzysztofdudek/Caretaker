@@ -3,7 +3,7 @@ import type { Broken, DiskReading, Freeing, Minute } from '../../shared/domain/f
 import type { Settings } from '../../shared/domain/settings.ts';
 import { judgeComputer, looked, newComputed, type Computed, type Said } from '../domain/computer.ts';
 import { newMemory, type Memory } from '../domain/judge.ts';
-import { moment } from '../domain/words.ts';
+import { dated, moment } from '../domain/words.ts';
 import { deliver, settle } from './deliver.ts';
 import { COMPUTER, inTurn, load, MATTERS, save, WAITING, type Kept, type TellPorts } from './kept.ts';
 
@@ -22,7 +22,7 @@ export function tellComputer(ports: TellPorts, broken: Broken[], minute: Minute,
     for (const word of [...memory.words]) {
       const key = `computer|${word.id}`;
       if (settings.then === 'elsewhere') await keep(ports, word, zone);
-      else if (!await deliver(ports, settings.then, key, word.text, zone)) continue;
+      else if (!await deliver(ports, settings.then, key, dated(word.text, word.at, ports.clock.now(), zone), zone)) continue;
       memory.words = memory.words.filter((one) => one !== word);
       await save(ports.store, COMPUTER, memory);
       await settle(ports, key);

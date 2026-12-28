@@ -18,6 +18,8 @@ export type Unit = {
   up: boolean | null;
   /** How often it was started, as far as the system counts. */
   starts: number | null;
+  /** Where the system keeps what it says: what to type, files, or what its crontab line makes of it; null: nowhere. */
+  output?: { command: string } | { files: string[] } | 'crontab' | null;
 };
 
 /** A run of the wrapper, as its line in the log names it. `started` and `boot` are in the words of the system. */

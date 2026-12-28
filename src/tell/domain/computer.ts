@@ -91,8 +91,9 @@ function jobs(memory: Computed, looked: Looked, at: number, seconds: number, com
 
   const began = ready.filter(([, item]) => !item.told).map(([, item]) => item.broken);
   const over = ready.filter(([, item]) => item.told).map(([, item]) => item.broken);
+  const hour = moment(at, zone, false);
   const text = (names: boolean) => [
-    names ? `Caretaker, a program, on ${computer}.` : 'Caretaker, a program:',
+    names ? `Caretaker, a program, on ${computer} at ${hour}.` : `Caretaker, a program, at ${hour}:`,
     ...(began.length ? [`Began: ${began.map((one, i) => begins(one, names, at, zone, i)).join(' ')}`] : []),
     ...(over.length ? [`Over: ${over.map((one, i) => ends(one, names, i)).join(' ')}`] : []),
   ].join(' ');
@@ -108,7 +109,7 @@ const program = (broken: Broken) => broken.state === 'down' || broken.state === 
 
 function begins(broken: Broken, names: boolean, now: number, zone: string, place: number): string {
   const day = (at: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'short' }).format(at);
-  const since = moment(broken.since, zone, day(broken.since) !== day(now));
+  const since = `${broken.least ? 'at least ' : ''}${moment(broken.since, zone, day(broken.since) !== day(now))}`;
   if (broken.state === 'silent') return `${names ? clean(broken.job) : 'another computer'} is on, but its Caretaker has not answered since ${since}.`;
   const name = names ? clean(broken.job) : null;
   if (program(broken)) {
@@ -157,7 +158,8 @@ function disk(memory: Computed, looked: Looked, at: number, seconds: number, com
   state.lower = free < (limit - LOWER) * GB ? state.lower + seconds : 0;
 
   const say = (text: (names: boolean) => string) => memory.words.push({ id: `computer-${at}-disk`, at, text: text(true), bare: text(false) });
-  const head = (names: boolean) => (names ? `Caretaker, a program, on ${computer}:` : 'Caretaker, a program:');
+  const hour = moment(at, zone, false);
+  const head = (names: boolean) => (names ? `Caretaker, a program, on ${computer} at ${hour}:` : `Caretaker, a program, at ${hour}:`);
   const left = `${Math.floor(free / GB)} GB of the disk are free`;
   const second = Math.round(state.lower) >= DISK_S && state.level < 2;
   if (second || (Math.round(state.under) >= DISK_S && state.level < 1)) {

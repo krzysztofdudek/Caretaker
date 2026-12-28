@@ -10,6 +10,12 @@ export function moment(at: number, zone: string, day: boolean): string {
   return `${day ? `${part('day')} ${part('month')} ` : ''}${part('hour')}:${part('minute')}`;
 }
 
+/** A word is composed with the hour of its figures, `at`; read on another day, it says the day too. */
+export function dated(text: string, at: number, now: number, zone: string): string {
+  if (moment(at, zone, true).slice(0, -5) === moment(now, zone, true).slice(0, -5)) return text;
+  return text.replace(/^(Caretaker.*?, a program(?:, on .*?|,)?) at (?=\d\d:\d\d[.:])/, `$1 on ${moment(at, zone, true).slice(0, -6)} at `);
+}
+
 export const gb = (bytes: number) => `${(bytes / GB).toFixed(1)} GB`;
 const one = gb;
 export const folder = (path: string) => clean(path.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/)/, '~'));
@@ -60,14 +66,15 @@ export function noteText(facts: Facts[], zone: string): string {
 export function wordText(word: Word, zone: string, names: boolean): string {
   const { facts } = word;
   const subject = who(facts, names);
+  const head = `Caretaker, a program, at ${moment(word.queued, zone, false)}:`;
   if (word.kind === 'over') {
     const started = names ? subject : subject.replace(/^a/, 'A');
-    return `Caretaker, a program: ${started} has been under the ${facts.thing} limit since ${moment(word.quiet, zone, false)}. It is over.`;
+    return `${head} ${started} has been under the ${facts.thing} limit since ${moment(word.quiet, zone, false)}. It is over.`;
   }
   const { agents } = word;
   const ending = !('at' in agents)
     ? agents.kind === 'out of reach' ? 'No note can reach its agent.' : 'Its agent was not written to, because that is switched off.'
     : agents.kind === 'came back' ? `It ended after the note of ${moment(agents.at, zone, false)} and came back.`
     : `Its agent was written to at ${moment(agents.at, zone, false)} and ${agents.kind === 'read' ? 'has read it. It did not help.' : 'has not read it yet.'}`;
-  return `Caretaker, a program: ${measured(facts, subject, zone)}${most(facts, names)} ${ending}`;
+  return `${head} ${measured(facts, subject, zone)}${most(facts, names)} ${ending}`;
 }

@@ -74,7 +74,7 @@ caretaker tidy --last 7d
                        what was removed
 caretaker jobs         what runs by itself, and what is in trouble. jobs <job>, jobs today <job>
 caretaker jobs off <job> "<why>"
-                       say nothing of it until it runs again. jobs forget <job> drops it
+                       say nothing of it until it runs well again. jobs forget <job> drops it
 caretaker run <job> <every> -- <command>
                        puts that command into the log of jobs. --first runs it if it never ran
 caretaker report <job> <every> ok|failed ["note"]

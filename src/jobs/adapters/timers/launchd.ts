@@ -8,7 +8,7 @@ import { wrappedBy } from './wrapped.ts';
 export type Launchd = { launchctl: string; plutil: string; home: string; uid: number };
 
 type Calendar = Partial<Record<'Month' | 'Day' | 'Weekday' | 'Hour' | 'Minute', number>>;
-type Plist = { Label?: string; KeepAlive?: unknown; ProgramArguments?: string[]; Program?: string; StartInterval?: number; StartCalendarInterval?: Calendar | Calendar[] };
+type Plist = { Label?: string; KeepAlive?: unknown; ProgramArguments?: string[]; Program?: string; StartInterval?: number; StartCalendarInterval?: Calendar | Calendar[]; StandardOutPath?: string; StandardErrorPath?: string };
 
 const DAY = 86400;
 const periodOf = (c: Calendar) => c.Month !== undefined ? 366 * DAY : c.Day !== undefined ? 31 * DAY : c.Weekday !== undefined ? 7 * DAY : c.Hour !== undefined ? DAY : c.Minute !== undefined ? 3600 : 60;
@@ -46,6 +46,8 @@ export function launchdUnits({ launchctl, plutil, home, uid }: Launchd): () => P
         return found ? Number(found[1]) : null;
       };
       const code = figure('last exit code');
+      const files = [...new Set([plist.StandardOutPath, plist.StandardErrorPath].filter((path) => path !== undefined))]
+        .map((path) => (path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path));
       units.push({
         name,
         always: plist.KeepAlive === true,
@@ -58,6 +60,7 @@ export function launchdUnits({ launchctl, plutil, home, uid }: Launchd): () => P
         code,
         up: 'out' in said ? /^\s*state = running$/m.test(said.out) : false,
         starts: figure('runs'),
+        output: files.length ? { files } : null,
       });
     }
     return units;

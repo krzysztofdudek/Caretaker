@@ -137,7 +137,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.2.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.2.1 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -203,13 +203,13 @@ The sentence about `lease` stands there only where that command is. Two matters 
 
 For the next in line:
 
-> Caretaker, a program: since 14:29 “Films in order” (claude, alice/films) has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. Its agent was written to at 14:30 and has read it. It did not help.
+> Caretaker, a program, at 14:40: since 14:29 “Films in order” (claude, alice/films) has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. Its agent was written to at 14:30 and has read it. It did not help.
 
 In place of the last two sentences, where that is so: "Its agent was written to at 14:30 and has not read it yet." · "It ended after the note of 14:30 and came back." · "No note can reach its agent." · "Its agent was not written to, because that is switched off."
 
-> Caretaker, a program: “Films in order” has been under the processor limit since 14:52. It is over.
+> Caretaker, a program, at 14:55: “Films in order” has been under the processor limit since 14:52. It is over.
 
-Titles and names of programs are other people's text: one line, no control characters, at most 120 characters.
+The hour is that of the figures, because a word may wait for a while; when it is not of today, the day stands before it, "on 2 May at 14:40". The agent named is the outermost one of the conversation, never one that its work started. Titles and names of programs are other people's text: one line, no control characters, at most 120 characters.
 
 ### Who is next in line
 
@@ -222,7 +222,7 @@ Titles and names of programs are other people's text: one line, no control chara
 
 What did not arrive is tried again every minute, and after 10 minutes a notification of the system says it instead. When the matter is over before that, nobody is told.
 
-**Elsewhere.** Nothing is sent there. The word waits here and stands in the answer of the door (part 7). The other computer names this one in `look_at`, asks once a minute, and passes on to its own `then` what it has not told yet: "Caretaker on Attic, a program: …". It remembers what it told. A matter that was over before it was told is not told. A word is taken away a day after its matter ended.
+**Elsewhere.** Nothing is sent there. The word waits here and stands in the answer of the door (part 7). The other computer names this one in `look_at`, asks once a minute, and passes on to its own `then` what it has not told yet: "Caretaker on Attic, a program, at 14:40: …". It remembers what it told. A matter that was over before it was told is not told. A word is taken away a day after its matter ended.
 
 ## 6. The plugin
 
@@ -288,8 +288,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.2.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.2.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.2.1 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.2.1 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

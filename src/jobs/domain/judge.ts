@@ -18,6 +18,9 @@ type Job = {
   quiet?: Count;
   due?: Count;
   down?: Count;
+  /** The `since` of a failure, and of being down, that was there at the first sight. */
+  least?: number;
+  downLeast?: number;
   /** How often it had been started at each look of the last 20 awake minutes. */
   starts?: [awake: number, starts: number, at: number][];
   broken: Broken | null;
@@ -30,6 +33,8 @@ export type Memory = {
   blind: number;
   /** Since when a source has not answered. */
   unasked: Partial<Record<Source, number>>;
+  /** `awake` when that began. */
+  unaskedFrom?: Partial<Record<Source, number>>;
   jobs: Record<string, Job>;
 };
 
@@ -67,6 +72,8 @@ export type Row = {
   since: number | null;
   why: string | null;
   offAt: number | null;
+  /** `since` is only the latest it can have begun. */
+  least?: boolean;
 };
 
 const FAILED_S = 75 * 60, CANNOT_S = 15 * 60, NEVER_S = 75 * 60, DOWN_S = 20 * 60, FALLS_S = 10 * 60, LEAST_S = 3600, FULL = 1 * GB;
@@ -102,8 +109,13 @@ export function judge(before: Memory, off: Off, seen: Seen): { memory: Memory; o
 
   memory.unasked ??= {};
   for (const source of ['systemd', 'launchd', 'cron'] as const) {
-    if (seen.units[source] === null) memory.unasked[source] ??= now;
-    else delete memory.unasked[source];
+    if (seen.units[source] === null) {
+      memory.unasked[source] ??= now;
+      (memory.unaskedFrom ??= {})[source] ??= memory.awake;
+    } else {
+      delete memory.unasked[source];
+      delete memory.unaskedFrom?.[source];
+    }
   }
 
   const units = unitsByJob(seen.units);
@@ -175,14 +187,24 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
   const last = runs.at(-1)?.began ?? unit?.last ?? null;
 
   const offNow = off.off[name];
-  const ranSince = offNow && (runs.some((run) => run.began > offNow.at) || (unit?.last ?? 0) > offNow.at);
-  if (offNow && (ranSince || (offNow.why === null && unit?.on))) delete off.off[name];
+  // one that should always run ends no run while it is well
+  const wellSince = offNow && (runs.some((run) => run.result === 'ok' && run.ended! > offNow.at)
+    || (goesOn() && runs.some((run) => run.result === 'running' && run.began > offNow.at))
+    || (!wrapped && unit?.well === true && (unit.last ?? 0) > offNow.at && (!always || (unit.up === true && now - unit.last! >= SETTLED_MS))));
+  if (offNow && (wellSince || (offNow.why === null && unit?.on))) delete off.off[name];
   // what the system switched off is remembered, so that the end of its trouble is not told
   if (unit && !unit.on && job.broken && !off.off[name]) off.off[name] = { at: now, why: null };
   const isOff = !!off.off[name] || (!!unit && !unit.on);
 
-  if (failed) Object.assign(job, { failing: count(job.failing, failed.since), code: failed.code });
-  else {
+  if (failed) {
+    if (job.failing?.since !== failed.since) {
+      const goodBefore = wrapped && results.some((run) => run.result === 'ok' && run.ended! <= failed.since);
+      if (!known && !goodBefore) job.least = failed.since;
+      else delete job.least;
+    }
+    Object.assign(job, { failing: count(job.failing, failed.since), code: failed.code });
+  } else {
+    delete job.least;
     delete job.failing;
     delete job.code;
   }
@@ -203,8 +225,14 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
     const [then, middle] = [at(2 * FALLS_S), at(FALLS_S)];
     if (then && middle && middle[1] - then[1] >= 3 && unit!.starts - middle[1] >= 3) fallingFrom = then[2];
   } else delete job.starts;
-  if (always && unit!.up === false) job.down = count(job.down, job.down?.since ?? now);
-  else if (unit && unit.up !== null) delete job.down;
+  if (always && unit!.up === false) {
+    if (!job.down && !known) job.downLeast = now;
+    job.down = count(job.down, job.down?.since ?? now);
+  } else if (unit && unit.up !== null) {
+    delete job.down;
+    delete job.downLeast;
+  }
+  const atLeast = (since: number) => job.least === since || job.downLeast === since;
 
   const fallingSince = job.broken?.state === 'falls' ? job.broken.since : null;
   const trouble = (): Pick<Broken, 'state' | 'since' | 'code' | 'means'> | null => {
@@ -235,6 +263,7 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
   else if (!unasked) {
     const is = trouble();
     job.broken = is && { key: name, job: name, state: is.state, since: is.since, code: is.code, means: is.means, every: runs.at(-1)?.every ?? unit?.wrapped?.every ?? inWords(every) };
+    if (job.broken && atLeast(job.broken.since)) job.broken.least = true;
   }
 
   const state: State = isOff ? 'off'
@@ -244,9 +273,11 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
     : runs.length || unit?.well === true ? 'works'
     : job.source === 'cron' && !unit?.wrapped ? 'not known'
     : 'not run yet';
+  const since = job.broken?.since ?? failed?.since ?? job.down?.since ?? null;
   return {
+    least: since !== null && atLeast(since),
     job: name, state, always, every, runs, last, next: unit?.next ?? null, code: failed?.code ?? null,
-    since: job.broken?.since ?? failed?.since ?? job.down?.since ?? null, why: off.off[name]?.why ?? null, offAt: off.off[name]?.at ?? null,
+    since, why: off.off[name]?.why ?? null, offAt: off.off[name]?.at ?? null,
   };
 }
 

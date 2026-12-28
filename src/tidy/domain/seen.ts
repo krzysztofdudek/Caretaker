@@ -20,6 +20,8 @@ export type Seen = {
   clock: Watch | null;
   /** Since when T3 has not answered. */
   t3Silent: number | null;
+  /** When it was last asked in vain. */
+  t3Failed?: number | null;
   /** What was begun and is still there, by when it was begun. */
   half: Record<string, number>;
 };

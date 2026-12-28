@@ -52,7 +52,7 @@ export function cronUnits(crontab: string): () => Promise<Unit[] | null> {
       const wrapped = wrappedBy(command);
       return [{
         name: wrapped?.job ?? `cron: ${called(command)}`,
-        always: false, on: true, wrapped, last: null, next: null, every: null, well: null, code: null, up: null, starts: null,
+        always: false, on: true, wrapped, last: null, next: null, every: null, well: null, code: null, up: null, starts: null, output: 'crontab',
       }];
     });
     // two lines that start the same program are two jobs

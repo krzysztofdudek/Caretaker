@@ -39,7 +39,7 @@ const check = async (world: World) => (await world.app.typed(['check'])).text;
 const UNTOLD = /has not been reached|has not taken a word|Nobody can be told|has waited since/;
 const to = (world: World, hour: string) => world.move({ to: hour });
 const reads = (world: World) => world.move({ run: FILMS });
-const MATTER = /^Caretaker, a program: since 08:01 “Films in order”.*did not help|^Caretaker, a program: since 08:01/;
+const MATTER = /^Caretaker, a program, at \d\d:\d\d: since 08:01/;
 const OVER = /It is over\.$/;
 const once = (texts: string[]) => {
   assert.equal(texts.length, 2, texts.join('\n'));
@@ -228,4 +228,31 @@ test('an agent that the list names is written to', async () => {
   const world = await open({ tell: { agent: ['claude'], next: true } });
   await to(world, '08:03');
   assert.match((await reads(world))[0]!, /^It read: Caretaker: /);
+});
+
+test('a word says the hour of its figures, and the day when that is not today, also when it is passed on', async () => {
+  const world = await open({ look_at: { Studio: 'https://studio.example.net' } }, { ...one, activities: [] });
+  const heard = listening(world);
+  const word = (id: string, at: string, hour: string) => ({ id, at, text: `Caretaker, a program, at ${hour}: a conversation is heavy.`, over: null });
+  world.ports.others.next = async () => [word('old', '2031-03-09T23:50:00.000Z', '23:50'), word('new', '2031-03-10T08:00:00.000Z', '08:00')];
+  await to(world, '08:05');
+  assert.deepEqual(heard.thread, [
+    'Caretaker on Studio, a program, on 9 Mar at 23:50: a conversation is heavy.',
+    'Caretaker on Studio, a program, at 08:00: a conversation is heavy.',
+  ]);
+});
+
+test('T3 that has not answered is named after 5 minutes in a row, not after one call', async () => {
+  const world = await open({}, { ...one, activities: [{ ...one.activities[0]!, to: '08:30' }] });
+  world.ports.t3.find = async () => null;
+  await to(world, '08:14');
+  assert.doesNotMatch(await check(world), UNTOLD);
+  await to(world, '08:20');
+  assert.match(await check(world), /^"Desk" has not been reached since 08:12: T3 does not answer\.$/m);
+});
+
+test('whoever is not written to needs no hook, so `check` misses none', async () => {
+  const world = await open({ tell: { agent: false, next: true } });
+  await to(world, '08:15');
+  assert.doesNotMatch(await check(world), /Notes cannot reach/);
 });

@@ -191,7 +191,7 @@ Read once a minute, without a password:
 | launchd: the person's agents, in `~/Library/LaunchAgents` | that it ran, because its count of runs went up, how it ended, whether it is up. When it ran before Caretaker's first look is not known |
 | cron: the person's own table | only that it is set. Whether it ran is not known, until `caretaker run` stands before it |
 
-What the system brought itself, in `/usr/lib` or `/System`, is left out, also when it is masked through `/etc`. A cron line that starts a runner, which takes its command after `--`, is shown with the runner and its first word, `cron: run-log backup`, and with nothing beyond that word. A wrapped job and its timer are one job, under the name in the wrapper.
+What the system brought itself, in `/usr/lib` or `/System`, is left out, also when it is masked through `/etc`, and so is what a package or a snap laid into `/etc`. A cron line that starts a runner, which takes its command after `--`, is shown with the runner and its first word, `cron: run-log backup`, and with nothing beyond that word. A wrapped job and its timer are one job, under the name in the wrapper.
 
 ```
 $ caretaker jobs
@@ -231,7 +231,7 @@ It ends with 1 while one is in trouble. `caretaker jobs <job>` shows its last ru
 
 **Awake** is counted from the minutes that were measured. So a laptop that was closed overnight has no late job in the morning.
 
-**Switched off on purpose is no trouble:** a unit that is disabled or masked, an agent that launchd lists as disabled, and what the person named with `caretaker jobs off <job> "<why>"`. It holds until the job runs again by itself. When it was told as trouble before, its end is not told. `caretaker jobs forget <job>` drops a job that is gone.
+**Switched off on purpose is no trouble:** a unit that is disabled or masked, an agent that launchd lists as disabled, and what the person named with `caretaker jobs off <job> "<why>"`. It holds until the job ran well again by itself, so one that fails every hour stays quiet. When it was told as trouble before, its end is not told. `caretaker jobs forget <job>` drops a job that is gone.
 
 **When a failure means more than its name says,** the settings hold the sentence:
 
@@ -247,15 +247,15 @@ It holds for code 1 alone, the job's own "no". With any other code the job itsel
 The next in line, by the ways of part 5 of the design: `then`, `"elsewhere"`, a notification. No agent is written to, because nobody knows whose a job is.
 
 - **A change waits 5 minutes.** What flickers is dropped, and what begins or ends together comes in one message, as does old trouble at the first look.
-- **Each matter is told once when it begins and once when it is over.**
+- **Each matter is told once when it begins and once when it is over.** When the first look at a job already finds a failure, the word says "since at least 18:00".
 
-> Caretaker, a program, on Attic. Began: the job backup has failed since 1 May 03:00, last with code 1; `caretaker jobs backup` says where its output is. The program garden-sync, which should always run, is down since 13:58.
+> Caretaker, a program, on Attic at 14:32. Began: the job backup has failed since 1 May 03:00, last with code 1; `caretaker jobs backup` says where its output is. The program garden-sync, which should always run, is down since 13:58.
 
-> Caretaker, a program, on Attic. Over: the job backup runs well again.
+> Caretaker, a program, on Attic at 15:10. Over: the job backup runs well again.
 
 **The disk is one matter of the computer.** It begins when under 40 GB were free for 10 minutes, and a second time under 25 GB. It is over at 45 and 30. By then the agent whose folders grew has had its note, and the word says so:
 
-> Caretaker, a program, on Attic: 31 GB of the disk are free (the limit is 40). Since 1 May 09:00, when 45 GB were last free, these grew most: ~/trees/films/order by 11.0 GB, 9.8 of it one file, take-2.mov (“Films in order”, claude; its agent was written to at 14:30 and has read it) · the swap files by 3.0 GB. 1.2 GB more went where Caretaker does not look. `caretaker tidy` would free about 4.2 GB.
+> Caretaker, a program, on Attic at 14:32: 31 GB of the disk are free (the limit is 40). Since 1 May 09:00, when 45 GB were last free, these grew most: ~/trees/films/order by 11.0 GB, 9.8 of it one file, take-2.mov (“Films in order”, claude; its agent was written to at 14:30 and has read it) · the swap files by 3.0 GB. 1.2 GB more went where Caretaker does not look. `caretaker tidy` would free about 4.2 GB.
 
 While tidying is switched on, the word says instead what the last round that removed something freed, or nothing.
 

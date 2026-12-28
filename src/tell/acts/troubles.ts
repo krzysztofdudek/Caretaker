@@ -8,7 +8,7 @@ const UNASKED_MS = 2 * 60_000;
 export async function troubles(ports: Pick<TellPorts, 'clock' | 'store'>): Promise<string[]> {
   const out: string[] = [];
   const state = await load<Delivery>(ports, DELIVERY, noDelivery());
-  if (state.trouble) out.push(state.trouble.said);
+  if (state.trouble && state.trouble.named !== false) out.push(state.trouble.said);
   const asked = await load<number>(ports, ASKED, 0);
   const unasked = (await sweep(ports))
     .filter((word) => !word.over && asked < Date.parse(word.at) && ports.clock.now() - Date.parse(word.at) >= UNASKED_MS)

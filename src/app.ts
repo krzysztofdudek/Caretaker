@@ -75,20 +75,25 @@ export function makeApp(given: Ports, zone: string): App {
     return held;
   };
 
-  /** Writes about the minute, passes on what waits on the computers in `look_at`, and looks at the jobs. */
+  /** Writes about the minute and passes on what waits on the computers in `look_at`. */
   const telling = async (minute: Minute | null, settings: Settings): Promise<void> => {
     const disk = await lastDisk(ports.store);
     if (!settings.tidy.list) await tidied('off', settings);
     if (minute) await tell(ports, minute, disk, settings, await ports.queue.here(), zone);
-    const broken = await jobTroubles(ports, ports.clock.now(), minute?.seconds ?? 0, settings);
     await Promise.all(Object.entries(settings.look_at).map(async ([name, address]) => {
       const next = await ports.others.next(address);
       await heardOf(ports, name, Array.isArray(next) ? 'answered' : next === 'shut' ? 'shut' : 'silent');
       if (Array.isArray(next)) await hear(ports, name, next, settings, zone);
     }));
+  };
+
+  /** Looks at the jobs and tells about the computer itself. `seconds`: measured since the last such look. */
+  const aboutComputer = async (minute: Minute | null, seconds: number, settings: Settings): Promise<void> => {
+    const disk = await lastDisk(ports.store);
+    const broken = await jobTroubles(ports, ports.clock.now(), seconds, settings);
     // only the word about a full disk says it, so it is read only then
     const full = minute !== null && minute.computer.disk_free !== null && minute.computer.disk_free < settings.limits.disk_free_gb * GB;
-    if (minute) await tellComputer(ports, broken, minute, disk, full && settings.tidy.list ? await freeing(ports) : null, settings, zone);
+    if (minute) await tellComputer(ports, broken, { ...minute, seconds }, disk, full && settings.tidy.list ? await freeing(ports) : null, settings, zone);
   };
 
   /** The line of `caretaker-tidy`; with the list switched off it is as switched off on purpose. */
@@ -101,7 +106,7 @@ export function makeApp(given: Ports, zone: string): App {
     const all: Now = { form: 1, minute: await lastMinute(ports.store, ports.clock.now()), disk: await lastDisk(ports.store) };
     return await namesTold() ? all : withoutNames(all);
   };
-  const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold()) });
+  const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold(), zone) });
 
   return {
     async run() {
@@ -119,6 +124,9 @@ export function makeApp(given: Ports, zone: string): App {
       // a round of tidying runs beside the looks too, once an hour, one at a time
       let tidying = false;
       let roundDue = began + HOUR_MS;
+      // asking the system about jobs may take long, so it runs beside the looks, one at a time
+      let looking = false;
+      let unlooked = 0;
       let woke = began - (await ports.clock.passed()).seconds * 1000;
       const tidy = async (settings: Settings, name: string) => {
         // where the repositories are is known from the last reading of the disk
@@ -141,6 +149,12 @@ export function makeApp(given: Ports, zone: string): App {
         settings = await settingsNow();
         const minute = await measure.line(settings, slept ? { endedAt: measure.lastLook()! } : {});
         await telling(minute, settings);
+        unlooked += minute?.seconds ?? 0;
+        if (!looking) {
+          looking = true;
+          aboutComputer(minute, unlooked, settings).then(() => { looking = false; }).catch(keep);
+          unlooked = 0;
+        }
         due = (Math.floor(ports.clock.now() / MINUTE_MS) + 1) * MINUTE_MS;
         if (settings.measure.disk && !reading && measure.diskDue()) {
           reading = true;

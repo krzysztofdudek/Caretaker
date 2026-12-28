@@ -1,4 +1,5 @@
 import type { Next } from '../../shared/domain/forms.ts';
+import { dated } from '../domain/words.ts';
 import { ASKED, load, save, WAITING, type Kept, type TellPorts } from './kept.ts';
 
 const DONE_MS = 86_400_000;
@@ -19,8 +20,9 @@ export async function sweep(ports: Pick<TellPorts, 'clock' | 'store'>): Promise<
 }
 
 /** The words that wait for another computer, for the door when it is asked for them. */
-export async function waiting(ports: Pick<TellPorts, 'clock' | 'store'>, names: boolean): Promise<Next[]> {
+export async function waiting(ports: Pick<TellPorts, 'clock' | 'store'>, names: boolean, zone: string): Promise<Next[]> {
   const kept = await sweep(ports);
   await save(ports.store, ASKED, ports.clock.now());
-  return kept.map(({ id, at, text, bare, over }) => ({ id, at, text: names ? text : bare, over }));
+  const now = ports.clock.now();
+  return kept.map(({ id, at, text, bare, over }) => ({ id, at, text: dated(names ? text : bare, Date.parse(over ?? at), now, zone), over }));
 }

@@ -4,6 +4,9 @@ import { moment } from '../domain/words.ts';
 import { DELIVERY, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
 const FALLBACK_MS = 10 * 60_000;
+/** T3 that did not answer once, under load, is no news. */
+const QUIET_MS = 5 * 60_000;
+const NO_T3 = 'T3 does not answer';
 
 type Here = Exclude<Then, 'elsewhere'>;
 
@@ -37,7 +40,8 @@ export async function deliver(ports: TellPorts, then: Here, key: string, text: s
   const said = then === null ? 'Nobody can be told on this computer: set `then`, or switch `tell.next` off.'
     : 'thread' in then ? `"${then.thread}" has not been reached since ${at}: ${why}.`
       : `The command of \`then\` has not taken a word since ${at}: ${why}.`;
-  state.trouble = { then: target, since, said };
+  const quiet = why === NO_T3 ? state.trouble?.quiet ?? now : undefined;
+  state.trouble = { then: target, since, said, ...(quiet === undefined ? {} : { quiet, named: now - quiet >= QUIET_MS }) };
   const instead = then !== null && now - first >= FALLBACK_MS && await notified(ports, text);
   await save(ports.store, DELIVERY, state);
   return instead;
@@ -55,7 +59,7 @@ async function attempt(ports: TellPorts, then: Here, key: string, text: string, 
     const unsure = state.unsure[key];
     if (unsure && await ports.t3.holds(unsure.thread, unsure.text, unsure.at)) return null;
     const found = await ports.t3.find(then.thread);
-    if (found === null) return 'T3 does not answer';
+    if (found === null) return NO_T3;
     if (found === 'none') return 'no open T3 thread has that title';
     // T3 would take the message for the person's answer
     if (found.asks) return 'it waits for a person’s answer';

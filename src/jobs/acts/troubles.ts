@@ -11,6 +11,8 @@ import type { Timers } from '../ports/timers.ts';
 
 export type JobPorts = { clock: Clock; store: Store; timers: Timers };
 
+/** A source that did not answer once, under load, is no news. */
+const SILENT_S = 5 * 60;
 export const FOLDER = 'data/jobs';
 export const MEMORY = `${FOLDER}/memory.json`;
 export const OFF = `${FOLDER}/off.json`;
@@ -103,8 +105,8 @@ export async function look(ports: JobPorts, awake: number, settings: Settings) {
 export async function unasked(ports: Pick<JobPorts, 'clock' | 'store'>, zone: string): Promise<string[]> {
   const found = checkSettings(await ports.store.read('config/settings.json'));
   if ('settings' in found && !found.settings.jobs.watch) return [];
-  const { unasked: since = {} } = await load<Memory>(ports, MEMORY, newMemory());
-  return Object.entries(since).map(([source, at]) => `${source} has not answered since ${when(at, ports.clock.now(), zone)}. What runs by itself is not looked after.`);
+  const { unasked: since = {}, unaskedFrom = {}, awake = 0 } = await load<Memory>(ports, MEMORY, newMemory());
+  return (Object.entries(since) as [Source, number][]).filter(([source]) => awake - (unaskedFrom[source] ?? awake) >= SILENT_S).map(([source, at]) => `${source} has not answered since ${when(at, ports.clock.now(), zone)}. What runs by itself is not looked after.`);
 }
 
 /** All that is in trouble now. `awake`: the seconds measured since the minute before. */

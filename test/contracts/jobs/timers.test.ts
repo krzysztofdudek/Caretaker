@@ -15,16 +15,18 @@ const unit = (name: string, more: Partial<Unit> = {}): Unit => ({
 });
 const AT = 1_900_000_000;
 const SYSTEMD = [
-  unit('garden-sync', { always: true, last: AT * 1000, well: false, code: 1, up: false, starts: 4 }),
-  unit('backup', { wrapped: { job: 'backup', every: '1d' }, last: (AT + 100) * 1000, next: (AT + 3700) * 1000, every: 3600, well: true, code: 0, starts: 0 }),
-  unit('old-import', { on: false, up: false, starts: 0 }),
-  unit('slow', { last: (AT + 200) * 1000, starts: 0 }),
+  unit('garden-sync', { output: { command: 'journalctl --user -u garden-sync.service' }, always: true, last: AT * 1000, well: false, code: 1, up: false, starts: 4 }),
+  unit('backup', { output: { command: 'journalctl --user -u backup.service' }, wrapped: { job: 'backup', every: '1d' }, last: (AT + 100) * 1000, next: (AT + 3700) * 1000, every: 3600, well: true, code: 0, starts: 0 }),
+  unit('old-import', { output: { command: 'journalctl --user -u old-import.service' }, on: false, up: false, starts: 0 }),
+  unit('slow', { output: { command: 'journalctl --user -u slow.service' }, last: (AT + 200) * 1000, starts: 0 }),
+  // written into /etc by a person, or by something that does not say who it is
+  unit('own', { output: { command: 'journalctl --user -u own.service' }, up: false, starts: 0 }),
 ];
 const LAUNCHD = [
-  unit('garden.sync', { always: true, well: false, code: 2, up: true, starts: 3 }),
-  unit('garden.photos', { on: false, wrapped: { job: 'photos', every: '7d' }, every: 604800, up: false }),
+  unit('garden.sync', { output: { files: ['~/Library/Logs/sync.log', '/var/log/sync.err'] }, always: true, well: false, code: 2, up: true, starts: 3 }),
+  unit('garden.photos', { output: null, on: false, wrapped: { job: 'photos', every: '7d' }, every: 604800, up: false }),
 ];
-const CRON = [unit('cron: python3 count.py'), unit('letters', { wrapped: { job: 'letters', every: '5m' } }), unit('cron: python3 count.py (2)'), unit('cron: run-log backup'), unit('cron: run-log garden'), unit('cron: mount-films'), unit('cron: pg_dump'), unit('cron: a line that cannot be read'), unit('cron: mail')];
+const CRON = [unit('cron: python3 count.py'), unit('letters', { wrapped: { job: 'letters', every: '5m' } }), unit('cron: python3 count.py (2)'), unit('cron: run-log backup'), unit('cron: run-log garden'), unit('cron: mount-films'), unit('cron: pg_dump'), unit('cron: a line that cannot be read'), unit('cron: mail')].map((one): Unit => ({ ...one, output: 'crontab' }));
 
 const RUNS: Run[] = [{ program: 41, started: 7000, boot: 'b-1' }, { program: 42, started: 8000, boot: 'b-1' }];
 
@@ -94,6 +96,17 @@ contract('real', 'timers', async (t: TestContext) => {
     // the system's own, masked through a link to /dev/null
     'hushed.service': ['Id=hushed.service', 'LoadState=masked', 'UnitFileState=masked', 'FragmentPath=/etc/systemd/system/hushed.service'],
   };
+  // snapd and the package manager lay units of their own into /etc
+  const inEtc = async (name: string, text: string) => {
+    await write(`etc/systemd/user/${name}`, text);
+    return [`Id=${name}`, 'ActiveState=inactive', 'Result=success', 'NRestarts=0', `FragmentPath=${join(home, 'etc/systemd/user', name)}`];
+  };
+  Object.assign(show, {
+    'snap.films.notifier.service': await inEtc('snap.films.notifier.service', '[Unit]\n# Auto-generated, DO NOT EDIT\nDescription=x\nX-Snappy=yes\n'),
+    'packaged.service': await inEtc('packaged.service', '[Unit]\nDescription=x\n'),
+    'own.service': await inEtc('own.service', '[Unit]\n# Auto-generated, DO NOT EDIT\n'),
+  });
+  await program('dpkg-query', `case "$2" in */packaged.service) echo "films: $2" ;; *) echo "dpkg-query: no path found matching pattern $2" >&2; exit 1 ;; esac`);
   const calendar = ['    Next elapse: Mon 2030-03-18 10:00:00 UTC', '   Iteration #2: Mon 2030-03-18 11:00:00 UTC', '       From now: 1h left'].join('\n');
   await program('analyze', says('analyze', calendar));
   await program('plutil', `cat "$5"`);
@@ -101,7 +114,7 @@ contract('real', 'timers', async (t: TestContext) => {
   return {
     timers: realTimers({
       home, config: join(home, 'config'), etc: join(home, 'etc'), uid: 501, proc: join(home, 'proc'),
-      systemctl: join(home, 'systemctl'), analyze: join(home, 'analyze'), launchctl: join(home, 'launchctl'), plutil: join(home, 'plutil'), crontab: join(home, 'crontab'),
+      systemctl: join(home, 'systemctl'), analyze: join(home, 'analyze'), launchctl: join(home, 'launchctl'), plutil: join(home, 'plutil'), crontab: join(home, 'crontab'), dpkg: join(home, 'dpkg-query'),
     }),
     state: async (now) => {
       if (now === 'silent') {
@@ -114,7 +127,7 @@ contract('real', 'timers', async (t: TestContext) => {
         await program('crontab', 'echo "no crontab for alice" >&2; exit 1');
         return;
       }
-      for (const name of ['garden-sync.service', 'backup.timer', 'backup.service', 'old-import.service', 'brought.service', 'hushed.service', 'slow.timer', 'slow.service']) await write(`config/systemd/user/${name}`, '');
+      for (const name of ['garden-sync.service', 'backup.timer', 'backup.service', 'old-import.service', 'brought.service', 'hushed.service', 'slow.timer', 'slow.service', 'snap.films.notifier.service', 'packaged.service', 'own.service']) await write(`config/systemd/user/${name}`, '');
       const listed = Object.keys(show).map((name) => ({ unit_file: name, state: name === 'old-import.service' ? 'disabled' : name === 'hushed.service' ? 'masked' : 'enabled' }));
       // the manager of the computer has no unit of its own here
       await program('systemctl', `[ "$1" = --user ] || { echo '[]'; exit 0; }
@@ -129,7 +142,7 @@ ${Object.entries(show).map(([name, lines]) => `${name}) ${says(name, lines.join(
 esac; done ;;
 esac`);
       const agent = (Label: string, more: object) => JSON.stringify({ Label, ...more });
-      await write('Library/LaunchAgents/a.plist', agent('garden.sync', { KeepAlive: true, ProgramArguments: ['sync', '--password=invented-password'] }));
+      await write('Library/LaunchAgents/a.plist', agent('garden.sync', { KeepAlive: true, StandardOutPath: join(home, 'Library/Logs/sync.log'), StandardErrorPath: '/var/log/sync.err', ProgramArguments: ['sync', '--password=invented-password'] }));
       await write('Library/LaunchAgents/b.plist', agent('garden.photos', { StartCalendarInterval: [{ Weekday: 0, Hour: 4 }], ProgramArguments: ['/h/.oma/caretaker/job.sh', 'run', 'photos', '7d', '--', 'index'] }));
       await program('launchctl', `case "$1 $2" in
 "print-disabled gui/501") printf 'disabled services = {\\n\\t"other" => disabled\\n}\\n' ;;

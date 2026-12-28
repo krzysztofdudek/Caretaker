@@ -63,8 +63,8 @@ export async function tidy(ports: { store: Store; clock: Clock }, words: string[
 export async function troubles(ports: { store: Store }, zone: string): Promise<string[]> {
   const said: string[] = [];
   if (yesOf(await ports.store.read(YES)) === 'damaged') said.push('config/tidy.json cannot be read, so nothing is removed.');
-  const { t3Silent } = await seenBefore(ports.store);
-  if (t3Silent !== null) said.push(`T3 has not answered since ${timeIn(zone).format(t3Silent)}, so no working copy and no scratch goes.`);
+  const { t3Silent, t3Failed } = await seenBefore(ports.store);
+  if (t3Silent !== null && (t3Failed ?? t3Silent) - t3Silent >= 5 * 60_000) said.push(`T3 has not answered since ${timeIn(zone).format(t3Silent)}, so no working copy and no scratch goes.`);
   return said;
 }
 

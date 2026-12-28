@@ -67,9 +67,11 @@ test('while T3 is silent no copy and no scratch goes, and check says it', async 
   await world.move({ silent: 't3' });
   await to('10:30');
   assert.deepEqual(removed(), ids(goes.filter((one) => one.kind !== 'copies' && one.kind !== 'scratch')));
+  assert.doesNotMatch((await typed('check')).text, /T3 has not answered/, 'one call that failed is no news');
+  await to('11:10');
   assert.match((await typed('check')).text, /T3 has not answered since 10 Mar, 10:00, so no working copy and no scratch goes\./);
   await world.move({ answers: 't3' });
-  await to('11:30');
+  await to('12:30');
   assert.deepEqual(removed(), ids(goes));
   assert.doesNotMatch((await typed('check')).text, /T3 has not answered/);
   await holds();

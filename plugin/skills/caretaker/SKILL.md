@@ -85,7 +85,7 @@ After you set up a job, run it once and look at `caretaker jobs <job>`. Until it
 caretaker jobs                  # every job and its state, those in trouble first
 caretaker jobs <job>            # its last runs, and where its output lies
 caretaker jobs today <job>      # exits 0 when it ran well today
-caretaker jobs off <job> "why"  # say nothing of it until it runs again
+caretaker jobs off <job> "why"  # say nothing of it until it runs well again
 caretaker jobs forget <job>     # drop a job that is gone
 ```
 

@@ -10,14 +10,14 @@ import { systemdUnits } from './systemd.ts';
 
 export type TimersAt = Partial<{
   home: string; config: string; etc: string; uid: number; proc: string;
-  systemctl: string; analyze: string; launchctl: string; plutil: string; crontab: string; ps: string;
+  systemctl: string; analyze: string; launchctl: string; plutil: string; crontab: string; ps: string; dpkg: string;
 }>;
 
 export function realTimers(at: TimersAt = {}): Timers {
   const home = at.home ?? homedir();
   const proc = at.proc ?? '/proc';
   const ps = at.ps ?? 'ps';
-  const systemd = systemdUnits({ systemctl: at.systemctl ?? 'systemctl', analyze: at.analyze ?? 'systemd-analyze', home, config: at.config ?? join(home, '.config'), etc: at.etc ?? '/etc' });
+  const systemd = systemdUnits({ systemctl: at.systemctl ?? 'systemctl', analyze: at.analyze ?? 'systemd-analyze', home, config: at.config ?? join(home, '.config'), etc: at.etc ?? '/etc', dpkg: at.dpkg ?? 'dpkg-query' });
   const launchd = launchdUnits({ launchctl: at.launchctl ?? 'launchctl', plutil: at.plutil ?? 'plutil', home, uid: at.uid ?? userInfo().uid });
   const cron = cronUnits(at.crontab ?? 'crontab');
 

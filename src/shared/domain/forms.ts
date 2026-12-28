@@ -74,6 +74,8 @@ export type Broken = {
   state: 'failed' | 'cannot start' | 'late' | 'never ran' | 'down' | 'falls' | 'silent';
   job: string;
   since: number;
+  /** It was already so at the first sight, so it began at `since` or before. */
+  least?: true;
   every: string | null;
   code: number | null;
   /** The sentences of the settings, where they hold for this failure. */

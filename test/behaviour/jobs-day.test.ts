@@ -7,7 +7,7 @@ import { jobsDay } from '../../sim/worlds/jobs-day.ts';
 async function lived(description: WorldDescription, to = '23:00') {
   const world = await openWorld({ description });
   const lines = await world.move({ to });
-  return lines.map((line) => line.replace(/"Desk" heard: Caretaker, a program, on Attic\. /, ''));
+  return lines.map((line) => line.replace(/"Desk" heard: Caretaker, a program, on Attic at \d\d:\d\d\. /, ''));
 }
 let whole: Promise<string[]> | null = null;
 const day = () => (whole ??= lived(jobsDay));
@@ -37,11 +37,11 @@ test('failed: told after 75 minutes without a good run, and once when it runs we
 });
 
 test('cannot start: told after 15 minutes, and nothing about what the job looks after', async () => {
-  await told('photos-index', /^08:39 Began: [Tt]he job photos-index cannot start since 08:20: its program is not there\.$/, /^09:04 Over: /);
+  await told('photos-index', /^08:39 Began: [Tt]he job photos-index cannot start since at least 08:20: its program is not there\.$/, /^09:04 Over: /);
 });
 
 test('cut off: a run without an end whose program is gone counts as failed', async () => {
-  await told('import', /[Tt]he job import has failed since 08:40, its last run cut off/, /Over: [Tt]he job import runs well again\./);
+  await told('import', /[Tt]he job import has failed since at least 08:40, its last run cut off/, /Over: [Tt]he job import runs well again\./);
 });
 
 test('late: after two intervals and 10 minutes awake, and the sleep of a night makes nothing late', async () => {
@@ -61,7 +61,7 @@ test('falls: one that is started again and again', async () => {
 });
 
 test('what is switched off after it was told has no end', async () => {
-  await told('old-import', /[Tt]he program old-import, which should always run, is down since 08:00\./, null);
+  await told('old-import', /[Tt]he program old-import, which should always run, is down since at least 08:00\./, null);
 });
 
 test('a computer that is on and shut for 45 minutes is told, and when it answers again', async () => {
@@ -86,7 +86,7 @@ test('the round of tidying has its line: failed is told, `put off` changes nothi
   await world.app.tidied({ how: 'put off', note: 'the computer is short' });
   await run('09:30');
   assert.equal(heard.length, 1, heard.join('\n'));
-  assert.match(heard[0]!, /the job caretaker-tidy has failed since 08:00, last with code 1/);
+  assert.match(heard[0]!, /the job caretaker-tidy has failed since at least 08:00, last with code 1/);
   await world.app.tidied({ how: 'ok', note: '' });
   await run('09:40');
   assert.match(heard[1]!, /Over: the job caretaker-tidy runs well again\./);
@@ -105,10 +105,12 @@ test('`check` says since when systemd has not answered, and that the looking is 
   const { set } = world.ports.timers;
   await world.move({ to: '08:05' });
   world.ports.timers.set = async () => ({ ...await set(), systemd: null });
+  await world.move({ to: '08:09' });
+  assert.doesNotMatch((await world.app.typed(['check'])).text, /has not answered since/, 'named only after 5 minutes in a row');
   await world.move({ to: '08:20' });
   const check = await world.app.typed(['check']);
   assert.equal(check.code, 1);
-  assert.match(check.text, /^systemd has not answered since 08:06\. What runs by itself is not looked after\.$/m);
+  assert.match(check.text, /^systemd has not answered since 08:0[56]\. What runs by itself is not looked after\.$/m);
   world.ports.timers.set = set;
   await world.move({ to: '08:25' });
   assert.doesNotMatch((await world.app.typed(['check'])).text, /has not answered since/);
@@ -131,4 +133,17 @@ test('after a start with settings that cannot be read, nothing of tidying is wri
   await world.move({ to: '08:07' });
   await world.app.tidied({ how: 'ok', note: '' });
   assert.match((await world.app.typed(['jobs'])).text, /works +caretaker-tidy/);
+});
+
+test('a look at jobs that takes long does not hold up the looks: the minute goes on without it', async () => {
+  const world = await openWorld({ description: jobsDay });
+  await world.move({ to: '08:05' });
+  const { set } = world.ports.timers;
+  const answer = Promise.withResolvers<void>();
+  world.ports.timers.set = async () => { await answer.promise; return set(); };
+  await world.move({ to: '08:12' });
+  const written = (await world.ports.store.read('data/minutes/2031-03-10.jsonl'))!.trim().split('\n').at(-1)!;
+  assert.equal((JSON.parse(written) as { at: string }).at.slice(11, 16), '08:12');
+  answer.resolve();
+  await world.move({ to: '08:14' });
 });

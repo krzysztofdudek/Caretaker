@@ -36,9 +36,10 @@ export const inTrouble = (row: Row) => TROUBLE.includes(row.state);
 function lastRun(row: Row, now: number, zone: string): string {
   const at = (ms: number) => when(ms, now, zone);
   const code = row.code === null ? '' : `, code ${row.code}`;
+  const since = () => `since ${row.least ? 'at least ' : ''}${at(row.since!)}`;
   switch (row.state) {
-    case 'failed': case 'cannot start': case 'failed once': return `${row.last === null ? 'not known' : at(row.last)}${code}; since ${at(row.since!)}`;
-    case 'down': case 'falls': case 'not up': return row.since === null ? 'not known' : `since ${at(row.since)}`;
+    case 'failed': case 'cannot start': case 'failed once': return `${row.last === null ? 'not known' : at(row.last)}${code}; ${since()}`;
+    case 'down': case 'falls': case 'not up': return row.since === null ? 'not known' : since();
     case 'never ran': return `was due ${at(row.since!)}`;
     case 'not run yet': return row.next === null ? '' : `due ${at(row.next)}`;
     case 'not known': return row.job.startsWith('cron: ') ? 'put `caretaker run` before it' : '';
@@ -71,7 +72,7 @@ export function oneJob(row: Row, about: { now: number; zone: string; output: str
   const out = [`${clean(row.job)}: ${row.state}${row.always ? ', should always run' : row.every === null ? '' : `, every ${spaced(row.every)}`}. ${lastRun(row, now, zone)}`.trimEnd()];
   const line = (run: Ran) => [when(run.began, now, zone), run.result, run.code === null ? '' : `code ${run.code}`, run.seconds === null ? '' : `${run.seconds} s`].filter(Boolean).join('  ');
   if (row.runs.length) out.push('', ...row.runs.slice(-10).map(line));
-  if (output) out.push('', `Output of the last run: ${output}`);
+  if (output) out.push('', output);
   return out.join('\n');
 }
 

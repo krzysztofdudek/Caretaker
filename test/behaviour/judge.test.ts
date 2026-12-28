@@ -71,7 +71,7 @@ test('the note is written anew each minute until it is read, and the next in lin
   assert.equal(d.notes.length, 3);
   assert.equal(d.words.length, 0);
   d.run(30, { cpu: 6.2 });
-  assert.deepEqual(d.said(), ['Caretaker, a program: since 14:29 “Films in order” (claude, alice/films) has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. Its agent was written to at 14:30 and has read it. It did not help.']);
+  assert.deepEqual(d.said(), ['Caretaker, a program, at 14:40: since 14:29 “Films in order” (claude, alice/films) has used 6.2 processor cores (the limit is 3). Most of it: node test/run.mjs. Its agent was written to at 14:30 and has read it. It did not help.']);
 });
 
 test('over after 3 minutes in a row: an unread note is taken back, and one who heard is told once', () => {
@@ -81,7 +81,7 @@ test('over after 3 minutes in a row: an unread note is taken back, and one who h
   assert.equal(short.words.length, 0);
   const long = day().run(12, { cpu: 6 }).run(9, { cpu: 1 });
   assert.equal(long.takenBack, 1);
-  assert.deepEqual(long.said().slice(1), ['Caretaker, a program: “Films in order” (claude, alice/films) has been under the processor limit since 14:41. It is over.']);
+  assert.deepEqual(long.said().slice(1), ['Caretaker, a program, at 14:44: “Films in order” (claude, alice/films) has been under the processor limit since 14:41. It is over.']);
   assert.match(long.said()[0]!, /has not read it yet\.$/);
 });
 
@@ -185,8 +185,8 @@ test('a word that did not arrive is kept; a matter that ends first is not told a
 test('without names there is no title, project or program, and other people’s text is one short line', () => {
   const d = day().run(12, { cpu: 6 }).run(3, { cpu: 1 });
   assert.deepEqual(d.said(false), [
-    'Caretaker, a program: since 14:29 a conversation of claude has used 6.0 processor cores (the limit is 3). Its agent was written to at 14:30 and has not read it yet.',
-    'Caretaker, a program: A conversation of claude has been under the processor limit since 14:41. It is over.',
+    'Caretaker, a program, at 14:40: since 14:29 a conversation of claude has used 6.0 processor cores (the limit is 3). Its agent was written to at 14:30 and has not read it yet.',
+    'Caretaker, a program, at 14:44: A conversation of claude has been under the processor limit since 14:41. It is over.',
   ]);
   const long = day().run(11, { cpu: 6, title: `a\nb\u0007${'x'.repeat(200)}` }).said()[0]!;
   assert.ok(long.includes(`“a b ${'x'.repeat(116)}”`));

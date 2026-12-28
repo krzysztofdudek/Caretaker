@@ -1,10 +1,18 @@
 // `caretaker jobs …`, as typed.
+import type { Unit } from '../domain/forms.ts';
 import { checkSettings, DEFAULTS } from '../../shared/domain/settings.ts';
 import { nothingOff, type Off } from '../domain/judge.ts';
 import { clean, oneJob, table, wellToday } from '../domain/table.ts';
 import { FOLDER, load, look, OFF, type JobPorts } from './troubles.ts';
 
 type Said = { text: string; code: number };
+
+function whereOutput(output: Unit['output']): string | null {
+  if (output === undefined) return null;
+  if (output === null) return 'Nobody keeps its output.';
+  if (output === 'crontab') return 'Its output goes where its crontab line sends it; where that says nothing, nobody keeps it.';
+  return 'command' in output ? `Its output: \`${clean(output.command)}\`` : `Its output is in ${output.files.map(clean).join(' and ')}.`;
+}
 
 const HINT = 'caretaker --help lists what I know.';
 
@@ -27,7 +35,8 @@ export async function jobs(ports: JobPorts, words: string[], zone: string): Prom
   if (!row) return { text: `There is no job “${clean(name)}”. \`caretaker jobs\` lists them.`, code: 1 };
 
   if (verb === 'one') {
-    const output = !(await ports.store.list(`${FOLDER}/output`)).includes(`${row.job}.log`) ? null : `~/.oma/caretaker/${FOLDER}/output/${row.job}.log`;
+    const ours = (await ports.store.list(`${FOLDER}/output`)).includes(`${row.job}.log`);
+    const output = ours ? `Output of the last run: ~/.oma/caretaker/${FOLDER}/output/${row.job}.log` : whereOutput(seen.unit(row.job)?.output);
     return { text: oneJob(row, { ...about, output }), code: 0 };
   }
   if (verb === 'today') {
@@ -43,5 +52,5 @@ export async function jobs(ports: JobPorts, words: string[], zone: string): Prom
     delete off.off[row.job];
   }
   await ports.store.write(OFF, JSON.stringify(off));
-  return { text: verb === 'off' ? `Nothing is said of ${clean(name)} until it runs again.` : `${clean(name)} is forgotten.`, code: 0 };
+  return { text: verb === 'off' ? `Nothing is said of ${clean(name)} until it runs well again.` : `${clean(name)} is forgotten.`, code: 0 };
 }

@@ -2,7 +2,7 @@ import type { DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import { arrived, judge, newMemory, type Action, type Memory, type Word } from '../domain/judge.ts';
-import { moment, noteText, wordText } from '../domain/words.ts';
+import { dated, moment, noteText, wordText } from '../domain/words.ts';
 import { deliver, settle } from './deliver.ts';
 import { DELIVERY, inTurn, load, MATTERS, noDelivery, save, WAITING, type Delivery, type Kept, type TellPorts } from './kept.ts';
 import { sweep } from './waiting.ts';
@@ -40,7 +40,7 @@ export function tell(ports: TellPorts, minute: Minute, disk: DiskReading | null,
     await forget(ports, memory);
     for (const word of memory.words) {
       if (settings.then === 'elsewhere') await keep(ports, word, zone);
-      else if (!await deliver(ports, settings.then, word.id, wordText(word, zone, true), zone)) continue;
+      else if (!await deliver(ports, settings.then, word.id, dated(wordText(word, zone, true), word.queued, ports.clock.now(), zone), zone)) continue;
       memory = arrived(memory, word.id);
       await save(store, MATTERS, memory);
       await settle(ports, word.id);

@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -66,7 +66,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
   for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {
-    const left = Array.isArray(settings.tell.agent) && !settings.tell.agent.includes(agent);
+    const left = !settings.tell.agent || (Array.isArray(settings.tell.agent) && !settings.tell.agent.includes(agent));
     if (!left && !seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation${agent === 'codex' ? '; in Codex allow it under /hooks' : ''}.`);
   }
 

@@ -108,6 +108,23 @@ export function owners(programs: Program[], cards: Card[], remembered: Remembere
     if (one) remembered.set(programKey(p), one);
     found.set(p.number, one);
   }
+  // The agent of a conversation is the outermost one in it. One that carries another agent's session was started by that one's work.
+  const marked = (p: Program) => sessionsOf(p).some((s) => s.agent !== agentOf(p));
+  const rank = (p: Program) => (chain(p).slice(1).some((q) => agentOf(q) !== null) ? 2 : 0) + (marked(p) ? 1 : 0);
+  const best = new Map<string, { agent: Agent; rank: number; started: number }>();
+  for (const p of programs) {
+    const agent = agentOf(p), owner = found.get(p.number);
+    if (!agent || !owner || owner.terminal) continue;
+    const one = { agent, rank: rank(p), started: p.started }, held = best.get(owner.conversation);
+    if (!held || one.rank < held.rank || (one.rank === held.rank && one.started < held.started)) best.set(owner.conversation, one);
+  }
+  for (const p of programs) {
+    const owner = found.get(p.number), its = owner && best.get(owner.conversation);
+    if (!owner?.agent || !its || owner.agent === its.agent) continue;
+    const one = { ...owner, agent: its.agent };
+    remembered.set(programKey(p), one);
+    found.set(p.number, one);
+  }
   // what has ended is forgotten, or the service would remember every program it ever saw
   const here = new Set(programs.map(programKey));
   for (const key of remembered.keys()) if (!here.has(key)) remembered.delete(key);

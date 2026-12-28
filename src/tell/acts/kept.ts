@@ -21,7 +21,8 @@ export type Delivery = {
   failed: Record<string, number>;
   /** A sending to a thread that may or may not have arrived. */
   unsure: Record<string, { thread: string; text: string; at: number }>;
-  trouble: { then: string; since: number; said: string } | null;
+  /** `quiet`: since when T3 has not answered, while it has not. */
+  trouble: { then: string; since: number; said: string; quiet?: number; named?: boolean } | null;
 };
 
 export const noDelivery = (): Delivery => ({ failed: {}, unsure: {}, trouble: null });

@@ -84,6 +84,7 @@ export async function lookAll(ports: TidyPorts, settings: Settings, { computer, 
   const { open, here } = await around(ports, settings, computer);
   const seen = remember(before, things, queueHere, now);
   seen.t3Silent = open === null ? before.t3Silent ?? now : null;
+  seen.t3Failed = open === null ? now : null;
   seen.half = Object.fromEntries(Object.entries(before.half).filter(([id]) => things.some((thing) => thing.id === id)));
   await ports.store.write(SEEN, JSON.stringify(seen));
 

@@ -1,11 +1,11 @@
 // The person's timers and services, and those of the computer that lie in /etc. What the system brought itself is left out.
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Unit } from '../../domain/forms.ts';
 import { ask } from './ask.ts';
 import { wrappedBy } from './wrapped.ts';
 
-export type Systemd = { systemctl: string; analyze: string; home: string; config: string; etc: string };
+export type Systemd = { systemctl: string; analyze: string; home: string; config: string; etc: string; dpkg: string };
 
 const PROPERTIES = 'Id,LoadState,UnitFileState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,ExecMainStartTimestamp,NRestarts,Restart,FragmentPath,Triggers,ExecStart,TimersCalendar,TimersMonotonic';
 const SECONDS: Record<string, number> = { us: 1e-6, ms: 1e-3, s: 1, min: 60, h: 3600, d: 86400, w: 604800, month: 2629800, y: 31557600 };
@@ -35,8 +35,25 @@ type Shown = ReturnType<typeof blocks>[number];
 const isOff = (state: string) => state === 'disabled' || state.startsWith('masked');
 const moment = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.round(value / 1000) : null);
 
-export function systemdUnits({ systemctl, analyze, home, config, etc }: Systemd): () => Promise<Unit[] | null> {
+export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Systemd): () => Promise<Unit[] | null> {
   const calendars = new Map<string, number | null>();
+  const packaged = new Map<string, boolean>();
+
+  /** Whether snapd or the package manager laid this file into /etc; false where that cannot be told. */
+  async function systemsOwn(path: string): Promise<boolean> {
+    if (!path.startsWith(`${etc}/`)) return false;
+    try {
+      // snapd marks each unit it writes
+      if (/^X-Snappy=yes$/m.test(readFileSync(path, 'utf8'))) return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (packaged.has(path)) return packaged.get(path)!;
+    const said = await ask(dpkg, ['-S', path]);
+    if ('out' in said) packaged.set(path, true);
+    else if ('failed' in said && /no path found/.test(said.said)) packaged.set(path, false);
+    return packaged.get(path) ?? false;
+  }
 
   /** The longest wait between two of the next times of a calendar, so that a free weekend makes no job late. */
   async function calendar(spec: string): Promise<number | null> {
@@ -102,6 +119,8 @@ export function systemdUnits({ systemctl, analyze, home, config, etc }: Systemd)
       const running = service?.of('ActiveState') === 'activating' || (!!timer && service?.of('SubState') === 'running');
       const file = timer?.of('Id') ?? service?.of('Id') ?? '';
       const at = times.get(file);
+      const id = service?.of('Id') ?? '';
+      const typed = /^[\w.@:-]+$/.test(id) ? id : `'${id.replaceAll("'", '')}'`;
       return {
         name,
         always: !timer && service?.of('Restart') === 'always',
@@ -114,6 +133,7 @@ export function systemdUnits({ systemctl, analyze, home, config, etc }: Systemd)
         code: service?.of('ExecMainCode') === '1' ? Number(service.of('ExecMainStatus')) : null,
         up: !service || timer ? null : ['active', 'activating', 'reloading'].includes(service.of('ActiveState')),
         starts: service && service.of('NRestarts') !== '' ? Number(service.of('NRestarts')) : null,
+        output: id ? { command: `journalctl ${manager.length ? '--user ' : ''}-u ${typed}` } : null,
       };
     };
 
@@ -123,6 +143,7 @@ export function systemdUnits({ systemctl, analyze, home, config, etc }: Systemd)
       // a file that only links to a unit of the system is shown under that one's name
       // a unit that is masked has no file of the person's left, so it is one the system brought
       if (!its || ['not-found', 'masked'].includes(its.of('LoadState')) || /^(\/usr)?\/lib\//.test(its.of('FragmentPath'))) continue;
+      if (await systemsOwn(its.of('FragmentPath'))) continue;
       if (name.endsWith('.timer')) units.push(await unit(name.slice(0, -'.timer'.length), byName.get(its.of('Triggers').split(' ')[0] ?? ''), its));
       else if (!triggered.includes(name)) units.push(await unit(name.slice(0, -'.service'.length), its, null));
     }

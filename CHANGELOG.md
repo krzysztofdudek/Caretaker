@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 (2026-12-28)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- A word for the next in line read as new after it had waited. Each now says the hour of its figures, "at 14:40", with the day when that is not today.
+- A conversation of one agent could stand as another, when its work started that other program. It is now named by the outermost one.
+- `caretaker check` named systemd, launchd, cron or T3 after one call that failed. It now waits for 5 minutes without an answer.
+- Looking at the jobs could hold back the measuring of a minute.
+- With `tell.agent` false, `check` missed the hook of an agent that is never written to.
+- Units that snap or the package manager wrote into `/etc` were shown as your jobs.
+- A job that was failing when first seen was told as failing "since" that hour. It now says "since at least".
+- For a job without the wrapper, `caretaker jobs <job>` said nothing of its output. It now says what to type or which file to read.
+- `caretaker jobs off` ended at the job's next run, also a failed one. It now ends when the job ran well.
+
 ## 0.2.0 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
