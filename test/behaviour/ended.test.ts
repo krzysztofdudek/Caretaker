@@ -88,3 +88,31 @@ test('what has ended is forgotten', () => {
   owners([program(9, 1, 0)], [], remembered);
   assert.equal(remembered.size, 0);
 });
+
+test('a job that runs inside a conversation\'s group is not the conversation\'s, nor is what it started', () => {
+  const at = 'app.scope';
+  const agent: Program = { ...program(2, 1, 0), name: 'claude', marks: { T3CODE_THREAD_ID: 'thread-1' }, group: at };
+  const run: Program = { ...program(3, 2, 0), marks: { T3CODE_THREAD_ID: 'thread-1', LEASE_RUN: 'ab12' }, group: at };
+  const child: Program = { ...program(4, 3, 0), group: at };
+  const seen = { ...look(100_000, 50, [agent, run, child]), groups: [{ path: at, cpu: 10, memory: 3 * GB, files: 0 }] };
+  const after = { ...look(110_000, 80, [agent, { ...run, cpu: 10 }, { ...child, cpu: 10 }]), groups: [{ path: at, cpu: 30, memory: 3 * GB, files: 0 }] };
+  const tally = newTally();
+  count(tally, seen, new Map());
+  count(tally, after, owners(after.programs, []));
+  const { takers } = minuteOf({
+    look: after, seconds: 10, at: after.at, name: 'Attic', before: clocksOf(seen, [], null), containers: [], jobs: [],
+    containerLabel: 'caretaker.conversation', used: tally.used, ofSession: new Map(), whole: new Map(),
+  });
+  assert.equal(takers.find((t) => t.kind === 'conversation')!.cpu, 0);
+  assert.deepEqual(takers.filter((t) => t.kind === 'job').map((t) => [t.run, t.cpu, t.programs]), [['ab12', 2, 2]]);
+});
+
+test('the queue\'s waiting program is its job\'s by its group, though no mark says so', () => {
+  const group = 'user.slice/engineroom.slice/engineroom-0a.slice/engineroom-ab12-9f3c.scope';
+  for (const [script, most] of [['/home/alice/queue/worker.ts', 'node worker.ts'], ['queue/worker.ts', 'node queue/worker.ts']]) {
+    const worker: Program = { ...program(2, 1, 0), name: 'node', script: script!, marks: { CLAUDE_CODE_SESSION_ID: 's-1' }, group };
+    const clock = (cpu: number) => [{ path: group, cpu, memory: GB, files: 0 }];
+    const { takers } = lineOf({ ...look(100_000, 50, [worker]), groups: clock(10) }, { ...look(110_000, 80, [{ ...worker, cpu: 20 }]), groups: clock(30) });
+    assert.deepEqual(takers.filter((t) => t.kind !== 'not known').map((t) => [t.kind, t.run, t.most]), [['job', 'ab12', most]]);
+  }
+});
