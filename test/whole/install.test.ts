@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { program } from '../driver/program.ts';
 
@@ -71,6 +71,16 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.deepEqual([c.has(UNIT), c.has('.local/bin/caretaker'), c.has('.oma/caretaker/program'), c.has('.oma/caretaker/data/notes')], [false, false, false, false]);
   assert.ok(c.has('.oma/caretaker/config/settings.json') && c.has('.oma/caretaker/data/minutes'));
   assert.equal((await c.run('install/check')).code, 1);
+});
+
+test('a command whose Node is gone says so and ends with 1', async (t) => {
+  const c = computer(t);
+  assert.equal((await c.run('install/up')).code, 0);
+  const launcher = c.read('.local/bin/caretaker');
+  c.write('.local/bin/caretaker', launcher.replace(/^node=.*$/m, "node='/nowhere/bin/node'"));
+  const gone = await c.run(relative(process.cwd(), join(c.home, '.local', 'bin', 'caretaker')));
+  assert.equal(gone.code, 1);
+  assert.match(gone.stderr, /^The Node that Caretaker runs on is gone from .*node\. Run install\/up again\.\n$/);
 });
 
 test('the folder of the command is an argument, and one of the person is not written over', async (t) => {

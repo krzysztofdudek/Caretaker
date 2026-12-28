@@ -57,3 +57,9 @@ test('the last address of the header counts, and only a named one is answered', 
   const nobody = settings('{"door":{"port":4747,"names":true}}');
   assert.deepEqual([admits(nobody, '192.0.2.7'), admits(nobody, undefined), tellsNames(nobody)], [false, true, false]);
 });
+
+test('`tell.agent` is true, false or a list of agents, and a wrong one is named', () => {
+  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true });
+  assert.equal(wrong('{"tell":{"agent":["clause"]}}'), '`tell.agent` holds "clause", which is no agent: claude, codex, copilot, cursor, antigravity');
+  assert.equal(wrong('{"tell":{"agent":"claude"}}'), '`tell.agent` must be true, false or a list of agents');
+});

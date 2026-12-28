@@ -214,3 +214,18 @@ test('left halfway while passing on what waits on another computer, it is said o
     assert.equal(heard.thread.length, 1, where);
   }, (world) => { world.ports.others.next = async () => [word]; }, { ...one, activities: [] });
 });
+
+test('an agent that a list leaves out gets no note, the next in line hears why, and `check` misses no hook of it', async () => {
+  const world = await open({ tell: { agent: ['codex'], next: true } });
+  const heard = listening(world);
+  await to(world, '08:15');
+  assert.deepEqual(await reads(world), ['It read nothing.']);
+  assert.match(heard.thread[0]!, /No note can reach its agent\.$/);
+  assert.doesNotMatch(await check(world), /reach claude/);
+});
+
+test('an agent that the list names is written to', async () => {
+  const world = await open({ tell: { agent: ['claude'], next: true } });
+  await to(world, '08:03');
+  assert.match((await reads(world))[0]!, /^It read: Caretaker: /);
+});

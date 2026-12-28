@@ -113,6 +113,10 @@ function who(t: Taker): string {
 }
 
 const isSmall = (t: Taker) => t.kind === 'smaller' || (t.kind !== 'not known' && t.cpu !== null && t.memory !== null && t.cpu < 0.1 && t.memory < 0.1 * GB);
+/** A program of the system, whose memory nobody may read, or the line that holds such. */
+const isHidden = (t: Taker) => t.memory === null && (t.kind === 'smaller' || (t.kind === 'program' && t.cpu !== null && t.cpu < 0.1));
+/** A line that folds others says in `programs` how many it holds. */
+const countOf = (all: Taker[]) => all.reduce((so, t) => so + (t.kind === 'smaller' ? t.programs ?? 1 : 1), 0);
 const byMost = (a: { cpu: number | null; memory: number | null }, b: { cpu: number | null; memory: number | null }) =>
   (b.cpu ?? -1) - (a.cpu ?? -1) || (b.memory ?? -1) - (a.memory ?? -1);
 
@@ -132,16 +136,20 @@ function heading(minute: Minute, { last }: Asked, zone: string): string {
 }
 
 function takers(minute: Minute, disk: DiskReading | null): string[] {
-  const shown = minute.takers.filter((t) => !isSmall(t) && t.kind !== 'not known').sort(byMost);
-  const small = minute.takers.filter(isSmall);
+  const hidden = minute.takers.filter(isHidden);
+  const small = minute.takers.filter((t) => isSmall(t) && !isHidden(t));
+  const shown = minute.takers.filter((t) => !isSmall(t) && !isHidden(t) && t.kind !== 'not known').sort(byMost);
   const unknown = minute.takers.filter((t) => t.kind === 'not known');
   const row = (t: { cpu: number | null; memory: number | null }, onDisk: number | null | undefined, name: string) =>
     [figure(t.cpu, 1), inGb(t.memory), onDisk === undefined ? '' : inGb(onDisk), name];
   const rows = shown.map((t) => row(t, t.kind === 'conversation' && t.conversation !== null ? diskOf(disk, (p) => p.conversation === t.conversation) : undefined, who(t)));
   if (small.length) {
-    // the line that folds the small ones says in `programs` how many it holds
-    const count = small.reduce((so, t) => so + (t.kind === 'smaller' ? t.programs ?? 1 : 1), 0);
+    const count = countOf(small);
     rows.push(row({ cpu: sum(small.map((t) => t.cpu)), memory: sum(small.map((t) => t.memory)) }, undefined, `${count} smaller ${count === 1 ? 'one' : 'ones'}`));
+  }
+  if (hidden.length) {
+    const count = countOf(hidden);
+    rows.push(row({ cpu: sum(hidden.map((t) => t.cpu)), memory: null }, undefined, `${count} ${count === 1 ? 'program' : 'programs'} of the system`));
   }
   for (const t of unknown) rows.push(row(t, undefined, who(t)));
   return table(['CORES', 'MEMORY', 'DISK', 'WHO'], rows, [5, 7, 7]);

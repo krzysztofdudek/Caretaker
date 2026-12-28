@@ -1,4 +1,5 @@
 import { addressOf } from './address.ts';
+import type { Agent } from './forms.ts';
 
 export const GB = 1024 ** 3;
 
@@ -8,7 +9,7 @@ export type Settings = {
   /** null: the computer's own name. */
   name: string | null;
   measure: { programs: boolean; disk: boolean };
-  tell: { agent: boolean; next: boolean };
+  tell: { agent: boolean | Agent[]; next: boolean };
   then: Then;
   limits: { cores: number; memory_gb: number; memory_left_percent: number; disk_free_gb: number; disk_grown_gb: number };
   folders: string[];
@@ -55,6 +56,14 @@ const addresses: Check<string[]> = (value, at) => {
   if (!Array.isArray(value) || !value.every(isText)) return { wrong: `\`${at}\` must be a list of addresses` };
   const wrong = value.find((one) => addressOf(one) === null);
   return wrong === undefined ? { value: value.map((one) => addressOf(one)!) } : { wrong: `\`${at}\` holds "${wrong}", which is no address` };
+};
+
+const AGENTS: Agent[] = ['claude', 'codex', 'copilot', 'cursor', 'antigravity'];
+const agents: Check<boolean | Agent[]> = (value, at) => {
+  if (typeof value === 'boolean') return { value };
+  if (!Array.isArray(value)) return { wrong: `\`${at}\` must be true, false or a list of agents` };
+  const wrong = value.find((one) => !AGENTS.includes(one as Agent));
+  return wrong === undefined ? { value: value as Agent[] } : { wrong: `\`${at}\` holds "${String(wrong)}", which is no agent: ${AGENTS.join(', ')}` };
 };
 
 const orNull = <T>(check: Check<T>): Check<T | null> => (value, at) => (value === null ? { value } : check(value, at));
@@ -106,7 +115,7 @@ const then: Check<Then> = (value, at) => {
 const all = object<Settings>({
   name: orNull(text),
   measure: object<Settings['measure']>({ programs: flag, disk: flag }, DEFAULTS.measure),
-  tell: object<Settings['tell']>({ agent: flag, next: flag }, DEFAULTS.tell),
+  tell: object<Settings['tell']>({ agent: agents, next: flag }, DEFAULTS.tell),
   then,
   limits: object<Settings['limits']>({ cores: amount, memory_gb: amount, memory_left_percent: percent, disk_free_gb: amount, disk_grown_gb: amount }, DEFAULTS.limits),
   folders: texts,
@@ -116,6 +125,9 @@ const all = object<Settings>({
   look_at: named(text),
   door: orNull(object<NonNullable<Settings['door']>>({ port, names: flag, for: orNull(addresses) }, { names: false, for: null })),
 }, DEFAULTS);
+
+/** Whether this agent is written to; one that is not named by a list is not. */
+export const writesTo = ({ tell }: Settings, agent: Agent | null) => (Array.isArray(tell.agent) ? agent !== null && tell.agent.includes(agent) : tell.agent);
 
 /** Titles go only to named computers, so \`names\` without them says nothing. */
 export const tellsNames = ({ door }: Settings) => door !== null && door.names && !!door.for?.length;

@@ -51,7 +51,11 @@ quiet=--disable-warning=ExperimentalWarning
 {
   say '#!/bin/sh'
   say "# $mark"
-  say "exec $(sh_quoted "$node") $quiet $(sh_quoted "$entry") \"\$@\""
+  say "node=$(sh_quoted "$node")"
+  # the service cannot say this, since it does not start without Node
+  case $node in "$HOME"/*) shown="~${node#"$HOME"}" ;; *) shown=$node ;; esac
+  say "[ -x \"\$node\" ] || { printf '%s\\n' $(sh_quoted "The Node that Caretaker runs on is gone from $shown. Run install/up again.") >&2; exit 1; }"
+  say "exec \"\$node\" $quiet $(sh_quoted "$entry") \"\$@\""
 } >"$launcher.new"
 chmod 755 "$launcher.new"
 mv "$launcher.new" "$launcher"

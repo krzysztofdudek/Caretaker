@@ -1,6 +1,6 @@
 import type { Agent, DiskReading, Minute, Place, Taker } from '../../shared/domain/forms.ts';
 import { nameOf } from '../../shared/domain/name.ts';
-import { GB, type Settings } from '../../shared/domain/settings.ts';
+import { GB, writesTo, type Settings } from '../../shared/domain/settings.ts';
 
 export type Thing = 'processor' | 'memory' | 'disk';
 
@@ -217,7 +217,7 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Ac
         if (matter.read) matter.back = true;
         else {
           matter.id = `${nameOf(conversation).slice(0, 12)}-${thing}-${at}`;
-          if (settings.tell.agent && reachable(conversation)) matter.noteAt = at;
+          if (writesTo(settings, matter.facts.agent) && reachable(conversation)) matter.noteAt = at;
         }
       } else {
         matter.lasted += seconds;
@@ -231,7 +231,8 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Ac
       }
       if (matter.offered && seen.heard.includes(conversation)) matter.read = true;
       // one that was known only by its folder can be written to from now on
-      if (matter.noteAt === null && settings.tell.agent && reachable(conversation)) matter.noteAt = at;
+      const writes = writesTo(settings, matter.facts!.agent);
+      if (matter.noteAt === null && writes && reachable(conversation)) matter.noteAt = at;
 
       if (Math.round(matter.quiet) >= OVER_S) {
         matter.open = false;
@@ -249,15 +250,16 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; actions: Ac
       if (look.state === 'over' && matter.read && matter.noteAt !== null && at - matter.noteAt >= AGAIN_MS) {
         Object.assign(matter, { noteAt: at, read: false, offered: false, back: false });
       }
-      if ((look.state === 'over' || look.state === 'between') && settings.tell.agent && matter.noteAt !== null && !matter.read) {
+      if ((look.state === 'over' || look.state === 'between') && writes && matter.noteAt !== null && !matter.read) {
         notes.push(matter.facts!);
         first ||= !matter.offered;
         matter.offered = true;
       }
       if (settings.tell.next && matter.next === 'not told' && Math.round(matter.lasted) >= NEXT_S) {
         matter.next = 'on its way';
-        const agents: Agents = !reachable(conversation) ? { kind: 'out of reach' }
-          : matter.noteAt === null || !settings.tell.agent ? { kind: 'switched off' }
+        // to an agent that a list leaves out, as to a conversation without an id, no note goes
+        const agents: Agents = !reachable(conversation) || (Array.isArray(settings.tell.agent) && !writes) ? { kind: 'out of reach' }
+          : matter.noteAt === null || !writes ? { kind: 'switched off' }
           : { kind: matter.back ? 'came back' : matter.read ? 'read' : 'not read', at: matter.noteAt };
         memory.words.push({ kind: 'matter', id: matter.id, matter: matter.id, queued: at, facts: matter.facts!, agents });
       }

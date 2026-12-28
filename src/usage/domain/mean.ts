@@ -2,7 +2,8 @@
 import type { Minute, Taker } from '../../shared/domain/forms.ts';
 import { folded, tidy } from './minute.ts';
 
-const keyOf = (t: Taker) => JSON.stringify([t.kind, t.on, t.conversation, t.run, t.kind === 'program' || t.kind === 'container' || t.kind === 'machine' ? t.title : null]);
+// of the two lines of small ones, that of the system has no memory
+const keyOf = (t: Taker) => JSON.stringify([t.kind, t.kind === 'smaller' && t.memory === null, t.on, t.conversation, t.run, t.kind === 'program' || t.kind === 'container' || t.kind === 'machine' ? t.title : null]);
 
 /** null when there is no line. A figure is the mean over the lines that know it; a taker absent from a line took nothing then. */
 export function meanOf(lines: Minute[], at: number | null = null): Minute | null {

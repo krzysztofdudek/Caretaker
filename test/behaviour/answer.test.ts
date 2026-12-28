@@ -3,6 +3,8 @@ import test from 'node:test';
 import type { DiskReading, Minute, Now, Place, Taker } from '../../src/shared/domain/forms.ts';
 import { GB } from '../../src/shared/domain/settings.ts';
 import { answer, typedOf, type About } from '../../src/usage/domain/answer.ts';
+import { meanOf } from '../../src/usage/domain/mean.ts';
+import { folded } from '../../src/usage/domain/minute.ts';
 import { withoutNames } from '../../src/usage/domain/without-names.ts';
 
 const taker = (cpu: number | null, gb: number | null, more: Partial<Taker>): Taker => ({
@@ -148,4 +150,16 @@ test('a project with a place that has no figure says so, and one without a place
   const { text } = ask('--by project', { ...now, disk: { ...disk, places } });
   assert.match(text, /GB +not known +alice\/films$/m);
   assert.match(text, /GB +alice\/import$/m);
+});
+
+test('programs of the system, whose memory nobody may read, are one line', () => {
+  const system = (cpu: number, title: string) => taker(cpu, null, { kind: 'program', title, most: title });
+  const takers = [system(0, 'a'), system(0.05, 'b'), system(0.3, 'busy'), taker(0, 0.01, { kind: 'smaller', programs: 3 })];
+  const { text } = ask('', { ...now, minute: { ...minute, takers }, disk: null });
+  assert.match(text, /0\.3 +not known +busy\n.*3 smaller ones\n +0\.1 +not known +2 programs of the system$/);
+  const lines = folded(takers);
+  assert.deepEqual(lines.map((t) => [t.kind, t.memory === null, t.programs]), [['program', true, 1], ['smaller', false, 3], ['smaller', true, 2]]);
+  assert.deepEqual(folded(lines), lines);
+  const mean = meanOf([{ ...minute, takers: lines }, { ...minute, takers: lines }])!;
+  assert.deepEqual(mean.takers.filter((t) => t.kind === 'smaller').map((t) => [t.memory === null, t.programs]).sort(), [[false, 3], [true, 2]]);
 });

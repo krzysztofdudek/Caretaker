@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `tell.agent` in the settings can be a list of agents, such as `["claude", "codex"]`. Only they get notes, `caretaker check` says nothing about the hooks of the others, and a matter of another agent goes to the next in line.
+
+### Changed
+
+- On a Mac, the programs of the system whose memory nobody may read, and which use under 0.1 core, are one line: "226 programs of the system". Before, each had its own line, in the answer and in the stored minutes.
+
+### Fixed
+
+- When the Node that Caretaker was installed with was gone, `caretaker` ended with an error of the shell. It now says which Node is gone and to run `install/up` again.
+
 ## 0.1.2 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

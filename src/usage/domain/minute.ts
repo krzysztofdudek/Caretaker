@@ -237,17 +237,23 @@ export function minuteOf(counted: Counted): Minute {
 
 const byMost = (a: Taker, b: Taker) => (b.cpu ?? -1) - (a.cpu ?? -1) || (b.memory ?? -1) - (a.memory ?? -1);
 
-/** The programs under 0.1 core and 0.1 GB as one line; `programs` of it is how many lines it holds. */
+/** A program of the system, as on a Mac, whose memory nobody may read, or the line that holds such. */
+const hidden = (t: Taker) => t.memory === null && (t.kind === 'smaller' || (t.kind === 'program' && t.cpu !== null && t.cpu < 0.1));
+const small = (t: Taker) => t.kind === 'smaller' || (t.kind === 'program' && t.cpu !== null && t.memory !== null && t.cpu < 0.1 && t.memory < 0.1 * GB);
+
+/**
+ * The programs under 0.1 core and 0.1 GB as one line, and those of the system, whose memory is not known, as another,
+ * told apart by that; `programs` of each is how many lines it holds.
+ */
 export function folded(all: Taker[]): Taker[] {
-  const small = all.filter((t) => t.kind === 'program' && t.cpu !== null && t.memory !== null && t.cpu < 0.1 && t.memory < 0.1 * GB);
-  const before = all.filter((t) => t.kind === 'smaller');
-  const takers = all.filter((t) => !small.includes(t) && t.kind !== 'smaller');
-  if (small.length || before.length) {
-    const folding = [...small, ...before];
+  const takers = all.filter((t) => !hidden(t) && !small(t));
+  for (const folding of [all.filter((t) => small(t) && !hidden(t)), all.filter(hidden)]) {
+    if (!folding.length) continue;
+    const unread = hidden(folding[0]!);
     takers.push({
       kind: 'smaller', on: null, conversation: null, run: null, title: null, agent: null, project: null, folder: null,
-      cpu: folding.reduce((sum, t) => sum + (t.cpu ?? 0), 0), memory: folding.reduce((sum, t) => sum + (t.memory ?? 0), 0), memory_files: 0,
-      programs: small.length + before.reduce((sum, t) => sum + (t.programs ?? 0), 0), most: null,
+      cpu: folding.reduce((sum, t) => sum + (t.cpu ?? 0), 0), memory: unread ? null : folding.reduce((sum, t) => sum + (t.memory ?? 0), 0), memory_files: 0,
+      programs: folding.reduce((sum, t) => sum + (t.kind === 'smaller' ? t.programs ?? 0 : 1), 0), most: null,
     });
   }
   return takers;

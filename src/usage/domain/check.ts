@@ -65,7 +65,8 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
   for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {
-    if (!seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation${agent === 'codex' ? '; in Codex allow it under /hooks' : ''}.`);
+    const left = Array.isArray(settings.tell.agent) && !settings.tell.agent.includes(agent);
+    if (!left && !seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation${agent === 'codex' ? '; in Codex allow it under /hooks' : ''}.`);
   }
 
   if (wrong.length) return { text: [...wrong, ...also].join('\n'), code: 1 };
