@@ -4,7 +4,7 @@ import { checkSettings, DEFAULTS } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
 import type { Store } from '../../shared/ports/store.ts';
-import { answer, typedOf, type Answer } from '../domain/answer.ts';
+import { answer, DAY_LEAST_MS, typedOf, type Answer } from '../domain/answer.ts';
 import { meanOf } from '../domain/mean.ts';
 import { dayOf, lastDisk, lastMinute, lines, monthOf, since } from './lines.ts';
 
@@ -33,7 +33,7 @@ async function dayBefore(store: Store, reading: DiskReading | null): Promise<Dis
   for (const month of new Set([new Date(then - DAY_MS).toISOString().slice(0, 7), reading.at.slice(0, 7)])) {
     all.push(...lines<DiskReading>(await store.read(`data/disk/${month}.jsonl`)));
   }
-  const older = all.filter((one) => Date.parse(one.at) < Date.parse(reading.at));
+  const older = all.filter((one) => Date.parse(reading.at) - Date.parse(one.at) >= DAY_LEAST_MS);
   return older.sort((a, b) => Math.abs(Date.parse(a.at) - then) - Math.abs(Date.parse(b.at) - then))[0] ?? null;
 }
 

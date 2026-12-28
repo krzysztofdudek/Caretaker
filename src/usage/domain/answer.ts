@@ -24,6 +24,10 @@ const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 /** After this long without a new line the service is taken not to run. */
 const OLD_MS = 3 * 60_000;
 const FIRST_LINE_MS = 10_000;
+/** A younger reading says nothing about a day. */
+export const DAY_LEAST_MS = 12 * 3_600_000;
+/** A place that takes less, and grew by less, is folded. */
+const FOLDED_UNDER = 0.5 * GB;
 
 export function typedOf(words: string[]): Typed {
   const refused = (said: string): Typed => ({ what: 'refused', said });
@@ -158,7 +162,10 @@ function projects(minute: Minute, disk: DiskReading | null): Project[] {
 }
 
 function projectTable(minute: Minute, disk: DiskReading | null): string[] {
-  const rows = projects(minute, disk).map((p) => [figure(p.cpu, 1), inGb(p.memory), p.disk === null ? '' : inGb(p.disk), p.project === null ? 'no project' : line(p.project)]);
+  const rows = projects(minute, disk).map((p) => {
+    const placed = p.project !== null && diskOf(disk, (place) => place.project === p.project) !== undefined;
+    return [figure(p.cpu, 1), inGb(p.memory), placed ? inGb(p.disk) : '', p.project === null ? 'no project' : line(p.project)];
+  });
   for (const t of minute.takers.filter((t) => t.kind === 'not known')) rows.push([figure(t.cpu, 1), inGb(t.memory), '', 'whose: not known']);
   return table(['CORES', 'MEMORY', 'DISK', 'PROJECT'], rows, [5, 7, 7]);
 }
@@ -205,22 +212,31 @@ function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
 function diskText(disk: DiskReading, minute: Minute | null, about: About, name: string): string[] {
   const titles = new Map((minute?.takers ?? []).flatMap((t) => (t.conversation !== null && t.title !== null ? [[t.conversation, t.title] as const] : [])));
   const gb = (bytes: number | null) => figure(bytes === null ? null : bytes / GB, 0);
-  const before = new Map(rowsOf((about.dayAgo?.places ?? []).filter((p) => p.in === 'disk'), titles).flatMap((r) => r.keys.map((key) => [key, r.bytes] as const)));
+  const dayAgo = about.dayAgo && Date.parse(disk.at) - Date.parse(about.dayAgo.at) >= DAY_LEAST_MS ? about.dayAgo : null;
+  const before = new Map(rowsOf((dayAgo?.places ?? []).filter((p) => p.in === 'disk'), titles).flatMap((r) => r.keys.map((key) => [key, r.bytes] as const)));
   const onDisk = rowsOf(disk.places.filter((p) => p.in === 'disk'), titles);
   // a folder that was not there a day ago grew from nothing; one that was there and not read says nothing
-  const change = (row: Row) => {
+  const grown = (row: Row) => {
     const then = before.has(row.keys[0]!) ? before.get(row.keys[0]!)! : 0;
-    if (!about.dayAgo || row.bytes === null || then === null) return '';
-    const by = (row.bytes - then) / GB;
-    return `${by < -0.05 ? '-' : '+'}${Math.abs(by).toFixed(1)} GB`;
+    return !dayAgo || row.bytes === null || then === null ? null : row.bytes - then;
   };
-  const rows = onDisk.map((r) => [inGb(r.bytes), change(r), r.bytes === null ? `${r.where}: ${REASONS[r.why!] ?? line(String(r.why))}` : r.where]);
+  const change = (row: Row) => {
+    const by = grown(row);
+    return by === null ? '' : `${by < -0.05 * GB ? '-' : '+'}${Math.abs(by / GB).toFixed(1)} GB`;
+  };
+  const folded = (all: Row[], grew: (row: Row) => number | null, cell: (row: Row) => string) => {
+    const small = all.filter((r) => r.bytes !== null && r.bytes < FOLDED_UNDER && (grew(r) ?? 0) < FOLDED_UNDER);
+    const rows = all.filter((r) => !small.includes(r)).map((r) => [inGb(r.bytes), cell(r), r.bytes === null ? `${r.where}: ${REASONS[r.why!] ?? line(String(r.why))}` : r.where]);
+    if (small.length) rows.push([inGb(sum(small.map((r) => r.bytes))), '', `${small.length} smaller ${small.length === 1 ? 'one' : 'ones'}`]);
+    return rows;
+  };
+  const rows = folded(onDisk, grown, change);
   const known = onDisk.reduce((so, r) => so + (r.bytes ?? 0), 0);
   const rest = disk.total === null || disk.free === null ? null : disk.total - disk.free - known;
   rows.push([inGb(rest === null || rest < 0 ? null : rest), '', onDisk.some((r) => r.bytes === null) ? 'in no folder that has a figure' : 'in no folder that Caretaker knows']);
-  const memory = rowsOf(disk.places.filter((p) => p.in === 'memory'), titles).map((r) => [inGb(r.bytes), '', r.bytes === null ? `${r.where}: ${REASONS[r.why!]}` : r.where]);
+  const memory = folded(rowsOf(disk.places.filter((p) => p.in === 'memory'), titles), () => null, () => '');
   // both lists share their columns
-  const all = table(['TAKES', 'IN A DAY', 'WHERE'], [...rows, ...memory], [9, 8]);
+  const all = table(['TAKES', dayAgo ? 'IN A DAY' : '', 'WHERE'], [...rows, ...memory], [9, 8]);
   return [
     `${line(name)}, the disk read at ${clock(disk.at, about.zone)}: ${gb(disk.free)} GB free${disk.total === null ? '' : ` of ${gb(disk.total)}`}.`,
     '',
