@@ -55,7 +55,7 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = /^Environment="PATH=(.*)"$/m.exec(c.read(UNIT))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.1\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.0 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.1\.1 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.1\.1 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(UNIT), /^ExecStart="\/.*node[^"]*" .*"\/.*\/program\/src\/caretaker\.ts" --service$/m);
   assert.match(c.called(), /daemon-reload\nsystemctl --user enable caretaker\.service\nsystemctl --user restart caretaker\.service\n/);
