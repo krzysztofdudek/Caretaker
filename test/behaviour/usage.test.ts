@@ -174,7 +174,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.2\.1 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.3\.0 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');

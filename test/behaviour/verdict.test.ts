@@ -92,10 +92,10 @@ test('a temporary file or folder', () => {
 
 test('on a Mac only what is on the list goes', () => {
   const mac = { here: { ...HERE, mac: true }, settings: settings({ temporary_names: ['films-*'] }) };
-  for (const name of ['playwright-artifacts-a1B2c3', 'playwright_chromiumdev_profile-a1B2c3', '.org.chromium.Chromium.a1B2c3', 'com.google.Chrome.a1B2c3', 'scoped_dir12_345', 'films-a1b2c3']) {
+  for (const name of ['playwright-artifacts-a1B2c3', 'playwright_chromiumdev_profile-a1B2c3', '.org.chromium.Chromium.a1B2c3', 'com.google.Chrome.a1B2c3', 'scoped_dir12_345', 'films-a1b2c3', 'films-ab_cdefg', 'films-abcdefgH90']) {
     assert.equal(judge(at(`/private/tmp/${name}`), mac).goes, true, name);
   }
-  for (const name of ['render-1', 'films-order', 'films-a1b2c3d4e5f6g', 'com.apple.films']) assert.match(judge(at(`/private/tmp/${name}`), mac).why, /not on the list/, name);
+  for (const name of ['render-1', 'films-order', 'films-a1b2c3d4e5f6g', 'com.apple.films', 'films-report', 'films-report1', 'films-a1b2c', 'films-a1b2c3d', 'films-a1b2c3d4e', 'playwright-artifacts-abcdef', 'playwright-artifacts-a1B2c3d', 'com.google.Chrome.helper']) assert.match(judge(at(`/private/tmp/${name}`), mac).why, /not on the list/, name);
 });
 
 test('a plugin whose installation did not finish', () => {

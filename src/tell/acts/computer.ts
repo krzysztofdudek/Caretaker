@@ -19,15 +19,28 @@ export function tellComputer(ports: TellPorts, broken: Broken[], minute: Minute,
     }, zone);
     await save(ports.store, COMPUTER, memory);
 
-    for (const word of [...memory.words]) {
-      const key = `computer|${word.id}`;
-      if (settings.then === 'elsewhere') await keep(ports, word, zone);
-      else if (!await deliver(ports, settings.then, key, dated(word.text, word.at, ports.clock.now(), zone), zone)) continue;
-      memory.words = memory.words.filter((one) => one !== word);
-      await save(ports.store, COMPUTER, memory);
-      await settle(ports, key);
-    }
+    await sendAll(ports, memory, settings, zone);
   });
+}
+
+async function sendAll(ports: TellPorts, memory: Computed, settings: Settings, zone: string): Promise<void> {
+  for (const word of [...memory.words]) {
+    const key = `computer|${word.id}`;
+    if (settings.then === 'elsewhere') await keep(ports, word, zone);
+    else if (!await deliver(ports, settings.then, key, dated(word.text, word.at, ports.clock.now(), zone), zone)) continue;
+    memory.words = memory.words.filter((one) => one !== word);
+    await save(ports.store, COMPUTER, memory);
+    await settle(ports, key);
+  }
+}
+
+/** Adds words about the computer and sends at once; what does not arrive is tried again with the next minute. Called in the store's turn. */
+export async function sayToNext(ports: TellPorts, words: Said[], settings: Settings, zone: string): Promise<void> {
+  if (!words.length) return;
+  const memory = await load<Computed>(ports, COMPUTER, newComputed());
+  memory.words.push(...words);
+  await save(ports.store, COMPUTER, memory);
+  await sendAll(ports, memory, settings, zone);
 }
 
 /** Notes whether a computer in `look_at` answered, refused, or said nothing. */

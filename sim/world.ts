@@ -1,7 +1,7 @@
 import { makeApp, type App, type Ports } from '../src/app.ts';
-import type { Agent, Minute } from '../src/shared/domain/forms.ts';
+import type { Agent, Minute, Reading } from '../src/shared/domain/forms.ts';
 import { nameOf } from '../src/shared/domain/name.ts';
-import { GB } from '../src/shared/domain/settings.ts';
+import { GB, type Settings } from '../src/shared/domain/settings.ts';
 import type { Box, Copy, Heap, Pack, Thing } from '../src/tidy/domain/forms.ts';
 import type { Unit } from '../src/jobs/domain/forms.ts';
 import type { Store } from '../src/shared/ports/store.ts';
@@ -24,6 +24,9 @@ import { simulatedComputer } from './ports/usage/computer.ts';
 import { simulatedContainers } from './ports/usage/containers.ts';
 import { simulatedDisk, type SimulatedDisk } from './ports/usage/disk.ts';
 import { simulatedQueue } from './ports/usage/queue.ts';
+import { simulatedCeilings } from './ports/pause/ceilings.ts';
+import { simulatedBrake } from './ports/pause/brake.ts';
+import { simulatedSigns } from './ports/pause/signs.ts';
 import { simulatedRepositories } from './ports/usage/repositories.ts';
 
 /** A conversation of an agent. Without `thread` it runs outside T3 and is known by its session. */
@@ -48,9 +51,20 @@ export type Activity = {
   mounts?: string[];
   /** How many such programs. */
   count?: number;
+  /** What it is by the list of what can be paused, such as `node --test`; with `count`, each of them. */
+  run?: string;
+  /** Why the brake may not stop it, as the computer would say it. */
+  kept?: string;
+  /** One of its programs refuses to stop. */
+  refuses?: boolean;
 };
 
 export type WorldDescription = {
+  /** Which signs may pause; in a world that says nothing, none, and nothing else hangs on them, so no second of the day is looked at. */
+  pause?: Partial<Settings['pause']>;
+  ceilings?: Settings['ceilings'];
+  /** When the computer shows which signs, over what a test sets in `signs.state`. */
+  signs?: ({ from: string; to: string } & Partial<Reading>)[];
   name: string;
   computer: { name: string; cores: number; memoryGb: number; diskGb: number; diskFreeGb: number };
   /** `runs` is what the machine says of itself; `program` is what the host sees of it. */
@@ -133,12 +147,18 @@ export type WorldAsk = {
 export type World = {
   /** The simulated side of what tidying asks and removes; a test changes what is there. */
   tidy: Tidying;
+  /** The simulated side of the signs and the brake. */
+  signs: ReturnType<typeof simulatedSigns>;
+  brake: ReturnType<typeof simulatedBrake>;
   /** The line every result opens with. */
   what: string;
   journal: Move[];
   app: App;
   pace: Pace;
   ports: Ports;
+  queue: ReturnType<typeof simulatedQueue>;
+  /** The groups and their ceilings. */
+  ceilings: ReturnType<typeof simulatedCeilings>;
   /** The time, as HH:MM. */
   time(): string;
   /** What the computer shows now. */
@@ -150,6 +170,8 @@ export type World = {
 };
 
 const START = '08:00';
+/** More turns of the promises than anything in memory takes between two waits. */
+const MOST_TURNS = 20_000;
 const ZONE = 'UTC';
 /** The numbers of the programs: the system's first, Caretaker's, then one for each conversation and activity. */
 const FIRST = 1;
@@ -247,7 +269,10 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       const count = a.count ?? 1;
       const c = a.conversation ? talk(a.conversation) : null;
       for (let i = 0; i < count; i++) {
+        // the brake knows what the world runs; a test changes what it says of one
+        if (brake.state.programs.get(a.number + i)?.started !== a.begins / 1000) brake.state.programs.set(a.number + i, { started: a.begins / 1000, stands: false, no: a.kept ?? null, refuses: a.refuses ?? false });
         programs.push(program(a.number + i, {
+          run: a.run ?? null,
           parent: c && !a.as ? c.number : FIRST, started: a.begins / 1000, name: a.name, script: a.script ?? null, folder: c?.folder ?? null,
           group: groupOf(a), marks: marksOf(a), cpu: spent(a, now) / count, memory: ((a.memoryGb + a.extra - (a.filesGb ?? 0)) * GB) / count,
         }));
@@ -288,6 +313,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   }
   // the simulated sides show what the world is at the moment they are asked
   Object.defineProperty(computer, 'seen', { get: look });
+  computer.fresh = true;
   Object.defineProperty(queue, 'running', {
     get: (): Job[] | null => silent.has('queue') ? null : activities.filter((a) => a.as === 'job' && live(a, clock.now()))
       .map((a) => ({ run: `run${a.number}`, session: talk(a.conversation!).session, project: talk(a.conversation!).project })),
@@ -363,7 +389,22 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   for (const [index, one] of (description.tidy?.threads ?? []).entries()) {
     t3.threads.push({ id: `tidy-${index}`, title: `tidy ${index}`, created: start, settled: false, asks: false, ...one });
   }
-  const ports: Ports = { clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, timers: simulatedTimers(timers, pace),
+  const signs = simulatedSigns({ room: null, idle: null, programs: null, memory_level: null }, pace);
+  if (description.signs) {
+    const set: Reading = { ...signs.state };
+    for (const figure of Object.keys(set) as (keyof Reading)[]) {
+      Object.defineProperty(signs.state, figure, {
+        enumerable: true,
+        get: () => description.signs!.find((one) => one[figure] !== undefined && at(firstDay, one.from) <= clock.now() && clock.now() < at(firstDay, one.to))?.[figure] ?? set[figure],
+        set: (value: never) => { set[figure] = value; },
+      });
+    }
+  }
+  const brake = simulatedBrake(clock, pace);
+  // one group for each conversation, as T3 makes them
+  const ceilings = simulatedCeilings();
+  for (const c of talks.values()) ceilings.make(`app.slice/t3/${c.number}.scope`);
+  const ports: Ports = { signs, brake, ceilings: ceilings.port, clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, timers: simulatedTimers(timers, pace),
       ...tidy,
       here: { home: '/home/alice', mac: false, temporary: ['/tmp'], short: async () => false, free: async () => 100 * GB }, ...real };
   // a day has thousands of stops: the store is read again only after somebody wrote to it
@@ -409,9 +450,8 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
 
   async function restart(): Promise<void> {
     kill();
-    // the wait of the dead one is let go, or the clock would stop at it for nobody
-    const due = clock.due();
-    if (due !== null) clock.set(due);
+    // the waits of the dead one are dropped, or the clock would stop at them for nobody
+    clock.drop();
     await serve();
   }
 
@@ -458,8 +498,11 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   /** The lines the service wrote, held to the description and never to the app's own reckoning. */
   async function checkMinutes(): Promise<void> {
     const file = `data/minutes/${dayOf(clock.now())}.jsonl`;
-    const all = (await ports.store.read(file))?.split('\n').filter(Boolean) ?? [];
-    for (const line of all.slice(checked.get(file) ?? 0)) {
+    // the service only appends to this file, so what was checked stays as it was
+    const text = await ports.store.read(file) ?? '';
+    const fresh = text.slice(checked.get(file) ?? 0, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
+    checked.set(file, text.lastIndexOf('\n') + 1);
+    for (const line of fresh) {
       const minute = JSON.parse(line) as Minute;
       if (Date.parse(minute.at) <= start) continue;
       // no figure stands where a look failed
@@ -476,7 +519,6 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
         if (taker.cpu > most + 0.1) throw new Error(`${taker.conversation} is charged ${taker.cpu} cores at ${minute.at} and never used more than ${most}`);
       }
     }
-    checked.set(file, all.length);
   }
 
   /** Goes on to a moment, stopping at each one the app waits for. A sleep passes with nothing running. */
@@ -490,9 +532,14 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       const held = pace.anyReached();
       const due = clock.due();
       await wrapper(sleep ? Math.min(sleep.to, target) : next);
+      // with two loops the first to wait again says nothing of the other, so each that is woken is waited for
+      const want = clock.asks() + clock.dueBy(sleep ? Math.min(sleep.to, target) : next);
       if (sleep) clock.suspend(Math.min(sleep.to, target));
       else clock.set(next);
-      if (due !== null && due <= clock.now()) await Promise.race([woken, held, failure.promise]);
+      // a real port answers when it does, and then the one who waits again says so
+      if (Object.keys(real).length && due !== null && due <= clock.now()) await Promise.race([woken, held, failure.promise]);
+      // one that ends or is held never waits again, so the turns are counted: nothing outside is waited for, and no time passes
+      for (let turn = 0; turn < MOST_TURNS && !failed && clock.asks() < want; turn++) await null;
       while (reads[0] && reads[0].at <= clock.now()) await run(reads.shift()!.name, lines, true);
       await observe(lines);
     }
@@ -542,11 +589,15 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
 
   return {
     tidy,
+    signs,
+    brake,
     what: `Real: ${Object.keys(real).join(', ') || 'nothing'}. World: ${description.name}, seed ${seed}, first day ${firstDay}.`,
     journal,
     get app() { return app; },
     pace,
     ports,
+    ceilings,
+    queue,
     time: () => hourOf(clock.now()),
     look,
     move,
@@ -584,6 +635,10 @@ async function writePast(store: Store, description: WorldDescription, firstDay: 
     then: { thread: description.next },
     machines: Object.fromEntries(machines.map((m) => [m.name, { address: m.address, program: m.program }])),
     look_at: Object.fromEntries((description.jobs?.shut ?? []).map((one) => [one.name, one.address])),
+    // a world that is not about pausing is not looked at each second
+    pause: { disk_room: 'off', processor: 'off', programs: 'off', ...description.pause },
+    ...(description.ceilings === undefined ? {} : { ceilings: description.ceilings }),
+    ...(description.pause === undefined ? { queue: { out: false }, tell: { pause: false } } : {}),
   }));
   const background = description.activities.filter((a) => !a.conversation && at(firstDay, a.from) <= start);
   const line = (end: number, seconds: number): Minute => ({

@@ -32,6 +32,10 @@ const PROGRAMS_MOST = {
   // stand-ins for systemd, launchd and cron, asked anew by each promise
   'test/contracts/jobs/timers.test.ts': 30,
   'test/contracts/shared/t3.test.ts': 10,
+  // shells and node run the programs that are stopped, thirty `sleep` come while one is stopped, and each hold is a unit of systemd
+  'test/contracts/pause/brake.test.ts': 150,
+  // scopes of the test's own, and systemd's two commands for each promise
+  'test/contracts/pause/ceilings.test.ts': 60,
   // the shell of a command, and the stand-ins for the programs that show a notification
   'test/contracts/tell/person.test.ts': 8,
   'test/contracts/usage/computer.test.ts': 4,
@@ -113,7 +117,7 @@ process.on('exit', () => { for (const child of running) child.kill('SIGKILL'); r
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
 
 function runShare(share) {
-  const child = spawn(process.execPath, ['--test', '--test-isolation=none', '--test-force-exit', `--test-timeout=${TEST_HANGS_MS}`, `--test-reporter=${new URL('reporter.mjs', import.meta.url)}`, ...share.args, ...share.files], { cwd: root, env: { ...process.env, TZ: ZONE, ...watchedBy(LOG) }, stdio: ['ignore', 'pipe', 'pipe'], timeout: RUN_HANGS_MS, killSignal: 'SIGKILL' });
+  const child = spawn(process.execPath, ['--max-semi-space-size=64', '--test', '--test-isolation=none', '--test-force-exit', `--test-timeout=${TEST_HANGS_MS}`, `--test-reporter=${new URL('reporter.mjs', import.meta.url)}`, ...share.args, ...share.files], { cwd: root, env: { ...process.env, TZ: ZONE, ...watchedBy(LOG) }, stdio: ['ignore', 'pipe', 'pipe'], timeout: RUN_HANGS_MS, killSignal: 'SIGKILL' });
   running.add(child);
   let [out, bad] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (part) => { out += part; });

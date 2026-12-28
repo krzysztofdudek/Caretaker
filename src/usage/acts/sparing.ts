@@ -2,7 +2,7 @@
 import type { Store } from '../../shared/ports/store.ts';
 
 /** What says what has been told, or waits to be: without it a full disk would have it all told anew each minute. */
-const HELD = /^data\/(matters\.json|delivery\.json|heard-elsewhere\.json|next\/|ended\.json)/;
+const HELD = /^data\/(matters\.json|delivery\.json|heard-elsewhere\.json|pause-notes\.json|next\/|ended\.json)/;
 const NO_SPACE = ['ENOSPC', 'EDQUOT'];
 
 /** The store of the service. What has no room is left out, and what was told is kept in memory until there is room again. */
@@ -18,7 +18,7 @@ export function sparing(store: Store): Store {
     }
   };
   return {
-    read: async (name) => held.get(name) ?? store.read(name),
+    read: (name) => (held.has(name) ? Promise.resolve(held.get(name)!) : store.read(name)),
     readFrom: (name, from) => store.readFrom(name, from),
     async write(name, text) {
       if (await unlessFull(store.write(name, text))) held.delete(name);

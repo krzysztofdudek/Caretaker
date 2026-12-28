@@ -87,3 +87,52 @@ export type Broken = {
 export type Freeing = { would: number } | { freed: number; at: number } | null;
 
 export type Went = { how: 'ok' | 'failed' | 'put off'; note: string };
+
+/** What can be paused: docs/pausing.md, part 3. `started` is in seconds; `group` is that of a job of the queue only. */
+export type Run = {
+  id: string;
+  conversation: string | null;
+  job: string | null;
+  title: string | null;
+  agent: Agent | null;
+  most: string;
+  programs: { number: number; started: number }[];
+  group: string | null;
+  cores: number;
+};
+
+export type Sign = 'disk_room' | 'processor' | 'programs';
+
+/** A pause; `seconds` is null while the run stands. */
+export type Paused = { run: Run; sign: Sign; value: number; at: number; seconds: number | null; only: 'paused' | 'written down' };
+
+/**
+ * What used the most when a sign found nothing to pause. `name` is a container's or a program's; `runs` are the ids of the
+ * runs in it, the busiest first, and `why` is why none of it could be one.
+ */
+export type Busiest = {
+  kind: 'conversation' | 'job' | 'container' | 'program';
+  name: string | null;
+  title: string | null;
+  agent: Agent | null;
+  most: string | null;
+  runs: string[];
+  why: string | null;
+};
+
+/** A sign that stood and found no run that may be paused; `busiest` is null when the programs could not be looked at. */
+export type Nothing = { sign: Sign; value: number; at: number; only: 'nothing'; busiest: Omit<Busiest, 'runs' | 'why'> | null; why: string | null };
+
+/** A conversation at its ceiling of programs; `top` is the highest program of the agent's with the most below it. */
+export type Reached = { conversation: string; since: number; limit: number; top: { name: string; number: number; below: number } | null };
+
+/** The signs that a computer is about to stand still. A figure that could not be read is null. */
+export type Reading = {
+  /** btrfs: how much of the room for file descriptions is held or promised, and the bytes not given out yet. null without btrfs. */
+  room: { percent: number; unallocated: number } | null;
+  /** The share of the processor that was free since the call before, in percent. */
+  idle: number | null;
+  programs: number | null;
+  /** What a Mac says of its memory; null elsewhere. */
+  memory_level: number | null;
+};

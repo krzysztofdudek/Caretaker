@@ -5,6 +5,11 @@ import { join } from 'node:path';
 import { makeApp, type Ports } from './app.ts';
 import { typed } from './doors/command.ts';
 import { openDoor, type Door } from './doors/http.ts';
+import { linuxBrake } from './pause/adapters/brake/linux.ts';
+import { macBrake } from './pause/adapters/brake/mac.ts';
+import { systemdCeilings } from './pause/adapters/ceilings/systemd.ts';
+import { linuxSigns } from './pause/adapters/signs/linux.ts';
+import { macSigns } from './pause/adapters/signs/mac.ts';
 import { realTimers } from './jobs/adapters/timers/timers.ts';
 import { systemClock } from './shared/adapters/clock/system.ts';
 import { httpOthers } from './shared/adapters/others/http.ts';
@@ -41,6 +46,10 @@ const ports: Ports = {
   disk: localDisk({ home, now: clock.now }),
   person: realPerson(),
   timers: realTimers(),
+  signs: mac ? macSigns() : linuxSigns(),
+  brake: mac ? macBrake({ clock }) : linuxBrake({ clock }),
+  // a Mac allows no ceiling for one conversation
+  ceilings: mac ? { set: async () => null, refused: async () => null, read: async () => null } : systemdCeilings(),
   copies: localCopies({ now: clock.now }),
   files: localFiles(home),
   docker: engine(),
@@ -79,6 +88,7 @@ async function keepDoor(): Promise<never> {
 
 async function serve(): Promise<void> {
   const end = async (code: number) => {
+    await app.end();
     // the helper on a Mac would stay without its service
     await mac?.close();
     process.exit(code);
@@ -94,7 +104,11 @@ async function serve(): Promise<void> {
 
 const words = process.argv.slice(2);
 if (words.length === 1 && words[0] === '--service') await serve();
-else {
+else if (words.length === 1 && words[0] === '--ceilings-off') {
+  // for install/off, once the service is stopped
+  const stay = await app.uncap();
+  if (stay) console.log(`${stay} of Caretaker's ceilings of programs could not be taken off; they last until a restart.`);
+} else {
   const { text, code } = await typed(app, words);
   console.log(text);
   process.exitCode = code;

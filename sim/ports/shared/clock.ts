@@ -3,6 +3,12 @@ import type { Clock } from '../../../src/shared/ports/clock.ts';
 export type SimulatedClock = Clock & {
   /** The earliest moment somebody waits for, or null. */
   due(): number | null;
+  /** Nobody who waits is woken: they were killed. */
+  drop(): void;
+  /** How many wait for a moment up to `at`. */
+  dueBy(at: number): number;
+  /** How often anybody began to wait so far. */
+  asks(): number;
   /** Resolves when somebody next begins to wait. */
   asked(): Promise<void>;
   /** Moves to a moment; whoever waited for one up to it goes on. */
@@ -14,7 +20,7 @@ export type SimulatedClock = Clock & {
 };
 
 export function simulatedClock(start: number): SimulatedClock {
-  let now = start, jumped = 0;
+  let now = start, jumped = 0, asks = 0;
   let next = Promise.withResolvers<void>();
   const waiting: { at: number; done: () => void }[] = [];
   const woke: number[] = [];
@@ -35,11 +41,17 @@ export function simulatedClock(start: number): SimulatedClock {
     },
     wait: (ms) => new Promise((done) => {
       waiting.push({ at: now + ms, done });
+      asks++;
       next.resolve();
       next = Promise.withResolvers<void>();
     }),
     due: () => (waiting.length ? Math.min(...waiting.map((w) => w.at)) : null),
+    drop() {
+      waiting.length = 0;
+    },
     asked: () => next.promise,
+    asks: () => asks,
+    dueBy: (at) => waiting.filter((one) => one.at <= at).length,
     set,
     suspend(until) {
       woke.push(until);

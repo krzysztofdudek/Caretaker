@@ -179,3 +179,20 @@ test('real docker: an image that also has a name of the person is no image of a 
   const all = await engine({ docker: stand.docker, host: `unix://${stand.socket}` }).look();
   assert.deepEqual(all!.map((one) => 'dev' in one && one.dev), [true, false]);
 });
+
+test('real docker: where it counts what is shared many times, or does not say how it keeps it, no size is given', async (t) => {
+  const answers = {
+    ...EMPTY, 'ps ': 'c1', 'container inspect': JSON.stringify([{ Id: 'c1', Name: '/films', Image: 'a', SizeRw: 7, State: { Status: 'exited' }, Config: {} }]),
+    'image ls': 'a', 'image inspect': JSON.stringify([{ Id: 'a', RepoTags: ['films:1'] }]), 'volume ls': 'garden',
+    'system df': JSON.stringify({ Images: [{ ID: 'a', UniqueSize: '2GB' }], Volumes: [{ Name: 'garden', Size: '3GB' }], BuildCache: [{ InUse: 'false', Shared: 'false', Size: '4GB', LastUsedAt: '2031-03-01T00:00:00Z' }] }),
+  };
+  const sizes = async (more: Record<string, string>, without: string[] = []) => {
+    const stand = standIn(t, Object.fromEntries(Object.entries({ ...answers, ...more }).filter(([asked]) => !without.includes(asked))));
+    return (await engine({ docker: stand.docker, host: `unix://${stand.socket}` }).look())!.map((one) => [one.bytes, !!one.unsaid]);
+  };
+  const unsaid = [[null, true], [null, true], [null, true], [null, true]];
+  assert.deepEqual(await sizes({}), [[7, false], [2e9, false], [4e9, false], [3e9, false]]);
+  assert.deepEqual(await sizes({ info: 'native' }), unsaid);
+  assert.deepEqual(await sizes({ info: 'btrfs' }), unsaid);
+  assert.deepEqual(await sizes({}, ['info']), unsaid);
+});

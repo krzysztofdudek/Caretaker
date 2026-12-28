@@ -2,7 +2,7 @@ import type { Look } from '../domain/forms.ts';
 
 export type Computer = {
   /** What runs now. Without `groups` their list is empty. null: it could not look. */
-  look(what: { groups: boolean }): Promise<Look | null>;
+  look(what: { groups: boolean; runs?: string[] }): Promise<Look | null>;
   /** Which system it is, and the program it lacks to look at it; `lacks` is null when it lacks none. */
   about(): Promise<{ system: 'linux' | 'mac'; lacks: string | null }>;
 };

@@ -37,7 +37,7 @@ test('what is wrong is said, and nothing of the file holds', () => {
 test('while the file is damaged the old settings hold, and at a start nobody is told and no door opens', () => {
   const before = settings('{"limits":{"cores":6}}');
   assert.equal(whileDamaged(before), before);
-  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false, jobs: false, disk: false });
+  assert.deepEqual(whileDamaged(null).tell, { agent: false, next: false, jobs: false, disk: false, pause: false });
   assert.equal(whileDamaged(null).door, null);
 });
 
@@ -59,7 +59,7 @@ test('the last address of the header counts, and only a named one is answered', 
 });
 
 test('`tell.agent` is true, false or a list of agents, and a wrong one is named', () => {
-  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true, jobs: true, disk: true });
+  assert.deepEqual(settings('{"tell":{"agent":["claude","codex"]}}').tell, { agent: ['claude', 'codex'], next: true, jobs: true, disk: true, pause: true });
   assert.equal(wrong('{"tell":{"agent":["clause"]}}'), '`tell.agent` holds "clause", which is no agent: claude, codex, copilot, cursor, antigravity');
   assert.equal(wrong('{"tell":{"agent":"claude"}}'), '`tell.agent` must be true, false or a list of agents');
 });
@@ -71,4 +71,18 @@ test('the settings of tidying and jobs: lines left out keep their defaults, and 
   for (const one of ['films', 'a/b-*']) assert.equal(wrong(`{"tidy":{"temporary_names":["${one}"]}}`), '`tidy.temporary_names` must be a list of names with a `*`, such as "films-*"');
   assert.equal(wrong('{"tidy":{"copies":[]}}'), '`tidy.copies` is no setting');
   assert.equal(whileDamaged(null).tidy.list, false);
+});
+
+test('the settings of pausing and of the ceiling: what is left out keeps its default, and `processor` has no "on"', () => {
+  assert.deepEqual(settings('{}').pause, { disk_room: 'log', processor: 'log', programs: 'log', runs: [], room_percent: 85 });
+  assert.deepEqual(settings('{}').ceilings, { programs: null });
+  assert.equal(settings('{"ceilings":{"programs":10000}}').ceilings.programs, 10000);
+  assert.deepEqual(settings('{}').queue, { out: true });
+  const read = settings('{"pause":{"disk_room":"on","runs":["mytool build"]},"ceilings":{"programs":null},"queue":{"out":false},"tell":{"pause":false}}');
+  assert.deepEqual([read.pause.disk_room, read.pause.runs, read.ceilings.programs, read.queue.out, read.tell.pause], ['on', ['mytool build'], null, false, false]);
+  assert.equal(wrong('{"pause":{"processor":"on"}}'), '`pause.processor` must be "off" or "log"');
+  assert.equal(wrong('{"pause":{"disk_room":true}}'), '`pause.disk_room` must be "on", "off" or "log"');
+  assert.equal(wrong('{"ceilings":{"programs":0}}'), '`ceilings.programs` must be a number of 1 or more, or null');
+  const damaged = whileDamaged(null);
+  assert.deepEqual([damaged.pause.disk_room, damaged.pause.processor, damaged.pause.programs, damaged.tell.pause, damaged.queue.out], ['off', 'off', 'off', false, false]);
 });

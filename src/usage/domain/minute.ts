@@ -9,6 +9,8 @@ export type Counted = {
   /** The look with groups that ends the line. */
   look: Look;
   seconds: number;
+  /** From one asking of the containers to the next, which is not quite from one look to the next. */
+  containerSeconds?: number;
   /** When the line ends, in milliseconds since 1970. */
   at: number;
   name: string;
@@ -60,8 +62,60 @@ const said = (p: Program) => {
   return script === null ? p.name : `${p.name} ${script}`;
 };
 
+type Judged = {
+  known: Map<string, Program>;
+  byNumber: Map<number, Program>;
+  above: Map<number, Program>;
+  ownerOf: Map<string, Owner | null>;
+  whole: Wholes;
+  runOf: (p: Program) => string | undefined;
+  /** A group that is a job's or a container's. */
+  elsewhere: (path: string) => boolean;
+};
+
+/** Whether a group belongs whole to one conversation, and to which: docs/architecture.md, part 3. */
+export function wholeGroup(path: string, { known, byNumber, above, ownerOf, whole, runOf, elsewhere }: Judged): { conversation: string; agent: Program | undefined; inside: Program[] } | null {
+  const inside = [...known.values()].filter((p) => p.group !== null && within(p.group, path) && !elsewhere(p.group));
+  const agent = inside.find((p) => {
+    const parent = byNumber.get(p.parent)?.group;
+    return agentOf(p) !== null && !(parent != null && within(parent, path));
+  });
+  const before = whole.get(path);
+  const conversation = (agent && ownerOf.get(programKey(agent))?.conversation) ?? before?.conversation;
+  if (!conversation) return null;
+  const members = before?.conversation === conversation ? before.members : new Set<string>();
+  /** An agent of this conversation stands above it, its marks name it, or it was seen here as its own before. */
+  const own = (p: Program): boolean => {
+    if (runOf(p)) return false;
+    const key = programKey(p), owner = ownerOf.get(key);
+    if (owner && (owner.conversation !== conversation || owner.terminal)) return false;
+    if (members.has(key) || (owner && CONVERSATION_MARKS.some((mark) => p.marks?.[mark]))) return true;
+    const passed = new Set<number>();
+    for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
+      passed.add(q.number);
+      if (agentOf(q) && ownerOf.get(programKey(q))?.conversation === conversation) return true;
+    }
+    return false;
+  };
+  // one stranger splits the group by programs, so that nobody is charged with what another began
+  if (!inside.every(own)) return null;
+  for (const p of inside) members.add(programKey(p));
+  whole.set(path, { conversation, members });
+  return { conversation, agent, inside };
+}
+
+/** The job that it, or what started it, belongs to by its marks. */
+export function jobAbove(p: Program, above: Map<number, Program>): string | undefined {
+  const passed = new Set<number>();
+  for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
+    passed.add(q.number);
+    if (q.marks?.LEASE_RUN) return q.marks.LEASE_RUN;
+  }
+  return undefined;
+}
+
 export function minuteOf(counted: Counted): Minute {
-  const { look, seconds, before, containers, used } = counted;
+  const { look, seconds, containerSeconds = seconds, before, containers, used } = counted;
   const lines = new Map<string, Line>();
   const line = (key: string, more: Partial<Taker> & { kind: Taker['kind'] }): Line => lines.get(key) ?? lines.set(key, {
     on: null, conversation: null, run: null, title: null, agent: null, project: null, folder: null,
@@ -93,7 +147,7 @@ export function minuteOf(counted: Counted): Minute {
     });
     containerLines.set(c.id, to);
     const cpu = gone(c.cpu, before.containers === null ? null : before.containers.get(c.id));
-    add(to, cpu === null ? null : cpu / seconds, c.memory);
+    add(to, cpu === null ? null : cpu / containerSeconds, c.memory);
   }
 
   const containerOf = (group: string | null) => (group === null ? undefined : containers.find((c) => group.includes(c.id)));
@@ -116,45 +170,14 @@ export function minuteOf(counted: Counted): Minute {
   const known = new Map([...[...used.values()].map((e) => e.program), ...look.programs].map((p) => [programKey(p), p]));
   const above = new Map([...known.values()].map((p) => [p.number, p]));
   const covered: { path: string; owner: Owner | null; line: Line }[] = [];
-  /** The job that it, or what started it, belongs to by its marks. */
-  const runOf = (p: Program): string | undefined => {
-    const passed = new Set<number>();
-    for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
-      passed.add(q.number);
-      if (q.marks?.LEASE_RUN) return q.marks.LEASE_RUN;
-    }
-    return undefined;
-  };
+  const runOf = (p: Program) => jobAbove(p, above);
   for (const group of [...look.groups].sort((a, b) => a.path.length - b.path.length)) {
     if (jobOf(group.path) || containerOf(group.path) || covered.some((c) => within(group.path, c.path))) continue;
     // a slice only holds other groups, and one without programs of its own began with nobody
     if (group.path.endsWith('.slice') || !look.programs.some((p) => p.group === group.path)) continue;
-    const inside = [...known.values()].filter((p) => p.group !== null && within(p.group, group.path) && !jobOf(p.group) && !containerOf(p.group));
-    const agent = inside.find((p) => {
-      const parent = byNumber.get(p.parent)?.group;
-      return agentOf(p) !== null && !(parent != null && within(parent, group.path));
-    });
-    const before_ = counted.whole.get(group.path);
-    const conversation = (agent && ownerOf.get(programKey(agent))?.conversation) ?? before_?.conversation;
-    if (!conversation) continue;
-    const members = before_?.conversation === conversation ? before_.members : new Set<string>();
-    /** An agent of this conversation stands above it, its marks name it, or it was seen here as its own before. */
-    const own = (p: Program): boolean => {
-      if (runOf(p)) return false;
-      const key = programKey(p), owner = ownerOf.get(key);
-      if (owner && (owner.conversation !== conversation || owner.terminal)) return false;
-      if (members.has(key) || (owner && CONVERSATION_MARKS.some((mark) => p.marks?.[mark]))) return true;
-      const passed = new Set<number>();
-      for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
-        passed.add(q.number);
-        if (agentOf(q) && ownerOf.get(programKey(q))?.conversation === conversation) return true;
-      }
-      return false;
-    };
-    // one stranger splits the group by programs, so that nobody is charged with what another began
-    if (!inside.every(own)) continue;
-    for (const p of inside) members.add(programKey(p));
-    counted.whole.set(group.path, { conversation, members });
+    const judged = wholeGroup(group.path, { known, byNumber, above, ownerOf, whole: counted.whole, runOf, elsewhere: (path) => !!jobOf(path) || !!containerOf(path) });
+    if (!judged) continue;
+    const { conversation, agent } = judged;
     const to = line(`conversation ${conversation}`, { kind: 'conversation', conversation });
     let cpu = gone(group.cpu, before.groups.get(group.path)), memory = group.memory, files = group.files;
     // what a job's group below it holds has its own line

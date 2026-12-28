@@ -5,7 +5,7 @@ description: Ask Caretaker which conversations, projects and programs take this 
 
 # Caretaker
 
-Caretaker is a service that writes down which conversation of an agent and which project take the computer, writes to an agent that takes too much, and keeps a log of the jobs that run by themselves. It pauses nothing. Once the person said yes, it also removes what is finished and old.
+Caretaker is a service that writes down which conversation of an agent and which project take the computer, writes to an agent that takes too much, and keeps a log of the jobs that run by themselves. It can pause a heavy run of an agent for a moment, and as installed it only writes down what it would have paused. Once the person said yes, it also removes what is finished and old.
 
 ## What takes the computer
 
@@ -38,6 +38,16 @@ End and remove only what you started or made yourself. What belongs to another c
 
 If you go on as before, somebody else hears about it 10 minutes after the note.
 
+## A pause, and the ceiling of programs
+
+```sh
+caretaker pauses                # what was paused, or only written down, with --last 8h or --json
+```
+
+Where the person switched pauses on, a note may say that a command of yours stands still. It goes on by itself in 20 seconds at most, so do not end it. Its limits of time do not stop. When it then fails with "timed out", repeat only what failed, and run fewer things at once.
+
+Where the person set a ceiling of programs, a conversation that reaches it can start nothing more, and commands fail with "Cannot fork" or "Resource temporarily unavailable". Something of yours probably starts itself again and again. End it if you still can, and otherwise tell the person.
+
 ## What could be tidied
 
 ```sh
@@ -46,7 +56,7 @@ caretaker tidy --all      # each one by name, with why
 caretaker tidy --json     # the same, for a program
 ```
 
-The service makes the list once an hour. It covers working copies, temporary files, the scratch folders of ended sessions, old versions of VS Code servers and Copilot, npm's cache and what Docker keeps. It says of each one why it would go or why it stays, and about how much it frees. The sizes are estimates, and Docker's can be several times too high. The first line says when the list was made; something may have changed since.
+The service makes the list once an hour. It covers working copies, temporary files, the scratch folders of ended sessions, old versions of VS Code servers and Copilot, npm's cache and what Docker keeps. It says of each one why it would go or why it stays, and about how much it frees. The sizes are estimates. What Docker holds may say `not known`, because Docker itself counts shared parts many times. The first line says when the list was made; something may have changed since.
 
 Nothing is removed until your person says yes. From the first hour the service only makes the list, and anybody may read it. `caretaker tidy on` is that yes: all of it goes but docker, and once an hour what becomes like it, without asking again. `caretaker tidy on docker` switches Docker on too, because Docker may hold the only copy of something. A working copy takes with it what git ignores there, such as builds and `.env`. `caretaker tidy off` takes the yes back, and `caretaker tidy --last 7d` says what went.
 

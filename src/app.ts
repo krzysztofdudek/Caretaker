@@ -14,10 +14,18 @@ import { troubles as jobTroubles, unasked } from './jobs/acts/troubles.ts';
 import type { Timers } from './jobs/ports/timers.ts';
 import { heardOf, tellComputer } from './tell/acts/computer.ts';
 import { hear } from './tell/acts/hear.ts';
+import { tellFilled, closePauses, tellPause } from './tell/acts/pause.ts';
 import { tell } from './tell/acts/tell.ts';
 import { troubles } from './tell/acts/troubles.ts';
 import { waiting } from './tell/acts/waiting.ts';
 import type { Person } from './tell/ports/person.ts';
+import { braking, takeBack } from './pause/acts/braking.ts';
+import { watches } from './pause/domain/decide.ts';
+import { capped, ceiling, troubles as ceilingTroubles } from './pause/acts/ceiling.ts';
+import type { Ceilings } from './pause/ports/ceilings.ts';
+import { pauses, troubles as pauseTroubles } from './pause/acts/typed.ts';
+import type { Brake } from './pause/ports/brake.ts';
+import type { Signs } from './pause/ports/signs.ts';
 import { ask } from './usage/acts/ask.ts';
 import { check } from './usage/acts/check.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
@@ -36,6 +44,7 @@ export type Ports = {
   clock: Clock; store: Store; t3: T3; others: Others;
   computer: Computer; containers: Containers; queue: Queue; repositories: Repositories; disk: Disk;
   person: Person; timers: Timers;
+  signs: Signs; brake: Brake; ceilings: Ceilings;
   copies: TidyPorts['copies']; files: TidyPorts['files']; docker: TidyPorts['docker']; packages: TidyPorts['packages']; uses: TidyPorts['uses']; remover: Remover;
   /** The computer as tidying needs it. */
   here: Here;
@@ -47,6 +56,10 @@ export type Answer = { text: string; code: number };
 export type App = {
   /** The service. It ends only by a fault. */
   run(): Promise<never>;
+  /** Takes every ceiling of ours off, while no service runs. Gives back how many stay. */
+  uncap(): Promise<number>;
+  /** Lets go what stands paused, before the service ends. */
+  end(): Promise<void>;
   typed(words: string[]): Promise<Answer>;
   /** How a round of tidying went: its line in the log of jobs. */
   tidied(went: Went): Promise<void>;
@@ -80,6 +93,7 @@ export function makeApp(given: Ports, zone: string): App {
     const disk = await lastDisk(ports.store);
     if (!settings.tidy.list) await tidied('off', settings);
     if (minute) await tell(ports, minute, disk, settings, await ports.queue.here(), zone);
+    if (minute) await tellFilled(ports, minute, brakes?.busySince() ?? null, brakes?.freeSince() ?? null, settings, zone);
     await Promise.all(Object.entries(settings.look_at).map(async ([name, address]) => {
       const next = await ports.others.next(address);
       await heardOf(ports, name, Array.isArray(next) ? 'answered' : next === 'shut' ? 'shut' : 'silent');
@@ -108,13 +122,42 @@ export function makeApp(given: Ports, zone: string): App {
   };
   const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold(), zone) });
 
+  let brakes: ReturnType<typeof braking> | null = null;
+
+  const about = async (settings: Settings) => ({ settings, minute: await lastMinute(ports.store, ports.clock.now()) });
+
+  /** After each look: the ceiling of programs, and who hears that one was reached. */
+  const capping = async (measure: ReturnType<typeof measuring>, settings: Settings): Promise<void> => {
+    // after a start with a damaged file the ceilings that stand are left, and none is set
+    // with the programs not measured nobody knows whose a group is: none is set, and ours are taken off
+    const wanted = settings.measure.programs ? settings.ceilings.programs : null;
+    // judging the groups costs at every look, and with no ceiling wanted nothing hangs on it
+    const wholes = wanted === null ? [] : measure.wholes();
+    for (const one of await ceiling(ports, wholes, read ? wanted : undefined)) await tellPause(ports, one, await about(settings), zone);
+  };
+
   return {
+    uncap: async () => {
+      await takeBack(ports, () => ports.queue.in());
+      await ceiling(ports, [], null);
+      return Object.keys(JSON.parse(await ports.store.read('data/ceilings.json') ?? '{}') as object).length;
+    },
+    async end() {
+      await brakes?.end();
+    },
     async run() {
       const measure = measuring(ports);
+      // the newest minute, held here so that the loop of pausing reads no file each second
+      let newest: Minute | null = null;
+      const line: typeof measure.line = async (...given) => {
+        const minute = await measure.line(...given);
+        newest = minute ?? newest;
+        return minute;
+      };
       let settings = await settingsNow();
       const began = ports.clock.now();
       await ports.store.write('data/began', String(began));
-      await measure.line(settings);
+      await line(settings);
       let due = began + FIRST_LINE_MS;
       // the disk is read beside the looks, which go on; what fails there ends the service too
       let failed: { error: unknown } | null = null;
@@ -137,6 +180,41 @@ export function makeApp(given: Ports, zone: string): App {
         if (went.how === 'put off') roundDue = Math.min(roundDue, ports.clock.now() + PUT_OFF_MS);
         await tidied(went, await settingsNow());
       };
+      // one after another, so that taking back never overtakes the asking
+      let asking: Promise<unknown> = Promise.resolve();
+      const ask = (word: () => Promise<boolean>) => {
+        const said = asking.then(word);
+        asking = said.catch(keep);
+        return said.catch(() => {
+          // any fault of it ends the service through `keep` above; here it only was not heard
+          return false;
+        });
+      };
+      // pausing runs beside the looks, and what fails there ends the service too
+      brakes = braking(ports, {
+        runs: () => measure.runs(),
+        busiest: (by) => measure.busiest(by),
+        // no pause waits for the queue to have heard
+        queue: { lets_stand: () => ports.queue.lets_stand(), out: (because) => ask(() => ports.queue.out(because)), in: () => ask(() => ports.queue.in()) },
+        // not waited for: a slow word must not hold up the loop that lets go
+        paused: async (one) => { about(settings).then((known) => tellPause(ports, one, known, zone)).catch(keep); },
+        settings: async () => settings,
+        memoryLeft: async () => {
+          newest ??= await lastMinute(ports.store, ports.clock.now());
+          const computer = newest?.computer;
+          return computer?.memory && computer.memory_left !== null ? (100 * computer.memory_left) / computer.memory : null;
+        },
+        capped: () => capped(ports, measure.wholes()),
+        started: () => { closePauses(ports, settings, zone).catch(keep); },
+      });
+      // with every sign off it ends, and the next minute with one on begins it again
+      let braked = false;
+      const brake = () => {
+        if (braked) return;
+        braked = true;
+        brakes!.run().then(() => { braked = false; }).catch(keep);
+      };
+      brake();
       for (;;) {
         await ports.clock.wait(Math.max(0, Math.min(RHYTHM_MS, due - ports.clock.now())));
         if (failed) throw (failed as { error: unknown }).error;
@@ -144,10 +222,13 @@ export function makeApp(given: Ports, zone: string): App {
         if (slept) woke = ports.clock.now();
         if (!slept && ports.clock.now() < due) {
           if (settings.measure.programs) await measure.look();
+          await capping(measure, settings);
           continue;
         }
         settings = await settingsNow();
-        const minute = await measure.line(settings, slept ? { endedAt: measure.lastLook()! } : {});
+        if (watches(settings)) brake();
+        const minute = await line(settings, slept ? { endedAt: measure.lastLook()! } : {});
+        await capping(measure, settings);
         await telling(minute, settings);
         unlooked += minute?.seconds ?? 0;
         if (!looking) {
@@ -171,8 +252,9 @@ export function makeApp(given: Ports, zone: string): App {
       }
     },
     typed: async (words) => (words[0] === 'jobs' ? jobs(ports, words.slice(1), zone)
+      : words[0] === 'pauses' ? pauses(ports, words.slice(1), zone, (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer')
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
-      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone)], zone) : ask(ports, words, zone)),
+      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports)], zone) : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
     now,
     next,

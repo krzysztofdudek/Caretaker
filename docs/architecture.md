@@ -41,9 +41,9 @@ TypeScript that Node 24 runs directly, no build, no packages in what ships. For 
 | `test/*.mjs` | `test-tool` | runs the tests | |
 | `docs/architecture.md`, `.lawcheck/law.yaml` | `described-law` | the law and the page that explains it | |
 
-`plugin/`, `install/` and `wrapper/` (not built yet) are shell for other programs and have no type.
+`plugin/`, `install/` and `wrapper/` are shell for other programs and have no type.
 
-The areas: `shared`, `usage` (who takes what), `tell` (who is written to), and not built yet `tidy` (what goes) and `jobs` (what runs by itself). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
+The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), and `pause` (what stands for a moment, and ceilings). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
 
 ## 2. The rules
 
@@ -60,11 +60,13 @@ The areas: `shared`, `usage` (who takes what), `tell` (who is written to), and n
 | `tests-start-nothing` | `behaviour-test` | These run at each change, so they have to be quick. |
 | `invented-only` | all of the simulator and the tests but `test-tool` | The repository is public. |
 | `removes-in-one-place` | `adapter`, `adapter-of-time`, `door`, `program` | Removing does the most harm. It stands only in `src/tidy/adapters/remover/remove.ts`, where one reader finds all of it, and in the store, for Caretaker's own files. The rule sees calls of `node:fs` and words of a command in a list, no more. |
+| `pauses-in-one-place` | `adapter`, `adapter-of-time`, `door`, `program` | A program that stays paused is worse than a slow one. Stopping, letting go and ceilings stand only in `src/pause/adapters/brake/` and `src/pause/adapters/ceilings/`, where one reader finds each stop beside its release. The rule sees `process.kill` and the names of signals, group files and systemd's settings in a text, also as `kill -STOP` or `STOP`, no more. |
 | `document-names-the-law` | `described-law` | A type or rule that this page does not explain is loosened by the first person it stops. |
 
 **What the law cannot see,** so a test or a reader looks:
 
-- that nothing is ended, paused or removed but Caretaker's own helpers, files and notes, and what part 8 lets go. An adapter ends only a program that it started itself;
+- that nothing is ended, paused or removed but Caretaker's own helpers, files and notes, and what parts 8 and 9 let go. An adapter ends only a program that it started itself;
+- that each stop has its release first: the contract of `brake` ends the service's side halfway and looks whether the run goes on;
 - that a figure is `null` and not 0 after a failed look: the contract of each port that measures asks it;
 - that a command line is never kept: the contract of `computer` starts a program with an invented password in its arguments, and looks for it in the answer;
 - that the hook and measuring find the same id: both tests read `test/saved/marks.json`;
@@ -145,7 +147,8 @@ type Others = { now(address: string): Promise<Now | null>; next(address: string)
 // src/usage/ports
 type Computer     = { look(what: { groups: boolean }): Promise<Look | null> };
 type Containers   = { running(): Promise<Container[] | null> };
-type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null> };   // here: the command lease is there
+type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null>;   // here: the command lease is there
+                      out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null> };
 type Repositories = { of(folder: string): Promise<{ root: string; project: string } | null> };
 type Disk         = { read(ask: DiskAsk): Promise<DiskReading> };
 // src/tell/ports
@@ -293,7 +296,7 @@ After `caretaker` stands anything a person can type, with the same answer and ex
 
 Then part 11 of the design on a real computer.
 
-## 8. Tidying and jobs (not built yet)
+## 8. Tidying and jobs
 
 The design is [tidying-and-jobs.md](tidying-and-jobs.md).
 
@@ -369,22 +372,83 @@ The adapter of `Uses` is made with `queueWasHere()`, which the round answers fro
 
 ### The simulator
 
-Two worlds beside the old day, so that the builders share none. **`sim/worlds/tidy-day.ts`:** of each kind one that goes, and one for each line of the design's table that keeps it; the yes at 10:00; T3 silent for an hour; T3 names a copy through a link; the time of day jumps a week; a file comes into a copy while its round is held; the service falls during a removal. **`sim/worlds/jobs-day.ts`:** a job that fails once, one that goes on failing, one cut off, a service that falls, one switched off, a night of sleep, a computer that is on and shut.
+Two worlds beside the old day. **`sim/worlds/tidy-day.ts`:** of each kind one that goes, and one for each line of the design's table that keeps it; the yes at 10:00; T3 silent for an hour; T3 names a copy through a link; the time of day jumps a week; a file comes into a copy while its round is held; the service falls during a removal. **`sim/worlds/jobs-day.ts`:** a job that fails once, one that goes on failing, one cut off, a service that falls, one switched off, a night of sleep, a computer that is on and shut.
 
 What must always hold: nothing goes without the yes, nor what the description marks as kept; what went stands in `removed`.
 
 Contracts try git, Docker, npm, systemd and launchd on things the test made itself. No test runs a round on the real home folder.
 
-### Who builds what
-
-Two builders. A step begins when the one before it is on `main`.
-
-| Step | A: tidying | B: jobs |
-|---|---|---|
-| 1 | the new forms, settings and `--help`, for both | `wrapper/job.sh` with its whole test, `install/` |
-| 2 | the ports of `tidy`, `T3.open`, `Clock.passed` | `Timers`, `Others.next`, what is new in the reading of the disk |
-| 3 | `verdict`, the list, `caretaker tidy`; removes nothing, and is of use alone | `own`, `troubles`, `caretaker jobs`, `tellComputer`; of use alone |
-| 4 | `tidy-day`, the round, the yes | `jobs-day`, `check`, the skill's text |
-| 5 | live: the list for some days, then the yes on one Linux | live: beside what was there before |
-
 **Believed, not tried:** that `launchctl print` tells runs and the last code on every macOS; that `docker builder prune` with `--max-used-space` and `until` spares what is younger.
+
+## 9. Pausing and the ceiling
+
+The design is [pausing.md](pausing.md). All files of `src/pause/` have a type already.
+
+**A loop of its own.** `app.run()` starts `braking` beside the looks, as it does the reading of the disk. The minute may wait 10 seconds for others. A fault in it lets everything go and then ends the service.
+
+**The release stands outside the program.** `src/pause/adapters/brake/` copies its small `sh` script into the folder in memory (`$XDG_RUNTIME_DIR/caretaker/`, on a Mac `$TMPDIR/caretaker/`), beside the list. On Linux the script is the `ExecStopPost` of the unit `caretaker-hold-<n>`, started with `systemd-run --user --collect` and `RuntimeMaxSec`, which holds nothing but a `sleep`; the script runs also when the unit was ended by force. On a Mac the script itself waits, detached, and lets go at `TERM` too; the agent of launchd needs `AbandonProcessGroup` for it.
+
+**A line of the list** is `program <number> <start>` or `group <path>`. It is written before the stop. After the last stop the adapter asks whether the unit still runs, and lets go itself when it does not. The start in a `Run` is in seconds, as in a `Look`. The adapter of `brake` alone converts: before it writes a line it asks the system for the start of that number, which has to fit within a second, and writes it as the system gives it, in ticks on Linux. The script compares only that text.
+
+**Locks** are read from `/proc/<number>/fdinfo`, which has a line `lock:` for each. `/proc/locks` names a file by a device that `stat` on btrfs does not give.
+
+**A ceiling is set with `systemctl --user set-property --runtime`.** What is written into the group's file by hand is gone after the next `daemon-reload` or another `set-property`. `set` gives back what it then read, and only that goes into `ceilings.json`.
+
+**What btrfs has not given out** is the size of the file system by `statfs` less `disk_total` of data, metadata and system. The size of the block device misleads.
+
+### Ports
+
+```ts
+// src/shared/domain/forms.ts
+type Run    = { id: string; conversation: string | null; job: string | null; title: string | null; agent: Agent | null; most: string;
+                programs: { number: number; started: number }[]; group: string | null; cores: number };   // group: of a job only. started: seconds
+type Paused = { run: Run; sign: Sign; value: number; at: number; seconds: number | null; only: 'paused' | 'written down' };  // seconds null: it stands
+type Sign   = 'disk_room' | 'processor' | 'programs';
+type Reached = { conversation: string; since: number; limit: number;
+                top: { name: string; number: number; below: number } | null };   // the highest program of the agent's with the most below it
+// src/pause/ports; null: it could not look
+type Signs    = { read(): Promise<{ room: { percent: number; unallocated: number } | null; idle: number | null; programs: number | null;
+                                   memory_level: number | null }> };   // idle: percent since the call before. memory_level: what a Mac says, else null
+type Brake    = { may(run: Run): Promise<{ yes: true } | { no: string } | null>;      // locks, git, installs, shells with job control, other users, what stands already
+                  stop(run: Run, seconds: number): Promise<string | null>;            // the id of the hold; null: one refused, so nothing stands
+                  release(hold: string): Promise<boolean>;                            // false: something of it still stands
+                  holds(): Promise<string[] | null> };                                // also those from before a restart
+type Ceilings = { set(group: string, limit: number | 'none'): Promise<number | 'none' | null>;   // gives back what it then read
+                  refused(group: string): Promise<number | null>;                     // how often a program was refused so far
+                  read(group: string): Promise<number | 'none' | null> };             // 'none': the file says max. null: it could not look
+// src/usage/ports/queue.ts, new
+Queue.out(because: string): Promise<boolean>;  Queue.in(): Promise<boolean>;  Queue.lets_stand(): Promise<boolean | null>;
+```
+
+`Program` gets `run: string | null`, the words of the list that fit, such as `node --test`. The adapter of `computer` reads them from the command line, which is not kept. `most` of a `Run` is this.
+
+**Agreed with the queue:** `out` and `in` type `lease out` and `lease in` without the name of a computer, which means this one, or the group it stands for. `lets_stand` is `true` when `form` in `lease status --json` is 1, `false` with another or none, and `null` when the queue did not answer. Only `true` lets a job be paused.
+
+### How they meet
+
+| Name | Takes | Gives back | When it cannot |
+|---|---|---|---|
+| `measure.runs()` in `usage` | nothing. Looks at the programs anew | `Run[]`, busiest first since the look before, each with a known owner; and the groups that are whole, judged at each look and not only each minute | `null`, and nothing is paused |
+| `wholes()` in `measure` | | `{ group, conversation, programs, top: { name, number, below } \| null }[]` at each look: the groups that belong whole to a conversation now, with the program that has most below it | `null`: no ceiling is set and none is taken off |
+| `decide(memory, seen)` in `pause` | what stands, what rests, the total of the hour, and `{ now, signs, memory_left, runs, settings }`, `memory_left` from the newest minute | the new memory, and what to stop, to release and to ask of the queue. Pure | a sign of `null` begins nothing and releases |
+| `braking(ports, { runs, queue, paused, settings })` in `pause` | those functions, from `app.ts` | the loop; `end()` lets everything go | what was not released is asked for each second, and `troubles()` says it |
+| `tellPause(ports, paused \| reached, { settings, minute }, zone)` in `tell` | one pause, at its beginning and its end, or a ceiling that was reached; the newest minute says who the conversation is. The app does not wait for it | nothing. Writes the note, or keeps it true until it is read, the closing one too. Of a ceiling of programs the next in line hears at once | tries again with the next minute |
+| `tellFilled(minute, since, settings, zone)` in `tell` | the newest minute, once a minute, and since when the `processor` sign stands, or `null` when it is over, not known or `"off"` | nothing. When the busiest taker is of the kind `container`, the next in line hears it; one of a job is of the kind `job` already | keeps the word for the next minute |
+
+`tellPause` and `tell` write one file for each conversation, so both go through `inTurn` and one act. Before `tellPause` takes an old note out of `heard/`, it marks its matters as read, or `judge` never learns of it.
+
+| File | What |
+|---|---|
+| `data/pauses/<month>.jsonl` | a `Paused` for each that ended or was only written down, without `programs` |
+| `data/ceilings.json` | the groups that have a ceiling of ours, what was read back, and the value from before, each a number or `none`. A group that is gone goes from it |
+| `data/pause-notes.json` | which run or ceiling has a note, whether it was read, and which series of pauses the next in line heard of |
+| the folder in memory | the script, and one list for each hold |
+
+### The simulator and the contracts
+
+**`sim/worlds/tight-day.ts`:** an hour for each sign, each line of the design's part 3 and each word of its parts 5 and 6; sleep and a fall of the service while a run stands.
+
+What must always hold: nothing stands longer than 20 seconds of waking time, nor again within 20; nothing stands that the description marks as never; no run has more than two notes that were read; at the end of the day nothing stands.
+
+That a program really stops and goes on, under each kind of shell, is the contract of `brake`.
+

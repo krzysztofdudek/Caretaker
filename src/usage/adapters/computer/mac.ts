@@ -10,7 +10,7 @@ import type { Computer } from '../../ports/computer.ts';
 import { programs as tools } from '../disk/run.ts';
 import { MARKS } from './linux.ts';
 
-type Told = Pick<Program, 'name' | 'script'>;
+type Told = Pick<Program, 'name' | 'script' | 'run'>;
 type Found = Omit<Program, 'name' | 'script' | 'group'> & { path: string | null; comm: string; argv?: string[] | null };
 type Answer = { programs: Found[]; computer: { cpu: number | null; memory: number | null; memory_used: number | null; memory_left: number | null; machine: boolean | null } };
 
@@ -78,7 +78,7 @@ export function macComputer({ clock }: { clock: Clock }): MacComputer {
       await ended;
     },
     about: async () => ({ system: 'mac', lacks: (await tools(AbortSignal.timeout(10_000))).python ? null : 'python3' }),
-    async look() {
+    async look({ runs = [] }) {
       // one question at a time: the helper answers them in turn
       const answer = looking.then(() => ask(AbortSignal.timeout(10_000)));
       looking = answer;
@@ -88,7 +88,7 @@ export function macComputer({ clock }: { clock: Clock }): MacComputer {
       const list = found.programs.map(({ path: file, comm, argv, ...one }): Program => {
         const key = `${one.number}:${one.started}:${file}`;
         const told = argv === undefined ? known.get(key) : undefined;
-        const name = told ?? commandOf(argv?.length ? argv : [file ?? comm], file);
+        const name = told ?? commandOf(argv?.length ? argv : [file ?? comm], file, runs);
         seen.set(key, name);
         return { ...one, ...name, group: null };
       });

@@ -31,6 +31,10 @@ if [ -f "$unit" ] && ! foreign "$unit"; then
 fi
 if [ -f "$program/.caretaker" ]; then
   launcher=$(sed -n "s/^$mark: //p" "$program/.caretaker")
+  # now that no service sets them anew
+  if [ -n "$launcher" ] && ! foreign "$launcher"; then
+    "$launcher" --ceilings-off || say "Caretaker's ceilings of programs could not be taken off; they last until a restart."
+  fi
   [ -n "$launcher" ] && ! foreign "$launcher" && rm -f "$launcher"
   rm -rf "$program" "$wrapper" "$oma/cache" "$oma/data/notes" "$oma/data/notes-taken"
 fi

@@ -4,11 +4,15 @@ export const KINDS = ['copies', 'temporary', 'scratch', 'versions', 'caches', 'd
 export type Kind = (typeof KINDS)[number];
 
 /** One line of the list. */
-export type Entry = { id: string; kind: Kind; name: string; bytes: number | null; goes: boolean; why: string };
+export type Entry = { id: string; kind: Kind; name: string; bytes: number | null; goes: boolean; why: string; unsaid?: true };
 
 // What an adapter tells of a thing that might go. Every fact is null where it could not be read.
 
-type Facts = { id: string; name: string; bytes: number | null };
+type Facts = {
+  id: string; name: string; bytes: number | null;
+  /** Docker's own count of it would be many times too high, so none is given. */
+  unsaid?: true;
+};
 
 /** A repository inside something that would go, with what it holds that is nowhere else. */
 export type Holding = { folder: string; holds: string };

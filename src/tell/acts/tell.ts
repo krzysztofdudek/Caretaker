@@ -2,9 +2,11 @@ import type { DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import { arrived, judge, newMemory, type Action, type Memory, type Word } from '../domain/judge.ts';
-import { dated, moment, noteText, wordText } from '../domain/words.ts';
+import { drop, newPauseNotes, waiting, type PauseNotes } from '../domain/pause.ts';
+import { dated, moment, wordText } from '../domain/words.ts';
 import { deliver, settle } from './deliver.ts';
-import { DELIVERY, inTurn, load, MATTERS, noDelivery, save, WAITING, type Delivery, type Kept, type TellPorts } from './kept.ts';
+import { DELIVERY, inTurn, load, MATTERS, noDelivery, PAUSES, save, WAITING, type Delivery, type Kept, type TellPorts } from './kept.ts';
+import { unread, writeNotes } from './notes.ts';
 import { sweep } from './waiting.ts';
 
 type Note = Extract<Action, { kind: 'note' }>;
@@ -19,23 +21,16 @@ export function tell(ports: TellPorts, minute: Minute, disk: DiskReading | null,
     const judged = judge(before, { minute, disk, heard: conversations.filter((one) => heard.has(nameOf(one))), settings, lease });
     let { memory } = judged;
 
-    const notes = judged.actions.filter((action): action is Note => action.kind === 'note');
-    const taken: string[] = [];
-    // Moved away first, so that the hook cannot take it while it is changed. An older note that was heard is no sign of a
-    // new matter, so it goes before the matter is remembered as written.
-    for (const note of notes) {
-      const name = nameOf(note.conversation);
-      if (await store.move(`data/notes/${name}`, `data/notes-taken/${name}`)) taken.push(name);
-      if (note.first) await store.remove(`data/heard/${name}`);
-    }
-    await save(store, MATTERS, memory);
-    const heardSince = new Set(await store.list('data/heard'));
-    for (const note of notes) {
-      const name = nameOf(note.conversation);
-      if (!heardSince.has(name)) await store.write(`data/notes/${name}`, noteText(note.facts, zone));
-    }
-    for (const name of taken) await store.remove(`data/notes-taken/${name}`);
-    for (const action of judged.actions) if (action.kind === 'take back') await store.remove(`data/notes/${nameOf(action.conversation)}`);
+    const notes = new Map(judged.actions.filter((action): action is Note => action.kind === 'note').map((note) => [note.conversation, note]));
+    const back = judged.actions.flatMap((action) => (action.kind === 'take back' ? [action.conversation] : []));
+    const pauses = drop(await load<PauseNotes>(ports, PAUSES, newPauseNotes()), ports.clock.now());
+    // a note that waits about a pause is written anew each minute, or the hook takes it for old news
+    const wanted = [...new Set([...notes.keys(), ...back, ...waiting(pauses)])].map((conversation) => ({
+      conversation,
+      limits: notes.get(conversation)?.facts ?? (back.includes(conversation) ? [] : unread(memory, conversation)),
+      first: notes.get(conversation)?.first ?? false,
+    }));
+    await writeNotes(ports, wanted, pauses, settings, zone, () => save(store, MATTERS, memory));
 
     await forget(ports, memory);
     for (const word of memory.words) {

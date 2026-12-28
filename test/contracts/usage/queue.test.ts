@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -15,7 +15,7 @@ const jobs: Job[] = [
   { run: 'b2', session: null, project: null },
 ];
 
-type Rig = { queue: Queue; state: (now: 'jobs' | 'none' | 'silent' | 'absent') => Promise<void> };
+type Rig = { queue: Queue; state: (now: 'jobs' | 'none' | 'silent' | 'absent' | 'another form') => Promise<void>; asked: () => Promise<string[]> };
 
 const suite = (it: Case<Rig>) => {
   test(...it('each job has its run, and its session and project or null', async ({ queue, state }) => {
@@ -32,6 +32,22 @@ const suite = (it: Case<Rig>) => {
     assert.equal(await queue.here(), true);
     assert.equal(await queue.jobs(), null);
   }));
+  test(...it('it asks to let nothing begin, and takes back only its own', async ({ queue, state, asked }) => {
+    await state('none');
+    assert.equal(await queue.out('the memory of this computer is short'), true);
+    assert.equal(await queue.in(), true);
+    assert.deepEqual(await asked(), ['out the memory of this computer is short', 'in']);
+  }));
+  test(...it('a job lives that stands still only where the queue says so with the form 1', async ({ queue, state }) => {
+    await state('none');
+    assert.equal(await queue.lets_stand(), true);
+    await state('another form');
+    assert.equal(await queue.lets_stand(), false);
+    await state('silent');
+    assert.deepEqual([await queue.lets_stand(), await queue.out('a reason'), await queue.in()], [null, false, false]);
+    await state('absent');
+    assert.deepEqual([await queue.lets_stand(), await queue.out('a reason'), await queue.in()], [null, false, false]);
+  }));
   test(...it('where lease is not there, it could not ask', async ({ queue, state }) => {
     await state('absent');
     assert.equal(await queue.here(), false);
@@ -45,13 +61,16 @@ contract('simulated', 'queue', () => {
     queue,
     state: async (now) => {
       queue.installed = now !== 'absent';
-      queue.running = now === 'jobs' ? jobs : now === 'none' ? [] : null;
+      queue.form = now === 'another form' ? 2 : 1;
+      queue.running = now === 'jobs' ? jobs : now === 'silent' ? null : [];
     },
+    asked: async () => queue.done,
   };
 }, suite);
 
 // what `lease status --json` says, with invented jobs
 const status = {
+  form: 1,
   groups: [{ name: 'Attic', runs: [{ number: 1, project: 'alice/films', title: 'Films in order' }, { number: 7, project: 'alice/garden' }] }],
   own: [{ number: '1', run: 'a1', session: 's-1', command: 'deploy --password=invented-password' }, { number: '2', run: 'b2', session: null }],
 };
@@ -60,12 +79,18 @@ contract('real', 'queue', async (t: TestContext) => {
   const folder = await mkdtemp(join(tmpdir(), 'caretaker-queue-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const command = join(folder, 'lease');
+  const log = join(folder, 'asked');
   return {
     queue: leaseQueue({ command }),
+    async asked() {
+      // the words as the stand-in got them, without what never changes
+      return (await readFile(log, 'utf8')).trim().split('\n').map((line) => line.replace(/^out --because (.*) --as caretaker --for 10m$/, 'out $1').replace(/^in --as caretaker$/, 'in'));
+    },
     state: async (now) => {
-      if (now === 'absent') return;
-      const says = (answer: object) => `#!/bin/sh\ncat <<'END'\n${JSON.stringify(answer)}\nEND\n`;
-      const script = now === 'jobs' ? says(status) : now === 'none' ? says({ groups: [{ runs: [] }], own: [] }) : '#!/bin/sh\nexit 1\n';
+      if (now === 'absent') return rm(command, { force: true });
+      const says = (answer: object) => `#!/bin/sh\nif [ "$1" != status ]; then echo "$*" >>'${log}'; exit 0; fi\ncat <<'END'\n${JSON.stringify(answer)}\nEND\n`;
+      const none = { form: now === 'another form' ? 2 : 1, groups: [{ runs: [] }], own: [] };
+      const script = now === 'jobs' ? says(status) : now === 'silent' ? '#!/bin/sh\nexit 1\n' : says(none);
       await writeFile(command, script, { mode: 0o700 });
     },
   };

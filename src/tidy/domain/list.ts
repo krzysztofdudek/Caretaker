@@ -35,7 +35,7 @@ export function listText(list: List, when: string, all: boolean, yes: Kind[]): s
   const goes = list.entries.filter((one) => one.goes);
   const known = goes.reduce((sum, one) => sum + (one.bytes ?? 0), 0);
   const state = yes.length ? `Once an hour these go: ${yes.join(', ')}.` : 'Nothing is removed: nobody has switched it on.';
-  const out = [`${clean(list.name)}, the list of ${when}. ${state}${goes.length ? ` This would go, about ${size(known)}:` : ' Nothing would go.'}`];
+  const out = [`${clean(list.name)}, the list of ${when}. ${state}${goes.length ? ` This would go${goes.every((one) => one.bytes === null) ? '' : `, about ${size(known)}`}:` : ' Nothing would go.'}`];
   if (goes.length) {
     out.push('', line('FREES', 'KIND', 'WHAT'));
     for (const kind of KINDS) {
@@ -60,6 +60,10 @@ export function listText(list: List, when: string, all: boolean, yes: Kind[]): s
     out.push('', '`caretaker tidy on` lets all of it go but docker, and once an hour what becomes like it, without asking again.',
       'Docker may hold the only copy of something: `caretaker tidy on docker` switches it on too.');
   }
-  if (goes.length) out.push('', 'A working copy takes with it what git ignores there, such as builds and .env.', 'The sizes are estimates, and those of Docker can be several times too high.');
+  if (goes.length) out.push('', 'A working copy takes with it what git ignores there, such as builds and .env.', 'The sizes are estimates.');
+  if (list.entries.some((one) => one.unsaid)) {
+    out.push('', 'Docker here keeps a whole copy of what is shared, or does not say how it keeps it, and its own count can be many times too high.',
+      'So what it holds says “not known” and is in no sum. After a round, what really came free is known.');
+  }
   return out.join('\n');
 }

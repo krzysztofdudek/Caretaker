@@ -4,13 +4,15 @@ When many agents work at once, the computer does not choke, and nobody has to lo
 
 1. It writes down all the time which conversation of an agent, and which project, takes processor, memory and disk, and answers "what takes my computer".
 2. It writes to the agent that takes too much, once. A person hears only when that did not help.
-3. It removes what is finished and old, once the person said yes, and keeps a log of what runs by itself (not built yet). Both have a page of their own: [tidying-and-jobs.md](tidying-and-jobs.md).
+3. It removes what is finished and old, once the person said yes, and keeps a log of what runs by itself. Both have a page of their own: [tidying-and-jobs.md](tidying-and-jobs.md).
 
-It pauses nothing. It ends and removes only what that page names, and until the yes nothing that is not its own.
+It ends and removes only what that page names, and until the yes nothing that is not its own.
+
+Before the computer stands still, it pauses the heaviest run of an agent for 20 seconds at most, and the agent reads that a red result may come from this. On Linux one conversation can also get a ceiling of programs. As installed, pauses are only written down and no ceiling is set. (Not built yet: the Mac side of pausing.) It ends no work. A pause does not help against short memory, and a Mac allows no ceiling. All of it: [pausing.md](pausing.md).
 
 How it is put together: [architecture.md](architecture.md).
 
-**Later:** pausing the heaviest work · ceilings for each conversation · agents that stand · guards.
+**Later:** agents that stand · guards.
 
 In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
 
@@ -95,7 +97,7 @@ Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among
 | `caretaker --by project` | the same, one line for each project |
 | `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. Only now, so not with `--last` |
 | `--json` with any of them | the form of part 8 |
-| `caretaker tidy`, `caretaker jobs` (not built yet) | [the page of the second piece](tidying-and-jobs.md) |
+| `caretaker tidy`, `caretaker jobs` | [the page of the second piece](tidying-and-jobs.md) |
 | `caretaker --help` | these lines |
 
 ```
@@ -137,7 +139,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.2.1 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.3.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -152,7 +154,7 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 | disk | The disk was last read at 09:05. |
 | the next in line | Nobody can be told on this computer: set `then`, or switch `tell.next` off. |
 | a word on its way | "Desk" has not been reached since 14:40: no open T3 thread has that title. |
-| tidying (not built yet) | config/tidy.json cannot be read, so nothing is removed. · T3 has not answered since 13:20, so no working copy and no scratch goes. |
+| tidying | config/tidy.json cannot be read, so nothing is removed. · T3 has not answered since 13:20, so no working copy and no scratch goes. |
 | jobs | systemd has not answered since 13:20. What runs by itself is not looked after. |
 | elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
 
@@ -172,7 +174,7 @@ One **matter** is one conversation and one thing. Only what the agent itself run
 |---|---|
 | at once | A note waits for the agent. |
 | the agent runs its next command | The agent reads the note. |
-| 10 minutes later it is not over, read or not | The next in line hears it, once. Of the disk they hear in the word about the computer's disk, which names the conversations ([part 9 there](tidying-and-jobs.md), not built yet; until then as of the others). |
+| 10 minutes later it is not over, read or not | The next in line hears it, once. Of the disk they hear in the word about the computer's disk, which names the conversations ([part 9 there](tidying-and-jobs.md)). |
 | it is over before the note was read | The note is taken back. |
 | it is over, and the next in line heard of it | The next in line hears that too, once. |
 | it comes back within 6 hours of a note that was read | The same matter: no second note. The next in line hears it after 10 minutes, unless they have heard of it already. |
@@ -250,7 +252,7 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
 }
 ```
 
-(Not built yet:) `limits.disk_low_gb` 25, `tell.jobs` and `tell.disk` true, and `tidy` and `jobs` as their page says.
+Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as their page says.
 
 `name` is the computer's own name when left out. `tell.agent` may also be a list, `["claude", "codex"]`: then only those are written to, `check` says nothing about the hooks of others, and a matter of another agent goes to the next in line, who reads that no note can reach it. The file is read every minute. When it is damaged, the settings from before hold; at a start with a damaged file Caretaker measures, tells nobody and opens no door.
 
@@ -288,15 +290,15 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.2.1 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.2.1 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.3.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.3.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
 
-(Not built yet:) while a timer, an agent of launchd or the person's cron starts a job through `caretaker run`, `install/off` changes nothing, names those jobs and ends with 1, because they would stop with it.
+While a timer, an agent of launchd or the person's cron starts a job through `caretaker run`, `install/off` changes nothing, names those jobs and ends with 1, because they would stop with it.
 
-`install/off` stops the service and removes it, the command, `program`, `cache` and the notes that wait. It says: "Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker." The agent's own program adds and removes the plugin.
+`install/off` stops the service and removes it, the command, `program`, `cache` the notes that wait and the ceilings of programs that Caretaker set. It says: "Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker." The agent's own program adds and removes the plugin.
 
 ## 10. When something goes wrong
 

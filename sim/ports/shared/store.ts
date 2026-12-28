@@ -16,7 +16,8 @@ export function simulatedStore(pace?: Pace): SimulatedStore {
   return {
     files,
     done,
-    read: async (name) => files.get(storeName(name)) ?? null,
+    // a name that leads out still rejects, and a day has so many reads that one more promise each counts
+    read: (name) => new Promise((resolve) => resolve(files.get(storeName(name)) ?? null)),
     async readFrom(name, from) {
       const text = files.get(storeName(name));
       if (text === undefined) return null;

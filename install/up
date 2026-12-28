@@ -90,6 +90,8 @@ if [ "$system" = Darwin ]; then
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(xml "$path")</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <!-- what stops a paused run from staying stopped outlives the service -->
+  <key>AbandonProcessGroup</key><true/>
   <key>StandardErrorPath</key><string>$(xml "$oma/data/service.log")</string>
 </dict></plist>
 PLIST

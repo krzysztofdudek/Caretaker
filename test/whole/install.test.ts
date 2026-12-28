@@ -74,7 +74,7 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.2\.1 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.2\.1 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.3\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.3\.0 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -84,8 +84,11 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal((await c.run('install/check')).code, 0);
   c.write('.oma/caretaker/data/notes/a1', 'words');
 
+  // a ceiling of ours that a fall left behind, on a group that is gone by now
+  c.write('.oma/caretaker/data/ceilings.json', '{"user.slice/gone.scope":{"limit":200,"before":"none","wanted":200,"refused":0,"reached":false}}');
   const off = await c.run('install/off');
   assert.equal(off.stdout, 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.\n');
+  if (HERE === 'Linux') assert.equal(c.read('.oma/caretaker/data/ceilings.json'), '{}');
   assert.match(c.called(), SERVICE.stopped);
   assert.deepEqual([c.has(SERVICE.unit), c.has('.local/bin/caretaker'), c.has('.oma/caretaker/program'), c.has('.oma/caretaker/data/notes')], [false, false, false, false]);
   assert.ok(c.has('.oma/caretaker/config/settings.json') && c.has('.oma/caretaker/data/minutes'));

@@ -108,7 +108,7 @@ const capital = (text: string, place: number) => (place === 0 ? text : text.repl
 const program = (broken: Broken) => broken.state === 'down' || broken.state === 'falls';
 
 function begins(broken: Broken, names: boolean, now: number, zone: string, place: number): string {
-  const day = (at: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'short' }).format(at);
+  const day = (at: number) => moment(at, zone, true).slice(0, -6);
   const since = `${broken.least ? 'at least ' : ''}${moment(broken.since, zone, day(broken.since) !== day(now))}`;
   if (broken.state === 'silent') return `${names ? clean(broken.job) : 'another computer'} is on, but its Caretaker has not answered since ${since}.`;
   const name = names ? clean(broken.job) : null;

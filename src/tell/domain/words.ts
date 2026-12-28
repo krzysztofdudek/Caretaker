@@ -4,8 +4,13 @@ import type { Facts, Word } from './judge.ts';
 // Titles and names of programs are other people's text.
 export const clean = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 120);
 
+// making one costs far more than using it
+const clocks = new Map<string, Intl.DateTimeFormat>();
+const clockOf = (zone: string) => clocks.get(zone)
+  ?? clocks.set(zone, new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })).get(zone)!;
+
 export function moment(at: number, zone: string, day: boolean): string {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+  const parts = clockOf(zone).formatToParts(at);
   const part = (type: string) => parts.find((one) => one.type === type)!.value;
   return `${day ? `${part('day')} ${part('month')} ` : ''}${part('hour')}:${part('minute')}`;
 }

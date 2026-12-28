@@ -12,6 +12,7 @@ export const HEARD_ELSEWHERE = 'data/heard-elsewhere.json';
 export const ASKED = 'data/asked';
 export const WAITING = 'data/next';
 export const COMPUTER = 'data/computer-matters.json';
+export const PAUSES = 'data/pause-notes.json';
 
 /** A word for the next in line while it waits for another computer to ask. */
 export type Kept = { id: string; at: string; since: string; text: string; bare: string; over: string | null; once?: true };

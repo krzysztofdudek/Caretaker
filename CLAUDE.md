@@ -6,5 +6,6 @@
 - This repository is public. No real name of a computer, a client, a private project or a person, no address, no key and no path of somebody's disk stands in a file, a test or a commit message. Examples are invented.
 - Everything in it is in English. TypeScript that Node 24 runs directly, no packages.
 - Comments only for what the code cannot say. No signature of an AI in a commit.
-- It never guesses: what was not measured is `null`. It pauses nothing. It ends and removes only what `docs/tidying-and-jobs.md` names, after the person's yes; when it does not know, it leaves it.
+- It never guesses: what was not measured is `null`. It pauses only what `docs/pausing.md` names, and always lets it go. It ends and removes only what `docs/tidying-and-jobs.md` names, after the person's yes; when it does not know, it leaves it.
 - A test or a trial works in a folder of its own (`mktemp -d`) and removes it when it ends, also when it fails. Often that folder lies in memory.
+- Where the queue `lease` is, whole suites go through it: `lease cpu -- npm test` for the quick one, and before a release `lease cpu --system linux -- npm run test:all` and the same with `macos`. Its settings are in `lease.json`.

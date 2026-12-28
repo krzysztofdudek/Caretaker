@@ -154,13 +154,19 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
     return null;
   }
 
+  const unsaid = (one: Box): Box => one.what === 'builds'
+    ? { ...one, bytes: null, unsaid: true, total: null, records: one.records.map((record) => ({ ...record, bytes: null })) }
+    : { ...one, bytes: null, unsaid: true };
+
   async function boxes(at: string): Promise<Box[] | null> {
     const containerIds = await ask(at, ['ps', '--all', '--no-trunc', '--quiet']);
     const imageIds = await ask(at, ['image', 'ls', '--no-trunc', '--quiet']);
     const df = await usageOf(at);
     const driver = await ask(at, ['info', '--format', '{{.Driver}}']);
     const volumes = await ask(at, ['volume', 'ls', '--quiet', '--filter', 'dangling=true']);
-    if (containerIds === null || imageIds === null || df === null || driver === null || volumes === null) return null;
+    if (containerIds === null || imageIds === null || df === null || volumes === null) return null;
+    // these keep a whole copy of what is shared, and count it again for each that shares it
+    const copies = driver === null || ['native', 'btrfs'].includes(driver.trim());
     const containers = await inspect(at, 'container', lines(containerIds));
     const images = await inspect(at, 'image', [...new Set(lines(imageIds))]);
     if (!containers || !images) return null;
@@ -174,11 +180,11 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
       const records = cache.filter((one) => String(one.InUse) === 'false' && String(one.Shared) === 'false').map((one) => ({ bytes: size(one.Size), used: time(one.LastUsedAt ?? one.CreatedAt) }));
       const total = cache.reduce<number | null>((sum, one) => (sum === null || size(one.Size) === null ? null : sum + size(one.Size)!), 0);
       const known = records.every((one) => one.bytes !== null);
-      all.push({ kind: 'caches', what: 'builds', id: 'docker:builds', name: 'build cache', bytes: known ? records.reduce((sum, one) => sum + one.bytes!, 0) : null, records, total, keep: null, counted: ['native', 'btrfs'].includes(driver.trim()) });
+      all.push({ kind: 'caches', what: 'builds', id: 'docker:builds', name: 'build cache', bytes: known ? records.reduce((sum, one) => sum + one.bytes!, 0) : null, records, total, keep: null, counted: copies });
     }
     const listed = new Map<string, number | null>((usage.Volumes ?? []).map((one: any) => [one.Name, size(one.Size)]));
     for (const name of lines(volumes)) all.push({ kind: 'docker', what: 'volume', id: name, name, bytes: listed.get(name) ?? null });
-    return all;
+    return copies ? all.map(unsaid) : all;
   }
 
   /** One thing by itself, without the adding up of all of the disk. */
@@ -190,10 +196,12 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
     }
     const found = (await inspect(at, one.what, [one.id]))?.[0];
     if (!found) return null;
-    if (one.what === 'container') return container(at, found);
+    // what the look said of its size holds, and so does its word that none is given
+    const size = { bytes: one.bytes, ...(one.unsaid ? { unsaid: true as const } : {}) };
+    if (one.what === 'container') return { ...await container(at, found), ...size };
     const ids = await ask(at, ['ps', '--all', '--no-trunc', '--quiet']);
     const containers = ids === null ? null : await inspect(at, 'container', lines(ids));
-    return containers && image(found, containers, one.bytes);
+    return containers && { ...image(found, containers, one.bytes), ...size };
   }
 
   async function look(): Promise<Box[] | null> {

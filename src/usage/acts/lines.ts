@@ -14,6 +14,17 @@ export function lines<T>(text: string | null): T[] {
   });
 }
 
+/** The last line that can be read, without reading what stands before it. */
+function lastLine<T>(text: string | null): T | null {
+  for (let end = text?.length ?? 0; end > 0;) {
+    const start = text!.lastIndexOf('\n', end - 1);
+    const [found] = lines<T>(text!.slice(start + 1, end));
+    if (found !== undefined) return found;
+    end = start;
+  }
+  return null;
+}
+
 /** All lines of the files of a folder whose names are not before `from`, oldest first. */
 export async function since<T>(store: Store, folder: string, from: string): Promise<T[]> {
   const all: T[] = [];
@@ -26,7 +37,7 @@ export const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
 
 export async function lastMinute(store: Store, at: number): Promise<Minute | null> {
   const day = (await store.list('data/minutes')).filter((name) => name <= `${dayOf(at)}.jsonl`).at(-1);
-  return day === undefined ? null : lines<Minute>(await store.read(`data/minutes/${day}`)).at(-1) ?? null;
+  return day === undefined ? null : lastLine<Minute>(await store.read(`data/minutes/${day}`));
 }
 
 export const lastDisk = async (store: Store): Promise<DiskReading | null> => lines<DiskReading>(await store.read('data/disk.json'))[0] ?? null;

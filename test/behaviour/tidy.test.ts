@@ -51,3 +51,21 @@ test('within the hour the list is there; a thread named through a link keeps its
   assert.match((await typed('tidy --all')).text, /copies {5}~\/\.t3\/worktrees\/cuts: changes that are not committed/);
   assert.equal(JSON.parse((await typed('tidy --json')).text).entries.length, 3);
 });
+
+test('a size that Docker does not give is in no sum, the list says why, and the thing still goes', async () => {
+  const { world, typed } = await open();
+  const unused = { bytes: null, unsaid: true } as const;
+  world.ports.docker.look = async () => [
+    { kind: 'caches', what: 'builds', id: 'docker:builds', name: 'build cache', ...unused, records: [{ bytes: null, used: Date.parse('2031-03-01T00:00:00Z') }], total: null, keep: null, counted: true },
+    { kind: 'docker', what: 'volume', id: 'garden', name: 'garden', ...unused },
+  ];
+  await world.move({ to: '10:30' });
+  const { text } = await typed('tidy');
+  assert.match(text, /This would go, about 6\.0 GB:/);
+  assert.match(text, /not known {2}caches {5}build cache: not used for 2 days/);
+  assert.match(text, /“not known” and is in no sum/);
+  assert.doesNotMatch(text, /several times too high/);
+  world.ports.copies.look = async () => [];
+  await world.move({ to: '11:45' });
+  assert.match((await typed('tidy')).text, /This would go:\n/);
+});

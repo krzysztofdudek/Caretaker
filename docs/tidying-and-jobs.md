@@ -128,7 +128,7 @@ Once an hour, one round at a time, one thing at a time, with the lowest priority
 
 **When it cannot,** as with files of another user, the entry stays and the list says why. It takes no other rights, and starts no container to get them.
 
-**What it frees** is the free space after the round less that before. The figures in the list are estimates, and Docker's can be several times too high, because it counts what images share once for each. The list says so.
+**What it frees** is the free space after the round less that before. The figures in the list are estimates. Where Docker keeps whole copies of what images share (its drivers `native` and `btrfs`), its own count is up to ten times too high: there what Docker holds says "not known", stands in no sum, and the list says why. After a round, what really came free is known.
 
 ```
 $ caretaker tidy --last 7d
@@ -156,7 +156,7 @@ Kept for 60 days. A round is a job of the log below, `caretaker-tidy`. It has fa
 
 - `list: false` switches off all of it.
 - `copies_in` names folders for working copies, besides those that agents' programs use: `.claude/worktrees` in a repository that the last reading of the disk found, and `~/.t3/worktrees`. A copy anywhere else was put there by a person. It never goes.
-- `temporary_names`: `films-*`. The star stands for 6 to 12 letters, digits or `_`, as programs make such names up. It has to be there.
+- `temporary_names`: `films-*`. The star stands for the made-up end of a name, as `mktemp` and its like make it: 6, 8 or 10 letters, digits or `_`, and not small letters alone. So `films-aB3xY9` goes and `films-report`, which a person named, stays. The star has to be there.
 - `leave` names folders in which nothing goes, whatever else is true, and what holds such a folder stays with it. When one of them cannot be followed, nothing goes at all.
 - `builds_gb`: only the old build cache over that size goes. It does not hold where Docker counts shared parts several times (its drivers `native` and `btrfs`).
 

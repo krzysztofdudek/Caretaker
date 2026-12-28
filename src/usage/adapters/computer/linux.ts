@@ -79,7 +79,7 @@ export function linuxComputer({ clock }: { clock: Clock }): Computer {
     }
   }
 
-  function programAt(number: number, boot: number, seen: typeof known): Program | null {
+  function programAt(number: number, boot: number, seen: typeof known, runs: string[]): Program | null {
     const at = `${PROC}/${number}`;
     const stat = textOf(`${at}/stat`);
     if (stat === null) return null;
@@ -113,7 +113,7 @@ export function linuxComputer({ clock }: { clock: Clock }): Computer {
       parent: parent!,
       responsible: null,
       started: boot + starttime! / HZ,
-      ...commandOf(argv, ask(() => readlinkSync(`${at}/exe`))),
+      ...commandOf(argv, ask(() => readlinkSync(`${at}/exe`)), runs),
       folder: ask(() => readlinkSync(`${at}/cwd`)),
       group: group ?? null,
       marks: marks.marks,
@@ -126,12 +126,12 @@ export function linuxComputer({ clock }: { clock: Clock }): Computer {
 
   return {
     about: async () => ({ system: 'linux', lacks: null }),
-    async look({ groups }) {
+    async look({ groups, runs = [] }) {
       const listed = ask(() => readdirSync(PROC));
       const boot = figure(textOf(`${PROC}/stat`), 'btime');
       if (listed === null || boot === null) return null;
       const seen: typeof known = new Map();
-      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen)).filter((p) => p !== null);
+      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen, runs)).filter((p) => p !== null);
       if (!programs.some((p) => p.number === process.pid)) return null;
       known = seen;
 

@@ -48,20 +48,39 @@ function jobsIn(said: unknown): Job[] | null {
   return !jobs.size && (listed.length || own.length) ? null : [...jobs.values()];
 }
 
+/** Who asks, so that `in` takes back nothing that somebody else began. */
+const NAME = 'caretaker';
+
 export function leaseQueue({ command }: { command?: string } = {}): Queue {
   const lease = () => (command === undefined ? findLease() : runs(command) ? command : null);
+  /** null: there is no lease, or it did not answer in time, or ended badly. */
+  async function ask(args: string[]): Promise<string | null> {
+    const path = lease();
+    if (path === null) return null;
+    try {
+      return (await promisify(execFile)(path, args, { timeout: 8000, maxBuffer: 1 << 24 })).stdout;
+    } catch {
+      // a queue that does not answer or answers too late could not be asked
+      return null;
+    }
+  }
+  async function status(): Promise<unknown> {
+    const said = await ask(['status', '--json']);
+    try {
+      return said === null ? null : JSON.parse(said);
+    } catch {
+      // what is no JSON is no answer
+      return null;
+    }
+  }
   return {
     here: async () => lease() !== null,
-    async jobs() {
-      const path = lease();
-      if (path === null) return null;
-      try {
-        const { stdout } = await promisify(execFile)(path, ['status', '--json'], { timeout: 8000, maxBuffer: 1 << 24 });
-        return jobsIn(JSON.parse(stdout));
-      } catch {
-        // a queue that does not answer, answers too late or says something else: it could not ask
-        return null;
-      }
+    jobs: async () => jobsIn(await status()),
+    out: async (because) => await ask(['out', '--because', because, '--as', NAME, '--for', '10m']) !== null,
+    in: async () => await ask(['in', '--as', NAME]) !== null,
+    async lets_stand() {
+      const said = await status();
+      return said === null ? null : (said as { form?: unknown }).form === 1;
     },
   };
 }

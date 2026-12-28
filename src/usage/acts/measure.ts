@@ -1,5 +1,5 @@
 // Looks, and writes the line of a minute and the reading of the disk.
-import type { Card, DiskReading, Minute } from '../../shared/domain/forms.ts';
+import type { Card, DiskReading, Minute, Busiest, Run } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
@@ -10,7 +10,8 @@ import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
 import { clocksOf, minuteOf, named, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
 import { count, newTally } from '../domain/tally.ts';
-import { owners, type Remembered } from '../domain/whose.ts';
+import { busiestIn, runsIn, wholesIn, type Looked, type Whole } from '../domain/runs.ts';
+import { owners, programKey, type Remembered } from '../domain/whose.ts';
 import type { Computer } from '../ports/computer.ts';
 import type { Containers } from '../ports/containers.ts';
 import type { Disk } from '../ports/disk.ts';
@@ -40,8 +41,8 @@ export function measuring(ports: Measuring) {
   const whole: Wholes = new Map();
   const conversations = new Map<string, Conversation>();
   const jobs = new Map<string, Job>();
-  /** The clocks at the line before, and when it ended. */
-  let before: { clocks: Clocks; at: number } | null = null;
+  /** The clocks at the line before, when it ended, and how long after its look the containers answered. */
+  let before: { clocks: Clocks; at: number; late: number } | null = null;
   let diskDue = 0;
   let free: number | null = null;
   /** The hour of the last line that was written. */
@@ -50,6 +51,23 @@ export function measuring(ports: Measuring) {
   let own: number | null = null;
   /** What Caretaker itself took, a sample a line, for the last hour. */
   let taken: { at: number; seconds: number; cores: number; memory: number | null }[] = [];
+  /** What `pause.runs` adds to the list, as the settings said at the last line. */
+  let more: string[] = [];
+  /** The last look as the pause needs it; null when the last one failed. */
+  let looked: Looked | null = null;
+  /** Each program's seconds of processor at the last two looks. */
+  let spent: { at: number; of: Map<string, number> }[] = [];
+  /** What each used between those, by the newest look that `runs` made; and the runs it found. */
+  let used: { cores: Map<string, number>; runs: Run[] } = { cores: new Map(), runs: [] };
+  /** The names of the containers, by their ids, as the last line saw them. */
+  let names = new Map<string, string>();
+
+  /** Keeps what a look saw of each program's processor, and gives the newest one before it that is not too close to compare. */
+  function clocked(look: Look) {
+    const before = spent.findLast((one) => look.at - one.at >= 500) ?? null;
+    spent = [...spent.slice(-1), { at: look.at, of: new Map(look.programs.flatMap((p) => (p.cpu === null ? [] : [[programKey(p), p.cpu]]))) }];
+    return before;
+  }
 
   /** The mean of the last hour, with this sample in it. */
   function ofHour(at: number, sample: { seconds: number; cores: number; memory: number | null } | null) {
@@ -78,6 +96,8 @@ export function measuring(ports: Measuring) {
   function tallied(look: Look, known: Card[]): void {
     const found = owners(look.programs, known, remembered);
     count(tally, look, found);
+    looked = { programs: look.programs, owners: found, self: look.self };
+    clocked(look);
     for (const owner of found.values()) {
       if (!owner || owner.terminal) continue;
       const it = conversation(owner.conversation);
@@ -104,8 +124,35 @@ export function measuring(ports: Measuring) {
   return {
     /** A look at the programs alone, between two lines. */
     async look(): Promise<void> {
-      const look = await ports.computer.look({ groups: false });
+      const look = await ports.computer.look({ groups: false, runs: more });
       if (look) tallied(look, await cards());
+      else looked = null;
+    },
+
+    /** Looks at the programs anew: what can be paused, busiest first since the call before; null when it could not look. */
+    async runs() {
+      const look = await ports.computer.look({ groups: false, runs: more });
+      if (!look) {
+        looked = null;
+        return null;
+      }
+      // not counted into the minute: a count out of turn would count some time twice
+      looked = { programs: look.programs, owners: owners(look.programs, await cards(), remembered), self: look.self };
+      const before = clocked(look);
+      const seconds = before ? (look.at - before.at) / 1000 : 0;
+      const cores = new Map(spent.at(-1)!.of.entries().map(([key, cpu]) => [key, seconds > 0 ? Math.max(0, cpu - (before!.of.get(key) ?? cpu)) / seconds : 0]));
+      used = { cores, runs: runsIn(looked!, cores, conversations) };
+      return used.runs;
+    },
+
+    /** Who used the most at the look `runs` made last; null when it failed. */
+    busiest(by: 'cores' | 'programs'): Busiest | null {
+      return looked && busiestIn(looked, used.cores, used.runs, names, conversations, by);
+    },
+
+    /** The groups that are whole, judged at the newest look, whether of `look`, `line` or `runs`; null when it failed. */
+    wholes(): Whole[] | null {
+      return looked && wholesIn(looked, whole);
     },
 
     /** Whether the computer slept since the last look, which was then late. */
@@ -118,8 +165,10 @@ export function measuring(ports: Measuring) {
 
     /** The line since the one before; null when nothing could be written. The first call only begins the count. */
     async line(settings: Settings, { endedAt }: { endedAt?: number } = {}): Promise<Minute | null> {
-      const look = await ports.computer.look({ groups: true });
+      more = settings.pause.runs;
+      const look = await ports.computer.look({ groups: true, runs: more });
       if (!look) {
+        looked = null;
         await ports.store.write('data/alive.json', JSON.stringify({ at: ports.clock.now(), cores: null, memory: null }));
         return null;
       }
@@ -132,9 +181,11 @@ export function measuring(ports: Measuring) {
       await ports.store.write('data/alive.json', JSON.stringify({ at: look.at, ...ofHour(look.at, sample) }));
       tallied(look, known);
       const containers = await ports.containers.running();
+      const late = ports.clock.now() - look.at;
+      names = new Map((containers ?? []).map((c) => [c.id, c.name]));
       for (const job of await ports.queue.jobs() ?? []) jobs.set(job.run, job);
       const previous = before;
-      before = { clocks: clocksOf(look, containers, previous?.clocks ?? null), at: look.at };
+      before = { clocks: clocksOf(look, containers, previous?.clocks ?? null), at: look.at, late };
       const used = tally.used;
       tally.used = new Map();
       // after a sleep the line ends at the last look before it
@@ -146,7 +197,7 @@ export function measuring(ports: Measuring) {
       for (const c of containers ?? []) withProject.push({ ...c, project: await ofContainer(c) });
       for (const path of whole.keys()) if (!look.groups.some((g) => g.path === path)) whole.delete(path);
       const counted = minuteOf({
-        look, seconds, at: end, used, before: previous.clocks, whole,
+        look, seconds, containerSeconds: Math.max(1, seconds + (late - previous.late) / 1000), at: end, used, before: previous.clocks, whole,
         name: settings.name ?? look.computer.name,
         containers: withProject,
         jobs: [...jobs.values()],

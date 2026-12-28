@@ -19,6 +19,8 @@ export type Program = {
   name: string;
   /** The first word after an interpreter that is no option; null when an option brings the code itself. */
   script: string | null;
+  /** The words of the list of docs/pausing.md that fit, such as `node --test`. */
+  run?: string | null;
   folder: string | null;
   group: string | null;
   /** Only the variables that say whose a program is, and LEASE_RUN. null: the system hides them. */

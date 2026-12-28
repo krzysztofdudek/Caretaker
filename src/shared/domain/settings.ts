@@ -9,7 +9,7 @@ export type Settings = {
   /** null: the computer's own name. */
   name: string | null;
   measure: { programs: boolean; disk: boolean };
-  tell: { agent: boolean | Agent[]; next: boolean; jobs: boolean; disk: boolean };
+  tell: { agent: boolean | Agent[]; next: boolean; jobs: boolean; disk: boolean; pause: boolean };
   then: Then;
   limits: { cores: number; memory_gb: number; memory_left_percent: number; disk_free_gb: number; disk_grown_gb: number };
   folders: string[];
@@ -20,14 +20,21 @@ export type Settings = {
   door: null | { port: number; names: boolean; for: string[] | null };
   tidy: { list: boolean; copies_in: string[]; temporary_names: string[]; leave: string[]; leave_labels: string[]; npm_gb: number; builds_gb: number | null };
   jobs: { watch: boolean; means: Record<string, Means> };
+  /** `log`: it only writes down what it would have paused. */
+  pause: { disk_room: Mode; processor: Exclude<Mode, 'on'>; programs: Mode; runs: string[]; room_percent: number };
+  /** null takes a ceiling off. */
+  ceilings: { programs: number | null };
+  queue: { out: boolean };
 };
+
+export type Mode = 'on' | 'off' | 'log';
 
 export type Means = { after_minutes: number | null; failed: string; over: string };
 
 export const DEFAULTS: Settings = {
   name: null,
   measure: { programs: true, disk: true },
-  tell: { agent: true, next: true, jobs: true, disk: true },
+  tell: { agent: true, next: true, jobs: true, disk: true, pause: true },
   then: null,
   limits: { cores: 3, memory_gb: 4, memory_left_percent: 10, disk_free_gb: 40, disk_grown_gb: 5 },
   folders: [],
@@ -38,6 +45,10 @@ export const DEFAULTS: Settings = {
   door: null,
   tidy: { list: true, copies_in: [], temporary_names: [], leave: [], leave_labels: ['engine-room.'], npm_gb: 3, builds_gb: null },
   jobs: { watch: true, means: {} },
+  pause: { disk_room: 'log', processor: 'log', programs: 'log', runs: [], room_percent: 85 },
+  // not switched on until tried live: docs/pausing.md, part 8
+  ceilings: { programs: null },
+  queue: { out: true },
 };
 
 export type Checked = { settings: Settings } | { wrong: string };
@@ -121,10 +132,14 @@ const then: Check<Then> = (value, at) => {
   return { wrong: `\`${at}\` must be null, "elsewhere", {"thread": "…"} or {"command": "…"}` };
 };
 
+const mode = must('"on", "off" or "log"', (v): v is Mode => v === 'on' || v === 'off' || v === 'log');
+const unproven = must('"off" or "log"', (v): v is Exclude<Mode, 'on'> => v === 'off' || v === 'log');
+const some = must('a number of 1 or more, or null', (v): v is number | null => v === null || (Number.isInteger(v) && (v as number) >= 1));
+
 const all = object<Settings>({
   name: orNull(text),
   measure: object<Settings['measure']>({ programs: flag, disk: flag }, DEFAULTS.measure),
-  tell: object<Settings['tell']>({ agent: agents, next: flag, jobs: flag, disk: flag }, DEFAULTS.tell),
+  tell: object<Settings['tell']>({ agent: agents, next: flag, jobs: flag, disk: flag, pause: flag }, DEFAULTS.tell),
   then,
   limits: object<Settings['limits']>({ cores: amount, memory_gb: amount, memory_left_percent: percent, disk_free_gb: amount, disk_grown_gb: amount }, DEFAULTS.limits),
   folders: texts,
@@ -135,6 +150,9 @@ const all = object<Settings>({
   door: orNull(object<NonNullable<Settings['door']>>({ port, names: flag, for: orNull(addresses) }, { names: false, for: null })),
   tidy: object<Settings['tidy']>({ list: flag, copies_in: texts, temporary_names: patterns, leave: texts, leave_labels: texts, npm_gb: amount, builds_gb: orNull(amount) }, DEFAULTS.tidy),
   jobs: object<Settings['jobs']>({ watch: flag, means: named(object<Means>({ after_minutes: orNull(amount), failed: text, over: text }, { after_minutes: null })) }, DEFAULTS.jobs),
+  pause: object<Settings['pause']>({ disk_room: mode, processor: unproven, programs: mode, runs: texts, room_percent: percent }, DEFAULTS.pause),
+  ceilings: object<Settings['ceilings']>({ programs: some }, DEFAULTS.ceilings),
+  queue: object<Settings['queue']>({ out: flag }, DEFAULTS.queue),
 }, DEFAULTS);
 
 /** Whether this agent is written to; one that is not named by a list is not. */
@@ -165,6 +183,9 @@ export function checkSettings(file: string | null): Checked {
   return 'wrong' in found ? found : { settings: found.value };
 }
 
-/** What holds while the file is damaged: what held before; at a start, nothing is told, no door opened and nothing tidied, since what to leave is not known. */
+/** What holds while the file is damaged: what held before; at a start, nothing is told, no door opened, nothing tidied or paused, since what to leave is not known. */
 export const whileDamaged = (before: Settings | null): Settings =>
-  before ?? { ...DEFAULTS, tell: { agent: false, next: false, jobs: false, disk: false }, door: null, tidy: { ...DEFAULTS.tidy, list: false } };
+  before ?? {
+    ...DEFAULTS, tell: { agent: false, next: false, jobs: false, disk: false, pause: false }, door: null, tidy: { ...DEFAULTS.tidy, list: false },
+    pause: { ...DEFAULTS.pause, disk_room: 'off', processor: 'off', programs: 'off' }, ceilings: { programs: null }, queue: { out: false },
+  };

@@ -85,10 +85,13 @@ function copy(one: Copy, use: Use, open: Open, here: Here, now: number): Said {
 
 /** Names that the system or a tool keeps among the temporary files, or that have checks of their own. */
 const KEPT = [/^claude-\d+$/, /^systemd-/, /^tmux-/, /^ssh-/, /^snap/, /^\.(X11|ICE|XIM|font|Test)-/, /^\.X\d+-lock$/, /^\.s\.PGSQL/, /^tailscale/, /^devcontainercli-/, /\.lock$/, /\.pid$/];
+/** A made-up end of a name, as `mktemp` and its like make it: a name that a person gave has none. */
+const MADE_UP = `(?:${[6, 8, 10].map((length) => `(?=[a-z]{0,${length - 1}}[A-Z0-9_])\\w{${length}}`).join('|')})`;
 /** What automated browsers leave. */
-const BROWSERS = [/^playwright-artifacts-\w{6,}$/, /^playwright_chromiumdev_profile-\w{6,}$/, /^(\.org\.chromium\.Chromium|com\.google\.Chrome|com\.google\.chrome\.for\.testing)\.\w{6,}$/, /^scoped_dir\d+_\d+$/];
+const BROWSERS = [...['playwright-artifacts-', 'playwright_chromiumdev_profile-', '(?:\\.org\\.chromium\\.Chromium|com\\.google\\.Chrome|com\\.google\\.chrome\\.for\\.testing)\\.']
+  .map((start) => new RegExp(`^${start}${MADE_UP}$`)), /^scoped_dir\d+_\d+$/];
 
-const pattern = (name: string) => new RegExp(`^${name.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('\\w{6,12}')}$`);
+const pattern = (name: string) => new RegExp(`^${name.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join(MADE_UP)}$`);
 
 function heap(one: Heap, use: Use, open: Open, settings: Settings, here: Here, now: number): Said {
   if (left([one.folder], here)) return stays(LEFT);
@@ -136,7 +139,7 @@ function pack(one: Pack): Said {
 function box(one: Box, use: Use, seen: Seen, settings: Settings, here: Here, now: number): Said {
   if (one.what === 'volume') return stays('a volume: volumes never go');
   if (one.what === 'builds') {
-    if (one.records.some((record) => record.used === null || record.bytes === null)) return stays('how old the build cache is cannot be told');
+    if (one.records.some((record) => record.used === null)) return stays('how old the build cache is cannot be told');
     if (!old(one, now).length) return stays('nothing of it is unused for 2 days');
     const keep = settings.tidy.builds_gb;
     if (keep !== null && !one.counted) {
@@ -198,5 +201,5 @@ export function verdict(thing: Thing, use: Use, open: Open, seen: Seen, settings
     : 'from' in thing ? heap(thing, use, open, settings, here, now)
       : 'keys' in thing ? pack(thing) : box(thing, use, seen, settings, here, now);
   const kind: Kind = thing.kind;
-  return { id: thing.id, kind, name: thing.name, bytes: frees(thing, settings, now), ...said };
+  return { id: thing.id, kind, name: thing.name, bytes: frees(thing, settings, now), ...said, ...('unsaid' in thing && thing.unsaid ? { unsaid: true as const } : {}) };
 }

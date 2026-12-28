@@ -1,0 +1,7 @@
+{
+  "form": 1,
+  "jobs": [
+    { "command": "npm test", "name": "quick tests, nothing real behind them", "system": "linux", "programs": ["node>=24"], "prepare": "npm ci", "prepareAgainFor": ["package-lock.json"], "keep": ["node_modules"], "rent": true },
+    { "command": "npm run test:all", "name": "all tests, on what this computer really has", "programs": ["node>=24"], "prepare": "npm ci", "prepareAgainFor": ["package-lock.json"], "keep": ["node_modules"], "remember": false }
+  ]
+}

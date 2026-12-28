@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- Caretaker writes down which run of an agent it would pause for up to 20 seconds, so that the computer does not stand still: when under 10 % of the processor is free, when one conversation has over 2,500 programs, or, on Linux, when a btrfs disk has almost no room for file descriptions. Nothing is paused. `caretaker pauses` lists them. To pause for real, set `"pause": { "disk_room": "on", "programs": "on" }`. For the processor this version only writes it down.
+- While memory is short, Caretaker asks the queue `lease` to start no new job on the computer. This is on. `"queue": { "out": false }` switches it off.
+- The next in line hears when a container that belongs to no job fills the processor. This is on. `"tell": { "pause": false }` switches it off.
+- On Linux you can give each conversation a ceiling of programs: `"ceilings": { "programs": 10000 }`. No ceiling is set unless you do this. At the ceiling the system refuses new programs, and the next in line hears at once.
+- `caretaker check` names a paused program that could not be let go, and a ceiling that does not hold.
+- `install/off` takes off the ceilings that Caretaker set.
+
+### Fixed
+
+- On a Mac, a `*` in `tidy.temporary_names` could take a folder that a person had named, such as `films-report` for `films-*`. It now stands only for a made-up end: 6, 8 or 10 letters, digits or `_`, and not small letters alone.
+- Where Docker keeps a whole copy of what images share (its drivers `native` and `btrfs`), `caretaker tidy` showed sizes up to ten times too high. What Docker holds now says “not known” there, is in no sum, and the list says why.
+- The processor time of a container could be counted over a slightly shorter or longer time than that of the computer. The lines of a minute could then add up to more cores than were used, most in the first short line after a start.
+
 ## 0.2.1 (2026-12-28)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
