@@ -38,7 +38,7 @@ const disk: DiskReading = {
     place(1.8, { folder: '/tmp/films', kind: 'scratch', in: 'memory', conversation: 'films' }),
   ],
 };
-const dayAgo: DiskReading = { ...disk, places: [films(34.9), containers(2.1)] };
+const dayAgo: DiskReading = { ...disk, at: '2030-05-01T14:05:00.000Z', places: [films(34.9), containers(2.1)] };
 
 const now: Now = { form: 1, minute, disk };
 const about: About = { at: Date.parse('2030-05-02T14:32:20Z'), began: Date.parse('2030-05-02T14:02:10Z'), dayAgo, computers: { Attic: 'https://attic.example.net' }, zone: 'UTC' };
@@ -118,4 +118,21 @@ test('without names there are numbers, and a conversation is a hash', () => {
 
 test('without a reading of a day ago nothing is said to have grown', () => {
   assert.doesNotMatch(ask('--disk', now, { dayAgo: null }).text, /\+/);
+});
+
+test('small places of the disk are one line, unless they grew or have no figure', () => {
+  const at = (gb: number | null, name: string) => place(gb, { folder: `/home/alice/trees/films/${name}`, kind: 'working copy', project: 'alice/films' });
+  const places = [films(41.2), at(0.4, 'one'), at(0.1, 'two'), at(0.6, 'grew'), at(null, 'unread')];
+  const then = { ...dayAgo, places: [films(41.2), at(0.4, 'one'), at(0.3, 'two'), at(0, 'grew')] };
+  const given = { ...now, disk: { ...disk, places } };
+  const { text } = ask('--disk', given, { dayAgo: then });
+  assert.match(text, /working copy alice\/films, ~\/trees\/films\/grew\n.*unread.*\n +0\.5 GB +2 smaller ones\n.* in no folder/);
+  assert.doesNotMatch(text, /films\/(one|two)/);
+  assert.equal(JSON.parse(ask('--disk --json', given).text).disk.places.length, places.length);
+});
+
+test('a reading under 12 hours old is not compared with', () => {
+  const at = (time: string) => ask('--disk', now, { dayAgo: { ...dayAgo, at: time } }).text;
+  assert.doesNotMatch(at('2030-05-02T02:06:00.000Z'), /IN A DAY|\+/);
+  assert.match(at('2030-05-02T02:05:00.000Z'), /IN A DAY/);
 });
