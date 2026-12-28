@@ -182,7 +182,7 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 
 | Name | Takes | Gives back | When it cannot |
 |---|---|---|---|
-| `makeApp(ports, zone)` | the ten ports and the time zone in which hours are printed; UTC in the simulator | `{ run(), typed(words), now(), next() }`: the service, which ends only by a fault; `{ text, code }` for typed words; what the door answers, without names while the settings say so | |
+| `makeApp(ports, zone)` | the ten ports and the time zone in which hours are printed; UTC in the simulator | `{ run(), typed(words), now(), next(), door(path, forwardedFor) }`: the service, which ends only by a fault; `{ text, code }` for typed words; what the door answers, without names while the settings say so; `door` answers a caller, or gives nothing when it may not ask | |
 | `disk.read(ask)` | what is known of conversations, with all their sessions, also ended ones | a reading, always | the place has `bytes: null` and `why_not` |
 | `answer(now, typed, about)` | a `Now`, what was typed, and `{ at, began, dayAgo, computers, zone }`: the present time, the start of the service, the reading of a day ago, name to address of the computers in the settings, the time zone | the text to print | says that nothing is measured yet. `now` is `null` when the other computer did not answer, and it says that, with the address |
 | `openDoor(port, app)` | a port and the app. The door hands on the path and the whole `X-Forwarded-For`; `app` decides by the settings of that minute who is answered, and with names or without | a function that closes it. When `/next` is asked, `app.next()` writes the time into the store, and `troubles()` reads it there, because `check` is another process | throws; `check` says it |
