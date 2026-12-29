@@ -123,7 +123,7 @@ Looked at: `rm` with `-r` or `-d`, and `mv`, but for the place it moves to. Each
 | found on the spot, outside the temporary folders | the main folder of a repository with linked working copies, and a folder that holds such a main folder or a linked copy, up to two levels down. A submodule is no linked copy |
 | written down by the service, outside them | the main folder of each repository that agents worked in, and the folders above it and above each linked working copy. A line holds until a reading of the disk has been where it speaks of; then only what is still so stays |
 | not on the list | what the service finds in a temporary folder, and the temporary folders, which are shared by the first row alone |
-| scratch | below `/tmp/claude-<user>` all but what is this session's own |
+| scratch | `/tmp/claude-<user>` itself and below it all but what is this session's own. What lies directly in it is nobody's scratch, and any other temporary folder, when its name does not begin with `-`, as every project's folder does (it is named after the project's path), and no folder named as a session is, or holds, is in it |
 | named by the person | `"guard": { "shared": ["~/models", "~/clients/*"] }` in the settings. The star means each folder directly in it |
 
 **A `HOME` in a temporary folder is made up,** as a test's is, so that a test may remove it, what lies in it and the folder around it. Then the home of this table is the account's own, which the system's list of accounts names; it is asked only in this case. Without an answer `HOME` counts as the person's. The temporary folders stay shared. The guard finds its list of folders by the place where it lies itself, not by `HOME`, so a made-up one changes nothing in it.

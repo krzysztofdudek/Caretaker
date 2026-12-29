@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.5 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `caretaker jobs --json` gives a program every job, or one by name, and ends with 0, 1 when a job is in trouble, or 2 when the look cannot be trusted.
+
+### Fixed
+
+- Caretaker no longer stops with an error when `systemctl`, `launchctl` or Docker gives an empty or half answer; it counts that as no answer and keeps what it knew about your jobs.
+- Before there is a first list, `caretaker tidy` and `caretaker tidy on` now say that `caretaker tidy now` makes one within a minute and removes nothing without your yes.
+- The guard no longer stops an agent from removing its own folder directly in `/tmp/claude-<user>`, such as `/tmp/claude-501/kc`, when no project or session of Claude Code is in it.
+
 ## 0.5.4 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

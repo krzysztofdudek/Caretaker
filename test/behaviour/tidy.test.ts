@@ -19,8 +19,8 @@ async function open() {
 
 test('before the first look there is no list, and no yes is taken', async () => {
   const { typed } = await open();
-  assert.deepEqual(await typed('tidy'), { text: 'There is no list yet. The service makes one within the hour.', code: 1 });
-  assert.deepEqual(await typed('tidy on'), { text: 'There is no list yet. Look at it first: caretaker tidy.', code: 1 });
+  assert.deepEqual(await typed('tidy'), { text: 'There is no list yet. The service makes one within the hour. `caretaker tidy now` makes one within a minute, and without your yes it removes nothing.', code: 1 });
+  assert.deepEqual(await typed('tidy on'), { text: 'There is no list yet. `caretaker tidy now` makes one within a minute, and without your yes it removes nothing. Look at it first: caretaker tidy.', code: 1 });
   assert.equal((await typed('tidy on films')).code, 2);
   assert.equal((await typed('tidy --everything')).code, 2);
 });

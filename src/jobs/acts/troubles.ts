@@ -62,7 +62,7 @@ function keptOfEach(lines: Line[]): Line[] {
 }
 
 /** What was read before and what came since; it writes nothing. */
-async function logged(ports: Pick<JobPorts, 'clock' | 'store'>): Promise<{ read: Read; came: boolean }> {
+export async function logged(ports: Pick<JobPorts, 'clock' | 'store'>): Promise<{ read: Read; came: boolean }> {
   const { store } = ports;
   const before = await load<Read>(ports, READ, { from: {}, lines: [] });
   const read: Read = { from: {}, lines: before.lines.filter((line) => new Date(line.at).toISOString().slice(0, 7) >= oldest(ports.clock.now())) };
@@ -86,6 +86,8 @@ async function logged(ports: Pick<JobPorts, 'clock' | 'store'>): Promise<{ read:
 /** Looks at the log and at the system, and judges; it writes nothing. */
 export async function look(ports: JobPorts, awake: number, settings: Settings) {
   const { store, timers } = ports;
+  // when the service last looked: only its looks are written
+  const { at: looked = null } = await load<Memory>(ports, MEMORY, newMemory());
   const now = ports.clock.now();
   const { read, came } = await logged(ports);
   const { lines } = read;
@@ -98,7 +100,7 @@ export async function look(ports: JobPorts, awake: number, settings: Settings) {
     { now, awake, settings, units, lines, alive, diskFree: computer.free });
   const unasked = (['systemd', 'launchd', 'cron'] as Source[]).filter((source) => units[source] === null);
   const unit = (job: string): Unit | null => (['systemd', 'launchd', 'cron'] as Source[]).flatMap((source) => units[source] ?? []).find((one) => (one.wrapped?.job ?? one.name) === job) ?? null;
-  return { ...judged, read, came, now, unasked, computer: settings.name ?? computer.computer ?? 'This computer', unit };
+  return { ...judged, read, came, now, looked, units, unasked, computer: settings.name ?? computer.computer ?? 'This computer', unit };
 }
 
 /** What `check` says about the looking: a sentence for each source that does not answer. */

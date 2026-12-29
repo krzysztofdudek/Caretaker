@@ -92,3 +92,11 @@ test('real containers: the Docker of this computer answers in the form, or not a
   t.diagnostic(list === null ? 'no answer' : `${list.length} run, ${list.filter((c) => c.cpu !== null && c.memory !== null).length} with figures`);
   for (const one of list ?? []) assert.ok(one.id && one.name && Array.isArray(one.mounts) && typeof one.labels === 'object');
 });
+
+test('real containers: lines of docker that cannot be read are no answer', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-containers-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const docker = path.join(top, 'docker');
+  fs.writeFileSync(docker, `#!/bin/sh\nif [ "$1" = ps ]; then echo ${ID}; else printf '%s\\t/a\\t7\\t{half\\n' ${ID}; fi\n`, { mode: 0o755 });
+  assert.equal(await dockerContainers({ docker, env: { DOCKER_HOST: 'tcp://docker.example.invalid' } }).running(), null);
+});

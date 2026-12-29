@@ -560,6 +560,15 @@ always_shared() {
   fi
 }
 
+# Whether an entry directly in Claude Code's folder for temporary files is nobody's scratch. A project's folder there is
+# named after its whole path, so it begins with "-"; a session's folder is named by its identifier.
+nobodys_scratch() {
+  case ${1##*/} in -* | ????????-????-????-????-????????????) return 1 ;; esac
+  [ -d "$1" ] || return 0
+  _caretaker_held=$(find "$1" -name '????????-????-????-????-????????????' 2>/dev/null) || return 1
+  [ -z "$_caretaker_held" ]
+}
+
 # why_shared <path with every link resolved>: sets `why`.
 why_shared() {
   _caretaker_p=$1
@@ -576,12 +585,14 @@ why_shared() {
         /tmp/claude-"$_caretaker_uid" | /tmp/claude-"$_caretaker_uid"/* | /private/tmp/claude-"$_caretaker_uid" | /private/tmp/claude-"$_caretaker_uid"/*)
           _caretaker_rest=${_caretaker_p#*/tmp/claude-"$_caretaker_uid"}
           _caretaker_rest=${_caretaker_rest#/}
-          case $_caretaker_rest in */*) _caretaker_rest=${_caretaker_rest#*/} ;; *) _caretaker_rest= ;; esac
-          case ${_caretaker_rest%%/*} in
-            "${CLAUDE_CODE_SESSION_ID:-/}") ;;
-            *) _caretaker_why='it is scratch of other sessions' ;;
-          esac
-          return 0 ;;
+          if [ -z "$_caretaker_rest" ] || ! nobodys_scratch "${_caretaker_p%"$_caretaker_rest"}${_caretaker_rest%%/*}"; then
+            case $_caretaker_rest in */*) _caretaker_rest=${_caretaker_rest#*/} ;; *) _caretaker_rest= ;; esac
+            case ${_caretaker_rest%%/*} in
+              "${CLAUDE_CODE_SESSION_ID:-/}") ;;
+              *) _caretaker_why='it is scratch of other sessions' ;;
+            esac
+            return 0
+          fi ;;
       esac ;;
   esac
   temporary "$_caretaker_p" && return 0

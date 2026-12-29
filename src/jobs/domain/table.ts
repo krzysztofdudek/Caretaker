@@ -66,6 +66,19 @@ export function table(rows: Row[], about: { computer: string; now: number; zone:
   return { text: out.join('\n'), code: bad ? 1 : 0 };
 }
 
+/** A job as `caretaker jobs --json` gives it; `unit`: what the system says of it, null when it says nothing. */
+export function asData(row: Row, unit: { last: number | null; well: boolean | null; code: number | null } | null) {
+  const run = row.runs.at(-1);
+  const last = run ? { at: run.began, result: run.result, code: run.code }
+    : unit && (unit.last !== null || unit.well !== null) ? { at: unit.last, result: unit.well === null ? 'not known' : unit.well ? 'ok' : 'failed', code: unit.code }
+    : null;
+  return {
+    name: row.job, state: row.state, trouble: inTrouble(row), since: row.since, since_at_least: !!row.least, code: row.code, every: row.every,
+    always: row.unasked ? null : row.always, last, next: row.next,
+    put_off: run?.result === 'put off' ? run.lines.at(-1)!.last || null : null,
+  };
+}
+
 /** The last runs of one job and where its output lies. */
 export function oneJob(row: Row, about: { now: number; zone: string; output: string | null }): string {
   const { now, zone, output } = about;

@@ -64,7 +64,7 @@ export type Ports = {
 };
 
 /** What typed words are answered with: the text to print and the exit code. */
-export type Answer = { text: string; code: number };
+export type Answer = { text: string; code: number; error?: string };
 
 export type App = {
   /** The service. It ends only by a fault. */

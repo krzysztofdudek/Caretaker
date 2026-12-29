@@ -716,3 +716,33 @@ test('a terminal that T3 opens beside a conversation is the person\'s: nothing i
   }
   assert.equal(c.refused(), '');
 });
+
+test('in the folder of Claude Code, what is named after no project and holds no session\'s folder is nobody\'s scratch', async (t) => {
+  const c = computer(t);
+  const claude = `/tmp/claude-${userInfo().uid}`;
+  mkdirSync(claude, { recursive: true, mode: 0o700 });
+  const made: string[] = [];
+  t.after(() => { for (const path of made) rmSync(path, { recursive: true, force: true }); });
+  const make = (name: string, inside: string) => {
+    const path = mkdtempSync(`${claude}/${name}`);
+    made.push(path);
+    mkdirSync(join(path, inside), { recursive: true });
+    return path;
+  };
+  const project = make('-caretaker-test-', '00000000-0000-4000-8000-000000000009/scratchpad');
+  const holds = make('caretaker-test-', 'deeper/00000000-0000-4000-8000-000000000009');
+  // only asked, so that nothing is removed where the answer is wrong
+  for (const path of [claude, project, join(project, '00000000-0000-4000-8000-000000000009'), holds, join(holds, 'deeper')]) {
+    const said = await answer(c, `rm -rf '${path}'`);
+    assert.equal(said.code, '3', path);
+    assert.match(said.said, / is shared: /, path);
+  }
+  for (const shell of SHELLS) {
+    const own = make('caretaker-test-', 'kc');
+    writeFileSync(join(own, 'kc', 'file'), '');
+    for (const path of [join(own, 'kc'), own]) {
+      const ran = await c.run(`rm -rf '${path}'`, { shell });
+      assert.deepEqual([ran.stderr, ran.code, existsSync(path)], ['', 0, false], `${shell} ${path}`);
+    }
+  }
+});

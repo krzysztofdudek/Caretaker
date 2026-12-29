@@ -36,7 +36,7 @@ export function realTimers(at: TimersAt = {}): Timers {
     const linux = textOf(join(proc, 'sys/kernel/random/boot_id'));
     if (linux !== null) return linux.trim();
     const said = await ask('sysctl', ['-n', 'kern.bootsessionuuid']);
-    return 'out' in said ? said.out.trim() : null;
+    return 'out' in said ? said.out.trim() || null : null;
   }
   async function startOf(program: number): Promise<number | null> {
     if (textOf(join(proc, 'sys/kernel/random/boot_id')) !== null) {
@@ -57,7 +57,13 @@ export function realTimers(at: TimersAt = {}): Timers {
       const now = await boot();
       if (now === null) return null;
       const alive: Run[] = [];
-      for (const run of runs) if (run.boot === now && await startOf(run.program) === run.started) alive.push(run);
+      for (const run of runs) {
+        if (run.boot !== now) continue;
+        const started = await startOf(run.program);
+        // an answer that names no time leaves it open whether any of them still goes
+        if (Number.isNaN(started)) return null;
+        if (started === run.started) alive.push(run);
+      }
       return alive;
     },
   };

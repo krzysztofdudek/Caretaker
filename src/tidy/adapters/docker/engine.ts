@@ -59,6 +59,15 @@ async function there(path: string): Promise<boolean | null> {
   }
 }
 
+function parsed(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // an answer that is empty or cut short is no answer
+    return null;
+  }
+}
+
 export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc = '/proc', cgroups = '/sys/fs/cgroup', runtime = process.env.XDG_RUNTIME_DIR }: Where = {}): Docker & { endpoint(): Promise<string | null>; programs(): Promise<string[] | null>; mounted(): Promise<string[] | null> } {
   /** The socket to ask, as `unix://…`; 'none' where no Docker is; null for one elsewhere or one that may not be asked. */
   async function endpoint(): Promise<string | null> {
@@ -93,7 +102,7 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
     if (!ids.length) return [];
     const ran = await call(at, [kind, 'inspect', ...ids]);
     const gone = ran && ran.err.split('\n').filter(Boolean).every((line) => /no such/i.test(line));
-    return ran && (ran.code === 0 || (ran.code === 1 && gone)) ? JSON.parse(ran.out) : null;
+    return ran && (ran.code === 0 || (ran.code === 1 && gone)) ? parsed(ran.out) : null;
   }
 
   /** The processor time of the control group of a container, where this computer shows it. */
@@ -170,7 +179,8 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
     const containers = await inspect(at, 'container', lines(containerIds));
     const images = await inspect(at, 'image', [...new Set(lines(imageIds))]);
     if (!containers || !images) return null;
-    const usage = JSON.parse(df);
+    const usage = parsed(df);
+    if (!usage) return null;
     const sizes = new Map<string, number | null>((usage.Images ?? []).map((one: any) => [one.ID, size(one.UniqueSize)]));
     const all: Box[] = [];
     for (const one of containers) all.push(await container(at, one));

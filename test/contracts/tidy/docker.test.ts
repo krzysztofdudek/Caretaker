@@ -196,3 +196,11 @@ test('real docker: where it counts what is shared many times, or does not say ho
   assert.deepEqual(await sizes({ info: 'btrfs' }), unsaid);
   assert.deepEqual(await sizes({}, ['info']), unsaid);
 });
+
+test('real docker: an answer that is empty where words are due is no answer', async (t) => {
+  const stand = standIn(t, { ...EMPTY, 'system df': '', 'container inspect': '' });
+  const port = engine({ docker: stand.docker, host: `unix://${stand.socket}` });
+  // asked for one thing, so that the look is not tried a second time
+  assert.equal(await port.again({ kind: 'caches', what: 'builds', id: 'docker:builds' } as Box), null);
+  assert.equal(await port.again({ kind: 'docker', what: 'container', id: 'c1' } as Box), null);
+});

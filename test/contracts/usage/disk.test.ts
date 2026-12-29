@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { makePace } from '../../../sim/pace.ts';
 import { simulatedDisk } from '../../../sim/ports/usage/disk.ts';
 import type { Place } from '../../../src/shared/domain/forms.ts';
-import { written } from '../../../src/usage/adapters/disk/docker.ts';
+import { sizes, written } from '../../../src/usage/adapters/disk/docker.ts';
 import { forbidden } from '../../../src/usage/adapters/disk/guard.ts';
 import { localDisk, type DiskAt } from '../../../src/usage/adapters/disk/read.ts';
 import type { DiskAsk } from '../../../src/usage/domain/forms.ts';
@@ -235,4 +235,11 @@ test('real disk: a folder tells when it was made, where the file system does', a
   const [place] = notContainers((await local(home).read(ask({ folders: [folder] }))).places);
   const made = fs.statSync(folder).birthtimeMs;
   assert.equal(place!.born, made > 0 ? Math.floor(made / 1000) : null);
+});
+
+test('real disk: what docker says of containers and cannot be read is not known', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-half-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const docker = stand(home, `if [ "$1" = ps ]; then printf 'abc\\t5MB\\n'; else printf 'abc\\t{half\\n'; fi`);
+  assert.equal(await sizes(docker, new AbortController().signal), null);
 });

@@ -74,10 +74,11 @@ caretaker guard        what agents may not end, remove or open. guard on, off, f
 caretaker pauses       what was paused, or only written down. With --last 7d or --json
 caretaker tidy         what tidying would remove; it changes nothing. With --all or --json
 caretaker tidy on      the yes: all but docker, or the kinds you name. off takes it back
-caretaker tidy now     a round within a minute
+caretaker tidy now     a round within a minute; without your yes it removes nothing
 caretaker tidy --last 7d
                        what was removed
 caretaker jobs         what runs by itself, and what is in trouble. jobs <job>, jobs today <job>
+caretaker jobs --json  the same for a program; ends with 1 in trouble, 2 when not to be trusted
 caretaker jobs off <job> "<why>"
                        say nothing of it until it runs well again. jobs forget <job> drops it
 caretaker run <job> <every> -- <command>

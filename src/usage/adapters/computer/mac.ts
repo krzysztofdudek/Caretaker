@@ -64,7 +64,12 @@ export function macComputer({ clock }: { clock: Clock }): MacComputer {
       own.child.stdin.write('look\n');
     });
     hold(own.child, false);
-    return text === null ? null : (JSON.parse(text) as Answer | null);
+    try {
+      return text === null ? null : (JSON.parse(text) as Answer | null);
+    } catch {
+      // half an answer says nothing of the computer
+      return null;
+    }
   }
 
   let looking: Promise<unknown> = Promise.resolve();

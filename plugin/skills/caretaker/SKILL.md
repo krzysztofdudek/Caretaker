@@ -121,7 +121,7 @@ caretaker jobs off <job> "why"  # say nothing of it until it runs well again
 caretaker jobs forget <job>     # drop a job that is gone
 ```
 
-`caretaker jobs` exits with 1 while a job is in trouble. Type `off` and `forget` only when the person asked for it.
+`caretaker jobs` exits with 1 while a job is in trouble. A program reads `caretaker jobs --json` (or `caretaker jobs <job> --json`): it exits with 0 when no job is in trouble, 1 when one is, and 2 when the look cannot be trusted. Type `off` and `forget` only when the person asked for it.
 
 ## Reporting a fault
 

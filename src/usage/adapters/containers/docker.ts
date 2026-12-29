@@ -39,7 +39,7 @@ const parsed = (text: string | null): any => {
   try {
     return text === null ? null : JSON.parse(text);
   } catch {
-    // damaged: then docker's own program is asked, which says what is wrong with it
+    // of docker's own file its program is then asked, which says what is wrong with it
     return null;
   }
 };
@@ -75,12 +75,16 @@ async function asked(socket: string, signal: AbortSignal): Promise<Inspected[] |
   const listed = await get(socket, '/containers/json', signal);
   if (listed?.status !== 200) return null;
   const all: Inspected[] = [];
-  for (const { Id } of JSON.parse(listed.text) as { Id: string }[]) {
+  const ids = parsed(listed.text);
+  if (!Array.isArray(ids)) return null;
+  for (const { Id } of ids as { Id: string }[]) {
     const one = await get(socket, `/containers/${Id}/json`, signal);
     // one that went away in between
     if (one?.status === 404) continue;
     if (one?.status !== 200) return null;
-    all.push(JSON.parse(one.text) as Inspected);
+    const inspected = parsed(one.text) as Inspected | null;
+    if (!inspected) return null;
+    all.push(inspected);
   }
   return all;
 }
@@ -96,10 +100,15 @@ export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = 
     // one that went away in between fails the whole call, and still leaves the lines of the others
     const lines = inspect.out.split('\n').filter(Boolean);
     if (inspect.ended === 'out of time' || (inspect.ended !== 'well' && !lines.length)) return null;
-    return lines.map((line) => {
-      const [Id, Name, pid, labels, mounts] = line.split('\t');
-      return { Id, Name, State: { Pid: Number(pid) }, Config: { Labels: JSON.parse(labels) }, Mounts: JSON.parse(mounts) };
-    });
+    try {
+      return lines.map((line) => {
+        const [Id, Name, pid, labels, mounts] = line.split('\t');
+        return { Id, Name, State: { Pid: Number(pid) }, Config: { Labels: JSON.parse(labels) }, Mounts: JSON.parse(mounts) };
+      });
+    } catch {
+      // half a line leaves it open what runs
+      return null;
+    }
   }
 
   return {

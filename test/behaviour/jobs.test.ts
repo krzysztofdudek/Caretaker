@@ -366,3 +366,82 @@ test('`caretaker jobs <job>` says where the output of a job without the wrapper 
   assert.equal(await of('garden.sync'), 'Nobody keeps its output.');
   assert.equal(await of('cron: python3 count.py'), 'Its output goes where its crontab line sends it; where that says nothing, nobody keeps it.');
 });
+
+const AT = (hour: string) => Date.parse(`2031-03-10T${hour}:00Z`);
+type Data = { form: 1; at: number; unasked: string[] | null; jobs: Record<string, unknown>[] | null };
+const data = async (day: Awaited<ReturnType<typeof open>>, words = 'jobs --json') => {
+  const said = await day.typed(words);
+  return { code: said.code, error: said.error, data: JSON.parse(said.text) as Data };
+};
+const plain = { always: false, since: null, since_at_least: false, code: null, every: null, next: null, put_off: null };
+
+test('`caretaker jobs --json` gives every job with what the table says of it, and ends with 1 while one is in trouble', async () => {
+  const day = await open();
+  day.units.push(unit('photos', { every: 604_800, next: AT('09:00') }), unit('serve', { always: true, up: true, starts: 1, last: AT('07:00'), well: true }));
+  await day.ran('backup', 0);
+  await day.ran('tidy', 0);
+  await day.world.ports.store.append('data/jobs/own-2031-03.tsv', [AT('08:00') / 1000 + 1, 'tidy', '1h', 'put off', '', '', '', '', '', 'the computer is busy'].join('\t'));
+  await day.to('08:10');
+  await day.ran('backup', 1);
+  await day.to('08:30');
+  const early = await data(day);
+  assert.deepEqual([early.code, early.error], [0, undefined]);
+  await day.to('09:30');
+  const found = await data(day);
+  assert.deepEqual([found.code, found.error, found.data.form, found.data.at, found.data.unasked], [1, undefined, 1, day.world.ports.clock.now(), []]);
+  assert.deepEqual(found.data.jobs, [
+    { ...plain, name: 'backup', state: 'failed', trouble: true, since: AT('08:10'), code: 1, every: 3600, last: { at: AT('08:10'), result: 'failed', code: 1 } },
+    { ...plain, name: 'photos', state: 'never ran', trouble: false, every: 604_800, next: AT('09:00'), last: null },
+    { ...plain, name: 'serve', state: 'works', trouble: false, always: true, last: { at: AT('07:00'), result: 'ok', code: null } },
+    { ...plain, name: 'tidy', state: 'works', trouble: false, every: 3600, last: { at: AT('08:00') + 1000, result: 'put off', code: null }, put_off: 'the computer is busy' },
+  ].map((job) => (job.name === 'photos' ? { ...job, state: 'not run yet' } : job)));
+  const one = await data(day, 'jobs serve --json');
+  assert.deepEqual([one.code, one.data.jobs!.map((job) => job.name)], [0, ['serve']]);
+  assert.equal((await day.typed('jobs')).code, 1);
+});
+
+test('`caretaker jobs --json` ends with 2 when the look cannot be trusted, and still tells what it has', async () => {
+  const day = await open();
+  const early = await data(day);
+  assert.deepEqual([early.code, early.error, early.data.jobs], [2, 'The service has not looked at the jobs yet.', []]);
+  day.units.push(unit('backup', { every: 86_400, last: AT('08:00'), well: false, code: 1 }));
+  await day.to('09:30');
+  assert.equal((await data(day)).code, 1);
+  const { timers, clock } = day.world.ports;
+  const set = timers.set;
+  timers.set = async () => ({ ...await set(), systemd: null });
+  const half = await data(day);
+  assert.deepEqual([half.code, half.error, half.data.unasked], [2, 'systemd could not be asked, and jobs are known from it.', ['systemd']]);
+  assert.deepEqual(half.data.jobs!.map((job) => [job.name, job.state, job.trouble, job.always]), [['backup', 'failed', true, null]]);
+  const bare = await open();
+  await bare.to('08:05');
+  bare.world.ports.timers.set = async () => ({ systemd: null, launchd: [], cron: null });
+  const nothing = await data(bare);
+  assert.deepEqual([nothing.code, nothing.error], [2, 'Nothing could be asked. systemd and cron did not answer.']);
+  const { readFrom } = day.world.ports.store;
+  await day.ran('letters', 0);
+  day.world.ports.store.readFrom = async () => { throw new Error('the log is not allowed to be read'); };
+  const unread = await data(day);
+  assert.deepEqual([unread.code, unread.error, unread.data.jobs, unread.data.unasked], [2, 'The wrapper\'s log could not be read: the log is not allowed to be read', null, ['log']]);
+  day.world.ports.store.readFrom = readFrom;
+  timers.set = async () => { throw new Error('the folder cannot be read'); };
+  const broke = await data(day);
+  assert.deepEqual([broke.code, broke.error, broke.data.jobs, broke.data.unasked], [2, 'The look failed: the folder cannot be read', null, null]);
+  timers.set = set;
+  const { now } = clock;
+  clock.now = () => now() + 3_600_000;
+  assert.match((await data(day)).error!, /^The service has not looked at the jobs since 09:30\./);
+  clock.now = now;
+  const missing = await data(day, 'jobs films --json');
+  assert.deepEqual([missing.code, missing.error, missing.data.jobs], [2, 'There is no job “films”.', []]);
+  const unknown = await data(day, 'jobs today backup --json');
+  assert.deepEqual([unknown.code, unknown.data.jobs], [2, null]);
+  assert.match(unknown.error!, /^I do not know `jobs today backup --json`\./);
+  assert.equal((await day.typed('jobs today backup now')).code, 2);
+});
+
+test('with looking at jobs switched off the look is not to be trusted', async () => {
+  const day = await open(quiet, { jobs: { watch: false } });
+  const found = await data(day);
+  assert.deepEqual([found.code, found.error], [2, 'Looking at jobs is switched off, so this look cannot be trusted.']);
+});

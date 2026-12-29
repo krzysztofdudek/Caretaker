@@ -39,9 +39,9 @@ Docker may hold the only copy of something: `caretaker tidy on docker` switches 
 | Typed | What it does |
 |---|---|
 | `caretaker tidy`, `--all`, `--json` | the last list; it changes nothing |
-| `caretaker tidy on [kind …]` | the yes: all kinds but `docker`, or those named. Before there is a list it is refused: "There is no list yet. Look at it first: caretaker tidy." |
+| `caretaker tidy on [kind …]` | the yes: all kinds but `docker`, or those named. Before there is a list it is refused: "There is no list yet. `caretaker tidy now` makes one within a minute, and without your yes it removes nothing. Look at it first: caretaker tidy." |
 | `caretaker tidy off [kind …]` | takes it back, for all or for those named |
-| `caretaker tidy now` | a round within a minute, not within the hour. Without a yes it only makes a new list |
+| `caretaker tidy now` | a round within a minute, not within the hour. Without a yes it only makes a new list. Before there is a list, `tidy` and `tidy on` name it |
 | `caretaker tidy --last 7d` | what was removed |
 
 The yes stands in `config/tidy.json`: `{"kinds":["copies","scratch"]}`. A kind that a later version adds is not in it and waits for a yes of its own. When the file is damaged nothing is removed, and `caretaker check` says so. An installer may write the file once its person said yes. The skill tells an agent to type `on` only when its person asked for exactly that.
@@ -193,7 +193,7 @@ Read once a minute, without a password:
 | launchd: the person's agents, in `~/Library/LaunchAgents` | that it ran, because its count of runs went up, how it ended, whether it is up. When it ran before Caretaker's first look is not known |
 | cron: the person's own table | only that it is set. Whether it ran is not known, until `caretaker run` stands before it |
 
-What the system brought itself, in `/usr/lib` or `/System`, is left out, also when it is masked through `/etc`, and so is what a package or a snap laid into `/etc`. A cron line that starts a runner, which takes its command after `--`, is shown with the runner and its first word, `cron: run-log backup`, and with nothing beyond that word. A wrapped job and its timer are one job, under the name in the wrapper.
+What the system brought itself, in `/usr/lib` or `/System`, is left out, also when it is masked through `/etc`, and so is what a package or a snap laid into `/etc`. An answer that is empty or cannot be read is no answer, and what was known of that source before stands; only an empty crontab is an answer. A cron line that starts a runner, which takes its command after `--`, is shown with the runner and its first word, `cron: run-log backup`, and with nothing beyond that word. A wrapped job and its timer are one job, under the name in the wrapper.
 
 ```
 $ caretaker jobs
@@ -209,7 +209,7 @@ not known    cron: python3 count.py   put `caretaker run` before it
 off          old-import     1 d    “until the move”, 2 May
 ```
 
-It ends with 1 while one is in trouble. `caretaker jobs <job>` shows its last runs and where its output lies. `caretaker jobs today <job>` ends with 0 when the job ran well today, so a timer may try every hour for a job of once a day.
+It ends with 1 while one is in trouble. For a program, `caretaker jobs --json` gives `{"form":1,"at":…,"unasked":[…],"jobs":[…]}`, and with a job's name that one alone. Each job has `name`, `state` (the words of the table), `trouble`, `since` and `since_at_least`, `code`, `every` in seconds, `always`, `last` (`at`, `result`, `code`), `next` and `put_off` (why its last run was put off); moments are milliseconds since 1970, and what is not known is `null`. It ends with 0 when all was looked at and no job is in trouble, 1 when one is, and 2, with the reason on the error output, when the look cannot be trusted: nothing could be asked, a source that jobs are known from could not be (`systemd`, `cron`, `launchd`, or `log` for the wrapper's), looking is switched off, the service has not looked for 5 minutes, no job has that name, or the look failed. `caretaker jobs <job>` shows its last runs and where its output lies. `caretaker jobs today <job>` ends with 0 when the job ran well today, so a timer may try every hour for a job of once a day.
 
 **A job counts only once it has run.** Until then it is "not run yet", never "works". A failure that is younger than part 8 allows is "failed once", a service that is down for a moment "not up"; neither counts as trouble.
 

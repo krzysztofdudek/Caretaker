@@ -31,7 +31,7 @@ export async function tidy(ports: { store: Store; clock: Clock }, words: string[
   if (first === 'on' || first === 'off') {
     const wrong = rest.find((one) => !KINDS.includes(one as Kind));
     if (wrong !== undefined) return { text: `There is no kind “${clean(wrong)}”: ${KINDS.join(', ')}.`, code: 2 };
-    if (first === 'on' && text === null) return { text: 'There is no list yet. Look at it first: caretaker tidy.', code: 1 };
+    if (first === 'on' && text === null) return { text: 'There is no list yet. `caretaker tidy now` makes one within a minute, and without your yes it removes nothing. Look at it first: caretaker tidy.', code: 1 };
     const before = yesOf(await ports.store.read(YES));
     const had: Kind[] = before === 'damaged' ? [] : before;
     const named = rest.length ? rest as Kind[] : KINDS.filter((kind) => first === 'off' || kind !== 'docker');
@@ -52,7 +52,7 @@ export async function tidy(ports: { store: Store; clock: Clock }, words: string[
     return { text: removedText(await removedLines(ports.store), { since, span: `${span[1]} ${span[2]}`, name: list?.name ?? 'This computer', home: list?.home ?? '', zone }), code: 0 };
   }
   if (rest.length || (first !== undefined && first !== '--all' && first !== '--json')) return unknown(words);
-  if (text === null) return { text: 'There is no list yet. The service makes one within the hour.', code: 1 };
+  if (text === null) return { text: 'There is no list yet. The service makes one within the hour. `caretaker tidy now` makes one within a minute, and without your yes it removes nothing.', code: 1 };
   if (first === '--json') return { text, code: 0 };
   const list = JSON.parse(text) as List;
   const yes = yesOf(await ports.store.read(YES));

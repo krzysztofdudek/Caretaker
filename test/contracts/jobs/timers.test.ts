@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { makePace } from '../../../sim/pace.ts';
 import { simulatedTimers } from '../../../sim/ports/jobs/timers.ts';
+import { launchdUnits } from '../../../src/jobs/adapters/timers/launchd.ts';
+import { systemdUnits } from '../../../src/jobs/adapters/timers/systemd.ts';
 import { realTimers } from '../../../src/jobs/adapters/timers/timers.ts';
 import type { Run, Unit } from '../../../src/jobs/domain/forms.ts';
 import type { Timers } from '../../../src/jobs/ports/timers.ts';
@@ -31,7 +33,7 @@ const CRON = [unit('cron: python3 count.py'), unit('letters', { wrapped: { job: 
 
 const RUNS: Run[] = [{ program: 41, started: 7000, boot: 'b-1' }, { program: 42, started: 8000, boot: 'b-1' }];
 
-type Rig = { timers: Timers; state: (now: 'set' | 'none' | 'silent') => Promise<void> };
+type Rig = { timers: Timers; state: (now: 'set' | 'none' | 'silent' | 'mute') => Promise<void> };
 
 function suite(it: Case<Rig>) {
   test(...it('each timer, service, agent and crontab line is told as it stands, and no command line with it', async ({ timers, state }) => {
@@ -48,6 +50,10 @@ function suite(it: Case<Rig>) {
     await state('silent');
     assert.deepEqual(await timers.set(), { systemd: null, launchd: null, cron: null });
   }));
+  test(...it('a manager whose answer is empty could not be asked, and an empty crontab is an answer', async ({ timers, state }) => {
+    await state('mute');
+    assert.deepEqual(await timers.set(), { systemd: null, launchd: null, cron: [] });
+  }));
   test(...it('a run is alive only with the same program, start and start of the computer', async ({ timers, state }) => {
     await state('set');
     const [first, second] = RUNS;
@@ -61,7 +67,7 @@ contract('simulated', 'timers', () => {
   return {
     timers,
     state: async (now) => {
-      const all = now === 'set' ? [SYSTEMD, LAUNCHD, CRON] : now === 'none' ? [[], [], []] : [null, null, null];
+      const all = now === 'set' ? [SYSTEMD, LAUNCHD, CRON] : now === 'none' ? [[], [], []] : [null, null, now === 'mute' ? [] : null];
       [timers.state.systemd, timers.state.launchd, timers.state.cron] = all as [Unit[], Unit[], Unit[]];
     },
   };
@@ -79,7 +85,8 @@ contract('real', 'timers', async (t: TestContext) => {
     await write(name, `#!/bin/sh\n${body}\n`);
     await chmod(join(home, name), 0o755);
   };
-  const says = (name: string, text: string) => `cat <<'END'\n${text}\nEND`;
+  // the shell's own printf, so that saying something starts no program
+  const says = (text: string) => `printf '%s\\n' '${text.replaceAll("'", `'\\''`)}'`;
 
   const stat = (start: number) => `1 (sh (x)) S ${Array(18).fill(0).join(' ')} ${start} 0`;
   await write('proc/sys/kernel/random/boot_id', 'b-1\n');
@@ -110,7 +117,7 @@ contract('real', 'timers', async (t: TestContext) => {
   });
   await program('dpkg-query', `case "$2" in */packaged.service) echo "films: $2" ;; *) echo "dpkg-query: no path found matching pattern $2" >&2; exit 1 ;; esac`);
   const calendar = ['    Next elapse: Mon 2030-03-18 10:00:00 UTC', '   Iteration #2: Mon 2030-03-18 11:00:00 UTC', '       From now: 1h left'].join('\n');
-  await program('analyze', says('analyze', calendar));
+  await program('analyze', says(calendar));
   await program('plutil', `cat "$5"`);
 
   return {
@@ -119,6 +126,10 @@ contract('real', 'timers', async (t: TestContext) => {
       systemctl: join(home, 'systemctl'), analyze: join(home, 'analyze'), launchctl: join(home, 'launchctl'), plutil: join(home, 'plutil'), crontab: join(home, 'crontab'), dpkg: join(home, 'dpkg-query'),
     }),
     state: async (now) => {
+      if (now === 'mute') {
+        for (const name of ['systemctl', 'launchctl', 'crontab']) await program(name, 'exit 0');
+        return;
+      }
       if (now === 'silent') {
         for (const name of ['systemctl', 'launchctl', 'crontab']) await program(name, 'echo "Failed to connect" >&2; exit 1');
         return;
@@ -135,12 +146,12 @@ contract('real', 'timers', async (t: TestContext) => {
       await program('systemctl', `[ "$1" = --user ] || { echo '[]'; exit 0; }
 shift
 case $1 in
-list-unit-files) ${says('list', JSON.stringify(listed))}
+list-unit-files) ${says(JSON.stringify(listed))}
 ;;
 list-timers) echo '[{"unit":"backup.timer","last":${(AT + 100) * 1_000_000},"next":${(AT + 3700) * 1_000_000}}]' ;;
 show) shift
 for unit; do case $unit in
-${Object.entries(show).map(([name, lines]) => `${name}) ${says(name, lines.join('\n'))}\necho ;;`).join('\n')}
+${Object.entries(show).map(([name, lines]) => `${name}) ${says(lines.join('\n'))}\necho ;;`).join('\n')}
 esac; done ;;
 esac`);
       const agent = (Label: string, more: object) => JSON.stringify({ Label, ...more });
@@ -151,10 +162,30 @@ esac`);
 "print gui/501/garden.sync") printf 'x = {\\n\\tstate = running\\n\\truns = 3\\n\\tlast exit code = 2\\n}\\n' ;;
 *) echo 'Could not find service' >&2; exit 113 ;;
 esac`);
-      await program('crontab', says('crontab', ['# m h dom mon dow command', 'PATH=/usr/bin', '0 3 * * *  cd /h && TOKEN=invented-password python3 /h/count.py --password invented-password',
+      await program('crontab', says(['# m h dom mon dow command', 'PATH=/usr/bin', '0 3 * * *  cd /h && TOKEN=invented-password python3 /h/count.py --password invented-password',
         '*/5 * * * * ~/.local/bin/caretaker run letters 5m -- fetch', '@daily python3 count.py',
         '0 4 * * * ~/bin/run-log backup 1d -- dump --password=invented-password', '0 5 * * * run-log garden 1d -- water', '@reboot mount-films invented-password',
         '0 1 * * * PGPASSWORD="invented password" OTHER=\'a b\' pg_dump garden', '0 2 * * * TOKEN="invented-password send', '0 6 * * * mail alice%invented-password'].join('\n')));
     },
   };
 }, suite);
+
+test('real timers: an answer that is empty at a later question is no answer of its source', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'caretaker-timers-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const program = async (name: string, body: string) => {
+    await writeFile(join(home, name), `#!/bin/sh\n${body}\n`);
+    await chmod(join(home, name), 0o755);
+  };
+  await mkdir(join(home, 'config', 'systemd', 'user'), { recursive: true });
+  await writeFile(join(home, 'config', 'systemd', 'user', 'a.service'), '');
+  await mkdir(join(home, 'Library', 'LaunchAgents'), { recursive: true });
+  await writeFile(join(home, 'Library', 'LaunchAgents', 'a.plist'), '');
+  await program('plutil', 'exit 0');
+  await program('launchctl', `echo 'disabled services = {'; echo '}'`);
+  assert.equal(await launchdUnits({ launchctl: join(home, 'launchctl'), plutil: join(home, 'plutil'), home, uid: 501 })(), null);
+  const units = systemdUnits({ systemctl: join(home, 'systemctl'), analyze: join(home, 'analyze'), home, config: join(home, 'config'), etc: join(home, 'etc'), dpkg: join(home, 'dpkg-query') });
+  await program('systemctl', `[ "$1" = --user ] || { echo '[]'; exit 0; }
+case $2 in list-unit-files) echo '[{"unit_file":"a.service","state":"enabled"}]' ;; esac`);
+  assert.equal(await units(), null);
+});

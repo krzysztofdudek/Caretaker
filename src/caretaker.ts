@@ -120,7 +120,8 @@ else if (words.length === 1 && words[0] === '--ceilings-off') {
   const stay = await app.uncap();
   if (stay) console.log(`${stay} of Caretaker's ceilings of programs could not be taken off; they last until a restart.`);
 } else {
-  const { text, code } = await typed(app, words);
+  const { text, code, error } = await typed(app, words);
   console.log(text);
+  if (error !== undefined) console.error(error);
   process.exitCode = code;
 }

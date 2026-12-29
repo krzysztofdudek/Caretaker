@@ -36,10 +36,16 @@ export async function sizes(docker: string, within: AbortSignal): Promise<Writte
   const inspect = await run(docker, ['inspect', '--format', '{{.Id}}\t{{json .Config.Labels}}\t{{json .Mounts}}', ...all.keys()], signal);
   if (inspect.ended === 'out of time') return null;
   // one that went away in between fails the whole call, and still leaves the lines of the others
-  const known = new Map(inspect.out.split('\n').filter(Boolean).map((l) => {
-    const [id, labels, mounts] = l.split('\t');
-    const found = JSON.parse(mounts) as { Type: string; Source: string }[] | null;
-    return [id, { labels: (JSON.parse(labels) as Record<string, string> | null) ?? {}, mounts: (found ?? []).filter((m) => m.Type === 'bind').map((m) => m.Source) }];
-  }));
+  let known;
+  try {
+    known = new Map(inspect.out.split('\n').filter(Boolean).map((l) => {
+      const [id, labels, mounts] = l.split('\t');
+      const found = JSON.parse(mounts) as { Type: string; Source: string }[] | null;
+      return [id, { labels: (JSON.parse(labels) as Record<string, string> | null) ?? {}, mounts: (found ?? []).filter((m) => m.Type === 'bind').map((m) => m.Source) }];
+    }));
+  } catch {
+    // half a line leaves it open what the containers are
+    return null;
+  }
   return [...all].map(([id, size]) => ({ written: written(size), ...known.get(id) ?? { labels: {}, mounts: [] } }));
 }

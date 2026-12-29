@@ -32,6 +32,17 @@ const blocks = (text: string) => text.split('\n\n').filter((one) => one.trim()).
 });
 type Shown = ReturnType<typeof blocks>[number];
 
+/** The list that was printed; null for an answer that is empty, cut short or something else. */
+function listOf<T>(text: string): T[] | null {
+  try {
+    const said = JSON.parse(text) as unknown;
+    return Array.isArray(said) ? said as T[] : null;
+  } catch {
+    // what cannot be read is no answer of this source
+    return null;
+  }
+}
+
 const isOff = (state: string) => state === 'disabled' || state.startsWith('masked');
 const moment = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.round(value / 1000) : null);
 
@@ -61,6 +72,8 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
     const said = await ask(analyze, ['calendar', '--iterations=10', spec], { TZ: 'UTC' });
     if (!('out' in said)) return null;
     const times = [...said.out.matchAll(/^\s*(?:Next elapse|Iteration #\d+): \w+ (\S+) (\S+) UTC$/gm)].map((m) => Date.parse(`${m[1]}T${m[2]}Z`) / 1000);
+    // nothing that can be read is asked again the next time
+    if (!times.length) return null;
     const longest = times.length > 1 ? Math.max(...times.slice(1).map((time, i) => time - times[i]!)) : null;
     calendars.set(spec, longest);
     return longest;
@@ -85,7 +98,9 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
     const listed = await ask(systemctl, [...manager, 'list-unit-files', '--type=service,timer', '--output=json']);
     if ('absent' in listed) return [];
     if (!('out' in listed)) return null;
-    const states = new Map((JSON.parse(listed.out) as { unit_file: string; state: string }[]).map((u) => [u.unit_file, u.state]));
+    const unitFiles = listOf<{ unit_file: string; state: string }>(listed.out);
+    if (!unitFiles) return null;
+    const states = new Map(unitFiles.map((u) => [u.unit_file, u.state]));
     const files = new Set(folders.flatMap((folder) => {
       try {
         return readdirSync(folder);
@@ -99,7 +114,9 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
     if (!names.length) return [];
     const show = async (units: string[]) => {
       const said = await ask(systemctl, [...manager, 'show', ...units, '--timestamp=unix', '-p', PROPERTIES]);
-      return 'out' in said ? blocks(said.out) : null;
+      // every unit that is asked about gets a block, so no block is no answer
+      const found = 'out' in said ? blocks(said.out) : [];
+      return found.length ? found : null;
     };
     const shown = await show(names);
     if (!shown) return null;
@@ -107,8 +124,9 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
     const others = triggered.filter((name) => !shown.some((u) => u.of('Id') === name));
     const more = others.length ? await show(others) : [];
     const timersSaid = await ask(systemctl, [...manager, 'list-timers', '--all', '--output=json']);
-    if (!more || !('out' in timersSaid)) return null;
-    const times = new Map((JSON.parse(timersSaid.out) as { unit: string; last?: number; next?: number }[]).map((t) => [t.unit, t]));
+    const timed = 'out' in timersSaid ? listOf<{ unit: string; last?: number; next?: number }>(timersSaid.out) : null;
+    if (!more || !timed) return null;
+    const times = new Map(timed.map((t) => [t.unit, t]));
     const byName = new Map([...shown, ...more].map((u) => [u.of('Id'), u]));
 
     const unit = async (name: string, service: Shown | undefined, timer: Shown | null): Promise<Unit> => {

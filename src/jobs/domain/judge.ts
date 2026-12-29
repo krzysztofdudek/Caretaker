@@ -29,6 +29,8 @@ type Job = {
 };
 
 export type Memory = {
+  /** When the look that wrote it was made. */
+  at?: number;
   /** All the seconds that were counted. */
   awake: number;
   /** The last time the disk was too full for lines to be trusted. */
@@ -76,6 +78,8 @@ export type Row = {
   offAt: number | null;
   /** `since` is only the latest it can have begun. */
   least?: boolean;
+  /** The source that knows it did not answer at this look. */
+  unasked?: true;
 };
 
 const FAILED_S = 75 * 60, CANNOT_S = 15 * 60, NEVER_S = 75 * 60, DOWN_S = 20 * 60, FALLS_S = 10 * 60, LEAST_S = 3600, FULL = 1 * GB;
@@ -106,6 +110,7 @@ export function judge(before: Memory, off: Off, seen: Seen): { memory: Memory; o
   const memory = structuredClone(before);
   const after = structuredClone(off);
   const { now, settings } = seen;
+  memory.at = now;
   memory.awake += seen.awake;
   if (seen.diskFree !== null && seen.diskFree < FULL) memory.blind = now;
 
@@ -144,11 +149,13 @@ export function judge(before: Memory, off: Off, seen: Seen): { memory: Memory; o
     job.source = found?.source ?? (job.source && seen.units[job.source] === null ? job.source : null);
     // what only the system knew keeps all it said while it cannot be asked
     if (!found && job.source && !its.length) {
-      rows.push({ job: name, state: job.broken?.state ?? 'not known', always: false, every: null, runs: [], last: null, next: null, code: job.broken?.code ?? null, since: job.broken?.since ?? null, why: null, offAt: null });
+      rows.push({ job: name, state: job.broken?.state ?? 'not known', always: false, every: null, runs: [], last: null, next: null, code: job.broken?.code ?? null, since: job.broken?.since ?? null, why: null, offAt: null, unasked: true });
       continue;
     }
     const unit = found ? merged(found.units) : null;
-    rows.push(judgeOne(name, job, known !== undefined, unit, runsOf(its), memory, after, seen));
+    const row = judgeOne(name, job, known !== undefined, unit, runsOf(its), memory, after, seen);
+    if (!found && job.source) row.unasked = true;
+    rows.push(row);
   }
   return { memory, off: after, rows };
 }
