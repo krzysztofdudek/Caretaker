@@ -26,6 +26,13 @@ esac
 for file in "$launcher" "$unit"; do
   foreign "$file" && refuse "$file is there and Caretaker did not make it. Nothing was changed."
 done
+# a guard that a shell cannot read could end a login
+if [ -f "$here/../guard/shell.sh" ]; then
+  for shell in sh bash zsh; do
+    command -v "$shell" >/dev/null 2>&1 || continue
+    "$shell" -n "$here/../guard/shell.sh" >/dev/null 2>&1 || refuse "$shell cannot read the guard of this version. Nothing was changed."
+  done
+fi
 [ -e "$program" ] && [ ! -f "$program/.caretaker" ] && refuse "$program is there and Caretaker did not make it. Nothing was changed."
 
 mkdir -p "$oma/config" "$oma/data" "$oma/cache"
@@ -41,6 +48,16 @@ old=$(sed -n "s/^$mark: //p" "$program/.caretaker" 2>/dev/null || true)
 [ -n "$old" ] && [ "$old" != "$launcher" ] && ! foreign "$old" && rm -f "$old"
 rm -rf "$program"
 mv "$program.new" "$program"
+swept
+if [ -d "$here/../guard" ]; then
+  rm -f "$guard/off"
+  # file by file, each by renaming: shells that are open read it at any time
+  (cd "$here/../guard" && find . -type f) | while IFS= read -r file; do
+    mkdir -p "$(dirname "$guard/${file#./}")"
+    cp "$here/../guard/$file" "$guard/${file#./}.new"
+    mv "$guard/${file#./}.new" "$guard/${file#./}"
+  done
+fi
 version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$program/package.json")
 
 # for a shell, for a unit of systemd and for XML

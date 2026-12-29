@@ -10,8 +10,9 @@ import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
 import { clocksOf, minuteOf, named, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
 import { count, newTally } from '../domain/tally.ts';
+import { CONVERSATION_MARKS } from '../domain/minute.ts';
 import { busiestIn, runsIn, wholesIn, type Looked, type Whole } from '../domain/runs.ts';
-import { owners, programKey, type Remembered } from '../domain/whose.ts';
+import { agentOf, owners, programKey, type Remembered } from '../domain/whose.ts';
 import type { Computer } from '../ports/computer.ts';
 import type { Containers } from '../ports/containers.ts';
 import type { Disk } from '../ports/disk.ts';
@@ -93,7 +94,46 @@ export function measuring(ports: Measuring) {
     return all;
   }
 
+  /** A service that starts again knows what was written down of programs that show no mark, so they keep their conversation. */
+  let recalled = false;
+  async function recall(): Promise<void> {
+    if (recalled) return;
+    for (const line of (await ports.store.read('data/guard/programs') ?? '').split('\n')) {
+      const [number, started, conversation] = line.split('\t');
+      if (!conversation) continue;
+      remembered.set(programKey({ number: Number(number), started: Number(started) }), { conversation, terminal: false, agent: null, folder: null, sessions: [] });
+      starts.set(Number(number), Number(started));
+    }
+    recalled = true;
+  }
+
+  /** By number: the start it was first seen with. The system reckons it anew at each look, and it can move by a second. */
+  const starts = new Map<number, number>();
+  function steady(look: Look): void {
+    for (const p of look.programs) {
+      const first = starts.get(p.number);
+      if (first !== undefined && Math.abs(first - p.started) <= 2) p.started = first;
+      else starts.set(p.number, p.started);
+    }
+  }
+  /** Those below a server of Codex that holds several conversations: none of them can be named as theirs. */
+  let shared = new Set<number>();
+  function sharing(programs: Look['programs'], known: Card[]): Set<number> {
+    const byNumber = new Map(programs.map((p) => [p.number, p]));
+    const several = new Set(programs.filter((p) => agentOf(p) === 'codex'
+      && new Set(known.filter((c) => c.program === p.number && Math.abs(c.started - p.started) <= 2).map((c) => c.conversation)).size > 1).map((p) => p.number));
+    return new Set(programs.filter((p) => {
+      const seen = new Set<number>();
+      for (let at: typeof p | undefined = p; at && !seen.has(at.number); at = byNumber.get(at.parent)) {
+        if (several.has(at.number)) return true;
+        seen.add(at.number);
+      }
+      return false;
+    }).map((p) => p.number));
+  }
+
   function tallied(look: Look, known: Card[]): void {
+    shared = sharing(look.programs, known);
     const found = owners(look.programs, known, remembered);
     count(tally, look, found);
     looked = { programs: look.programs, owners: found, self: look.self };
@@ -122,10 +162,28 @@ export function measuring(ports: Measuring) {
   }
 
   return {
+    /** The programs of agents that show no mark themselves, at the last look; null when it failed. */
+    unmarked() {
+      return looked && looked.programs.flatMap((p) => {
+        const owner = looked!.owners.get(p.number);
+        if (!owner || owner.terminal || shared.has(p.number) || owner.conversation.startsWith('folder:') || CONVERSATION_MARKS.some((mark) => p.marks?.[mark])) return [];
+        return [{ number: p.number, started: p.started, conversation: owner.conversation }];
+      });
+    },
+
+    /** Those that have a program now, with marks or without. */
+    conversations(): string[] {
+      return [...new Set([...looked?.owners.values() ?? []].flatMap((one) => (one && !one.terminal && !one.conversation.startsWith('folder:') ? [one.conversation] : [])))];
+    },
+
     /** A look at the programs alone, between two lines. */
     async look(): Promise<void> {
+      await recall();
       const look = await ports.computer.look({ groups: false, runs: more });
-      if (look) tallied(look, await cards());
+      if (look) {
+        steady(look);
+        tallied(look, await cards());
+      }
       else looked = null;
     },
 
@@ -136,6 +194,7 @@ export function measuring(ports: Measuring) {
         looked = null;
         return null;
       }
+      steady(look);
       // not counted into the minute: a count out of turn would count some time twice
       looked = { programs: look.programs, owners: owners(look.programs, await cards(), remembered), self: look.self };
       const before = clocked(look);
@@ -166,12 +225,14 @@ export function measuring(ports: Measuring) {
     /** The line since the one before; null when nothing could be written. The first call only begins the count. */
     async line(settings: Settings, { endedAt }: { endedAt?: number } = {}): Promise<Minute | null> {
       more = settings.pause.runs;
+      await recall();
       const look = await ports.computer.look({ groups: true, runs: more });
       if (!look) {
         looked = null;
         await ports.store.write('data/alive.json', JSON.stringify({ at: ports.clock.now(), cores: null, memory: null }));
         return null;
       }
+      steady(look);
       const known = await cards();
       const self = look.programs.find((p) => p.number === look.self);
       const passed = before ? (look.at - before.at) / 1000 : 0;

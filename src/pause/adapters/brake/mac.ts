@@ -51,7 +51,7 @@ export function macBrake({ clock }: { clock: Clock }, at: Partial<MacBrakeAt> = 
 
   const living = (run: Run, seen: Map<number, Seen>) => run.programs.flatMap((one) => {
     const found = seen.get(one.number);
-    return found && !found.state.startsWith('Z') && Math.abs(Date.parse(`${found.start} UTC`) / 1000 - one.started) <= 1 ? [found] : [];
+    return found && !found.state.startsWith('Z') && Math.abs(Date.parse(`${found.start} UTC`) / 1000 - one.started) <= 2 ? [found] : [];
   });
 
   /** Why an open file speaks against it: macOS does not tell of locks, so a file named as one counts as locked. */

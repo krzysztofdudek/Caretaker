@@ -28,6 +28,7 @@ The disk was read at 09:01. `caretaker --disk` lists the folders.
 - **It watches what runs by itself.** Put `caretaker run backup 1d --` before a command in a timer or a crontab, and you hear once when the backup fails or stops running, and once when it works again. It also sees systemd and launchd jobs that nobody prepared.
 - **It can brake before the computer stands still.** As installed it only writes down which run of an agent it would pause, and `caretaker pauses` shows that. Switched on, it pauses the heaviest one for 20 seconds at most when the disk or the number of programs runs out, and lets it go. On Linux you can also give each conversation a ceiling of programs. A pause does not help when memory runs out.
 - **It tidies, once you say yes.** `caretaker tidy` lists finished working copies, old temporary files, scratch of ended sessions, old versions and npm's cache, with the reason why each would go or stays. Nothing is removed until you type `caretaker tidy on`. What has unsaved work, is in use, or cannot be told stays. A finished working copy goes whole, also with the files that git ignores there.
+- **It keeps agents off what is not theirs, once you say yes.** After `caretaker guard on` an agent ends only programs and containers that it started, and removes no folder that many use. The refusal tells it what is its own. What you type yourself in a terminal is never looked at. This stops mistakes, not an agent that wants to get around it.
 - **It stays on your computer.** No port is open. It writes down the names of programs, never their command lines.
 
 ## Install
@@ -53,7 +54,7 @@ codex plugin marketplace add krzysztofdudek/Caretaker
 codex plugin add caretaker@caretaker-marketplace
 ```
 
-`install/up` puts the command into `~/.local/bin`, which has to be on your `PATH`. `caretaker check` says whether it works, and what to do when it does not. `Caretaker/install/off` takes it off, with the ceilings it set, and leaves what it measured.
+`install/up` puts the command into `~/.local/bin`, which has to be on your `PATH`. `caretaker check` says whether it works, and what to do when it does not. `Caretaker/install/off` takes it off, with the ceilings it set and the lines in your shell's start files, and leaves what it measured.
 
 The hooks for Claude Code and Codex are in daily use. The plugin also holds hooks for Copilot, Cursor and Antigravity, written by the documentation of those programs. Nobody has tried them yet.
 

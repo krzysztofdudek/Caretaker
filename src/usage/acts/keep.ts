@@ -49,8 +49,11 @@ export async function removeCards(store: Store, cards: Card[], programs: Program
   for (const card of cards) {
     if (programs.some((p) => p.number === card.program && Math.abs(card.started - p.started) <= 2)) continue;
     const since_ = before[card.session] ?? at;
-    if (at - since_ > CARD_MS) await store.remove(`data/sessions/${card.session}`);
-    else ended[card.session] = since_;
+    if (at - since_ > CARD_MS) {
+      await store.remove(`data/sessions/${card.session}`);
+      // the guard's mark of the session goes with its card
+      await store.remove(`data/guard/seen/${card.session}`);
+    } else ended[card.session] = since_;
   }
   await store.write('data/ended.json', JSON.stringify(ended));
 }

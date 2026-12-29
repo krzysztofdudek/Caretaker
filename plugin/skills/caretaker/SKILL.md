@@ -1,6 +1,6 @@
 ---
 name: caretaker
-description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk, what runs by itself, and what could be tidied from the disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, when you want to know whether another agent stands, before you give it work, when you set up or check a timer, a cron line, a service or another job that runs on a schedule, or when Caretaker itself does something wrong.
+description: Ask Caretaker which conversations, projects and programs take this computer's processor, memory and disk, what runs by itself, and what could be tidied from the disk. Use when the computer is slow or its memory or disk is running out, when a note from Caretaker arrives, before you start something heavy, when you want to know whether another agent stands, before you give it work, when a command of yours was refused by the guard of Caretaker, when you set up or check a timer, a cron line, a service or another job that runs on a schedule, or when Caretaker itself does something wrong.
 ---
 
 # Caretaker
@@ -58,6 +58,17 @@ caretaker agents --json   # the same, for a program
 It exits with 1 while somebody stands or a limit is used up. Before you give work to another agent, look here: work for an agent whose limit is used up will stand too.
 
 A word from Caretaker about a limit, a start or a turn comes to whoever is next in line. Where it says T3 wakes a conversation by itself, do not write to it. Do not stop or restart anything because of the word alone: tell the person, or do what they asked you to do in such a case.
+
+## Guards
+
+```sh
+caretaker guard           # whether it is on, whom it reaches, and what was refused
+caretaker guard folders   # the folders that many use, and why
+```
+
+Where the person switched the guard on, a command of yours may be refused: you end only programs and containers that you or a child conversation of yours started, you do not remove or move a folder that many use, and on a Mac, where they asked for that too, you open no password window. Nothing was ended or removed then. Read what the refusal says and do that. Do not get around it with `/bin/kill`, `command rm`, `sudo` or a program of your own: it guards what belongs to others. When what you need is not yours, ask your person.
+
+Type `caretaker guard on` or `off` only when your person asked for exactly that.
 
 ## What could be tidied
 

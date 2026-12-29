@@ -142,7 +142,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.4.1 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -293,8 +293,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.4.1 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.4.1 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.5.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

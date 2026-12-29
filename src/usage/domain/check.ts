@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -25,6 +25,8 @@ export type Seen = {
   silent: [name: string, address: string][];
   /** What the telling says does not work. */
   telling: string[];
+  /** What is only said, and makes nothing wrong. */
+  notes: string[];
 };
 
 const OLD_MS = 3 * 60_000;
@@ -69,6 +71,8 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
     const left = !settings.tell.agent || (Array.isArray(settings.tell.agent) && !settings.tell.agent.includes(agent));
     if (!left && !seen.hooked.includes(agent)) also.push(`Notes cannot reach ${agent}: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation${agent === 'codex' ? '; in Codex allow it under /hooks' : ''}.`);
   }
+
+  also.push(...seen.notes);
 
   if (wrong.length) return { text: [...wrong, ...also].join('\n'), code: 1 };
   const last = `Last minute ${clock(Date.parse(minute!.at))}${disk ? `, disk ${clock(Date.parse(disk.at))}` : ''}.`;

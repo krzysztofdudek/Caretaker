@@ -39,7 +39,7 @@ export function clocksOf(look: Look, containers: Container[] | null, before: Clo
   return { computer: look.computer.cpu, groups, containers: containers && new Map(containers.map((c) => [c.id, c.cpu])) };
 }
 
-const CONVERSATION_MARKS = ['T3CODE_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'COPILOT_AGENT_SESSION_ID'];
+export const CONVERSATION_MARKS = ['T3CODE_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'COPILOT_AGENT_SESSION_ID'];
 const JOB = /(?:^|\/)engineroom\.slice\/engineroom-[0-9a-f]+\.slice\/engineroom-([0-9a-z]+)-[0-9a-z]+\.scope(?=\/|$)/;
 const within = (path: string, group: string) => path === group || path.startsWith(`${group}/`);
 

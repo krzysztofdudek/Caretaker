@@ -1,7 +1,7 @@
 // install/up, install/check and install/off in a home folder of their own, with stand-ins for the system's service
 // managers, so that no service starts. The stand-in writes what a service that just started would have written.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -39,7 +39,7 @@ function computer(t: TestContext, { system = HERE, node = '' } = {}) {
   const env = { HOME: home, XDG_CONFIG_HOME: '', CARETAKER_SYSTEM_UNITS: join(home, 'etc'), PATH: `${stand}:${dirname(process.execPath)}:/usr/bin:/bin`, CARETAKER_WAIT: '5' };
   const oma = join(home, '.oma', 'caretaker');
   return {
-    home, oma, standIn,
+    home, oma, standIn, env,
     run: (script: string, ...args: string[]) => program(script, args, { env }),
     called: () => (existsSync(called) ? readFileSync(called, 'utf8') : ''),
     read: (...path: string[]) => readFileSync(join(home, ...path), 'utf8'),
@@ -74,7 +74,7 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.4\.1 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.4\.1 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.5\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.5\.0 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -164,4 +164,113 @@ test('the command takes a job through the wrapper also without Node, and off ref
   c.standIn('crontab', 'echo "# 0 3 * * *  caretaker run backup 1d -- backup"');
   assert.equal((await c.run('install/off')).code, 0);
   assert.equal(c.has('.oma/caretaker/job.sh'), false);
+});
+
+/** The same installer beside an invented guard. */
+function withGuard(c: ReturnType<typeof computer>, shell = ': the guard\n') {
+  const from = join(c.home, 'from');
+  for (const part of ['install', 'src', 'wrapper', 'package.json']) cpSync(part, join(from, part), { recursive: true });
+  c.write('from/guard/shell.sh', shell);
+  c.write('from/guard/start-files.sh', 'printf \'taken\\t%s\\nchanged\\t%s\\n\' "$HOME/.bashrc" "$HOME/.profile"\n');
+  c.write('from/guard/bin/hello', '#!/bin/sh\necho guarded\n');
+  chmodSync(join(from, 'guard/bin/hello'), 0o755);
+  c.write('from/guard/only/hail/hail', '#!/bin/sh\necho guarded\n');
+  chmodSync(join(from, 'guard/only/hail/hail'), 0o755);
+  c.standIn('hail', 'echo the next hail');
+  c.standIn('hello', 'echo the next one, "$@"');
+  return (script: string) => c.run(relative(process.cwd(), join(from, 'install', script)));
+}
+
+test('the guard comes file by file, and off leaves only what passes on, until the computer starts anew', async (t) => {
+  const c = computer(t);
+  const run = withGuard(c);
+  const up = await run('up');
+  assert.equal(up.code, 0, up.stderr + up.stdout);
+  assert.equal(c.read('.oma/caretaker/guard/shell.sh'), ': the guard\n');
+  const hello = join(c.oma, 'guard/bin/hello');
+  assert.equal(statSync(hello).mode & 0o100, 0o100);
+
+  c.write('.oma/caretaker/config/guard.json', '{}');
+  const off = await run('off');
+  assert.equal(off.code, 0, off.stderr);
+  assert.match(off.stdout, /lines in \S+\/\.profile were changed, so they stay/);
+  assert.deepEqual([c.has('.oma/caretaker/guard/shell.sh'), c.has('.oma/caretaker/config/guard.json')], [false, false]);
+  const passed = await program(relative(process.cwd(), hello), ['a b'], { env: { PATH: `${dirname(hello)}:${join(c.home, 'stand-ins')}:/usr/bin:/bin` } });
+  assert.equal(passed.stdout, 'the next one, a b\n');
+
+  // a name that has a folder of its own passes on from there, so a shell that remembers its path still finds it
+  const hail = join(c.oma, 'guard/only/hail/hail');
+  const hailed = await program(relative(process.cwd(), hail), [], { env: { PATH: `${dirname(hail)}:${join(c.home, 'stand-ins')}:/usr/bin:/bin` } });
+  assert.equal(hailed.stdout, 'the next hail\n');
+
+  // another wrapper that puts our folder first again does not send it round
+  c.write('wrapper-first/hello', `#!/bin/sh\nPATH="${dirname(hello)}:$PATH" exec hello "$@"\n`);
+  chmodSync(join(c.home, 'wrapper-first/hello'), 0o755);
+  const round = await program(relative(process.cwd(), hello), ['b'], { env: { PATH: [dirname(hello), join(c.home, 'wrapper-first'), join(c.home, 'stand-ins'), '/usr/bin', '/bin'].join(':') } });
+  assert.equal(round.stdout, 'the next one, b\n');
+
+  // the same start of the computer: what passes on stays
+  await run('off');
+  assert.equal(c.has('.oma/caretaker/guard/bin/hello'), true);
+  c.write('.oma/caretaker/guard/off', '1\n');
+  await run('off');
+  assert.equal(c.has('.oma/caretaker/guard'), false);
+});
+
+test('a guard that a shell cannot read changes nothing', async (t) => {
+  const c = computer(t);
+  const up = await withGuard(c, 'if then\n')('up');
+  assert.equal(up.code, 1);
+  assert.match(up.stderr, /cannot read the guard of this version\. Nothing was changed\./);
+  assert.equal(c.has('.oma'), false);
+});
+
+test('with the real guard: after on and off the start files are as before, and what stays only passes on', async (t) => {
+  const c = computer(t);
+  c.write('.bashrc', 'alias ll="ls -l"\n');
+  assert.equal((await c.run('install/up')).code, 0);
+  const script = join(c.oma, 'guard', 'start-files.sh');
+  const env = { HOME: c.home, PATH: '/usr/bin:/bin', TMPDIR: c.home };
+  const put = await program(relative(process.cwd(), script), ['put'], { env });
+  assert.match(put.stdout, /^put\t.*\.bashrc\nput\t.*\.profile\n/);
+  const off = await c.run('install/off');
+  assert.equal(off.code, 0, off.stderr);
+  assert.equal(c.read('.bashrc'), 'alias ll="ls -l"\n');
+  assert.deepEqual([c.has('.profile'), c.has('.zshenv'), c.has('.oma/caretaker/data/guard/made')], [false, false, false]);
+  const gone = join(c.home, 'gone');
+  c.write('gone', '');
+  const rm = await program(relative(process.cwd(), join(c.oma, 'guard', 'bin', 'rm')), [gone], { env: { ...env, PATH: `${join(c.oma, 'guard', 'bin')}:/usr/bin:/bin` } });
+  assert.deepEqual([rm.code, rm.stderr, c.has('gone')], [0, '', false]);
+});
+
+test('off says which link still holds the lines', async (t) => {
+  const c = computer(t);
+  const run = withGuard(c);
+  await run('up');
+  c.write('from/guard/start-files.sh', 'printf \'link\\t%s\\n\' "$HOME/.bashrc"\n');
+  await run('up');
+  const off = await run('off');
+  assert.match(off.stdout, /\.bashrc is a link, so it was not changed\. Take these lines out of it yourself:\n {2}# >>> caretaker guard >>>\n/);
+});
+
+test('with the real guard: a shell that was open still finds docker after off, says nothing and notes no fault', async (t) => {
+  const c = computer(t);
+  c.standIn('docker', 'echo docker "$@"');
+  assert.equal((await c.run('install/up')).code, 0);
+  c.write('.oma/caretaker/data/guard/rules', 'programs\n');
+  c.write('open.sh', `. "$HOME/.oma/caretaker/guard/shell.sh"
+docker one
+# a Mac has a function of that name, so no path is remembered there
+[ -d /System/Library ] || hash -t docker
+sh "${process.cwd()}/install/off" >/dev/null
+docker two
+kill -0 $$
+`);
+  chmodSync(join(c.home, 'open.sh'), 0o755);
+  c.write('run.sh', '#!/bin/sh\nexec bash "$HOME/open.sh"\n');
+  chmodSync(join(c.home, 'run.sh'), 0o755);
+  const ran = await program(relative(process.cwd(), join(c.home, 'run.sh')), [], { env: { ...c.env, LC_CARETAKER: 'thread-films', TMPDIR: c.home } });
+  const docker = join(c.oma, 'guard/only/docker/docker');
+  assert.deepEqual([ran.stdout, ran.stderr, ran.code], [`docker one\n${process.platform === 'darwin' ? '' : `${docker}\n`}docker two\n`, '', 0]);
+  assert.equal(c.has('.oma/caretaker/data/guard/faults'), false);
 });

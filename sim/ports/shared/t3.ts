@@ -6,6 +6,8 @@ export type SimulatedThread = {
   agent?: Thread['agent']; model?: string;
   /** Archived, deleted, settled or put off; `open`: T3 has its agent's program open. */
   aside?: boolean; open?: boolean;
+  /** The thread of which this one is a child. */
+  parent?: string;
   /** When it was settled, archived or deleted; a settled one without it was closed long ago. */
   closed?: number;
 };
@@ -45,6 +47,15 @@ export function simulatedT3(now: () => number) {
       if (!state.there) return 'no T3';
       if (state.stopped) return 'stopped';
       return state.silent || state.unusable ? null : structuredClone({ turns: state.turns, refused: state.refused });
+    },
+    async parents(conversations) {
+      if (state.silent) return null;
+      const found: Record<string, string> = {};
+      for (const conversation of conversations) {
+        let id = conversation;
+        for (let parent; !(id in found) && (parent = state.threads.find((thread) => thread.id === id)?.parent); id = parent) found[id] = parent;
+      }
+      return found;
     },
     async sessionsOf(conversations) {
       if (state.silent) return null;

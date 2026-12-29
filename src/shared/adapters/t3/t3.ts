@@ -156,6 +156,31 @@ export function realT3(home = homedir(), now?: () => number): T3 {
       }
     },
 
+    async parents(conversations) {
+      try {
+        return await asking((one) => {
+          const found: Record<string, string> = {};
+          for (let id of conversations) {
+            const seen = new Set<string>();
+            while (id && !seen.has(id) && !(id in found)) {
+              seen.add(id);
+              const thread = threadOf(one, id);
+              if (!thread) break;
+              const said = JSON.parse(thread.payload);
+              const parent = said.lineage?.relationshipToParent === 'subagent' ? said.lineage.parentThreadId : said.delegatedFrom?.threadId;
+              if (typeof parent !== 'string' || !parent) break;
+              found[id] = parent;
+              id = parent;
+            }
+          }
+          return found;
+        });
+      } catch {
+        // whatever keeps the database from being read, who is whose child is not known
+        return null;
+      }
+    },
+
     async sessionsOf(conversations) {
       try {
         const found = conversations.length ? await rows(`SELECT thread_id, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS session

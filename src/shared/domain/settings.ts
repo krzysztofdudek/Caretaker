@@ -27,6 +27,8 @@ export type Settings = {
   queue: { out: boolean };
   /** Which matters of agents that stand are looked for, and after how long; false or null switches one off. */
   agents: { limit: boolean | null; start_minutes: number | false | null; turn_minutes: number | false | null };
+  /** `only_agents`: what nothing names is the asking agent's, in its repository. `shared`: folders the person names. */
+  guard: { only_agents: boolean; shared: string[] };
 };
 
 export type Mode = 'on' | 'off' | 'log';
@@ -52,6 +54,7 @@ export const DEFAULTS: Settings = {
   ceilings: { programs: null },
   queue: { out: true },
   agents: { limit: true, start_minutes: 10, turn_minutes: 3 },
+  guard: { only_agents: false, shared: [] },
 };
 
 export type Checked = { settings: Settings } | { wrong: string };
@@ -160,6 +163,7 @@ const all = object<Settings>({
   ceilings: object<Settings['ceilings']>({ programs: some }, DEFAULTS.ceilings),
   queue: object<Settings['queue']>({ out: flag }, DEFAULTS.queue),
   agents: object<Settings['agents']>({ limit: onOff, start_minutes: minutes, turn_minutes: minutes }, DEFAULTS.agents),
+  guard: object<Settings['guard']>({ only_agents: flag, shared: texts }, DEFAULTS.guard),
 }, DEFAULTS);
 
 /** Whether this agent is written to; one that is not named by a list is not. */

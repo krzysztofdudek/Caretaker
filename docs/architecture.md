@@ -117,7 +117,7 @@ An interpreter that only started an agent's program of the same kind belongs to 
 | # | The program | Its conversation |
 |---|---|---|
 | 1 | has `T3CODE_THREAD_ID` | that |
-| 2 | is an agent's program, and a card names it | that of the card. With several cards the newest; for Cursor and Antigravity, which may hold several sessions at once, none |
+| 2 | is an agent's program, and a card names it | that of the card. With several cards the newest; for Cursor and Antigravity, which may hold several sessions at once, none. A server of Codex may hold several too: for the guard's record nothing below it is written down |
 | 3 | is an agent's program, and what it started has a session | that session; of several, that of the child started last, however deep below it, and of the same second the higher number |
 | 4 | is an agent's program | `folder:<its folder>` |
 | 5 | has a session. With those of two agents, one started the other, and the nearest agent's program above decides | that of the session's card, else of the card of that agent's program, else the session |
@@ -389,7 +389,7 @@ The design is [pausing.md](pausing.md). All files of `src/pause/` have a type al
 
 **The release stands outside the program.** `src/pause/adapters/brake/` copies its small `sh` script into the folder in memory (`$XDG_RUNTIME_DIR/caretaker/`, on a Mac `$TMPDIR/caretaker/`), beside the list. On Linux the script is the `ExecStopPost` of the unit `caretaker-hold-<n>`, started with `systemd-run --user --collect` and `RuntimeMaxSec`, which holds nothing but a `sleep`; the script runs also when the unit was ended by force. On a Mac the script itself waits, detached, and lets go at `TERM` too; the agent of launchd needs `AbandonProcessGroup` for it.
 
-**A line of the list** is `program <number> <start>` or `group <path>`. It is written before the stop. After the last stop the adapter asks whether the unit still runs, and lets go itself when it does not. The start in a `Run` is in seconds, as in a `Look`. The adapter of `brake` alone converts: before it writes a line it asks the system for the start of that number, which has to fit within a second, and writes it as the system gives it, in ticks on Linux. The script compares only that text.
+**A line of the list** is `program <number> <start>` or `group <path>`. It is written before the stop. After the last stop the adapter asks whether the unit still runs, and lets go itself when it does not. The start in a `Run` is in seconds, as in a `Look`. The adapter of `brake` alone converts: before it writes a line it asks the system for the start of that number, which has to fit within 2 seconds, and writes it as the system gives it, in ticks on Linux. The script compares only that text.
 
 **Locks** are read from `/proc/<number>/fdinfo`, which has a line `lock:` for each. `/proc/locks` names a file by a device that `stat` on btrfs does not give.
 
@@ -536,19 +536,20 @@ The contract of `sessions` writes invented records in the real shape. That of `t
 
 ## 11. Guards
 
-The design is [guards.md](guards.md) (not built yet). `sh` and `awk` in `guard/` decide, because they answer without the service and Node. The law cannot see it; `test/whole/guard.test.ts` can. Files of `src/guard/` have a type already.
+The design is [guards.md](guards.md). `sh` and `awk` in `guard/` decide, because they answer without the service and Node. The law cannot see it; `test/whole/guard.test.ts` can. Files of `src/guard/` have a type already.
 
-`install/up` puts `guard/` at `~/.oma/caretaker/guard/`, beside `program`, file by file, each by renaming, so none is ever missing. `install/off` runs `start-files.sh take`, puts files that only start the next command into `bin`, writes the start of the computer beside them into `off`, and removes the rest.
+`install/up` puts `guard/` at `~/.oma/caretaker/guard/`, beside `program`, file by file, each by renaming, so none is ever missing. `install/off` runs `start-files.sh take`, puts files that only start the next command in place of those in `bin` and `only`, keeping the folders, writes the start of the computer beside them into `off`, and removes the rest.
 
 | File of `guard/` | What |
 |---|---|
-| `shell.sh` | read by `sh`, bash 3.2 and zsh. Without an agent's mark, or while `rules` names none, its first lines return. It starts no program, puts `bin` first in `PATH`, exports `LC_CARETAKER` and defines `kill`, which ends with `builtin kill`. Each function first asks `[ -x … ]` for its file in `bin`, else it runs `builtin kill` or `command rm` without a word; outside Claude Code also the other commands of `bin`, because a login shell of macOS puts `/usr/bin` first. Claude Code's own `pkill` and `rm` call ours |
-| `bin/<command>` | `pkill`, `killall`, `kill`, `docker`, `docker-compose`, `rm`, `mv`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
+| `shell.sh` | read by `sh`, bash 3.2 and zsh. Without an agent's mark, or while `rules` names none, its first lines return. It starts no program, puts `bin` first in `PATH`, and behind it `only/<name>` for each name whose program is there, exports `LC_CARETAKER` and defines `kill`, which ends with `builtin kill`. Each function first asks `[ -x … ]` for its file, else it runs `builtin kill` or `command rm` without a word; outside Claude Code also the other commands, because a login shell of macOS puts `/usr/bin` first, `docker` on a Mac alone: a function stands between `$!` and the program. Claude Code's own `pkill` and `rm` call ours |
+| `bin/<command>`, `only/<command>/<command>` | in `bin`: `kill`, `rm`, `mv`. In `only`: `pkill`, `killall`, `docker`, `docker-compose`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
 | `judge.sh <command> <arguments>` | prints a refusal and ends with 3. **0 lets the command go on, and so does every code but 3,** then with the word that the guard did not work and a line in `faults` |
 | `start-files.sh look\|put\|take` | the 3 lines in the person's files, whole or not at all, with the rights the file had. Prints for each file its state, a tab, the path |
 
 **Traps:**
 
+- **And a circle that the mark does not see ends.** `pass.sh` counts in `CARETAKER_GUARD_DEPTH` how often a chain of programs came through; at 10 nothing is started, one sentence names the command, and it ends with 126. A wrapper that empties the environment starts the count anew, as does `sudo`.
 - **Two guards may call each other in a circle.** A script that comes next is started with a mark: the command and that script's folder. Called with the mark, ours asks nothing, skips both folders and clears it. A compiled program gets none, so what `xcrun` starts is guarded.
 - **5 seconds without `timeout`:** `ps` or docker writes into a file, in the background. A subshell beside it sleeps, then ends it by force. Its output goes to `/dev/null`, or `pkill x | cat` waits for the sleep.
 - `$(jobs -p)` is empty in dash. There the question goes to `judge.sh`.
@@ -560,7 +561,7 @@ The design is [guards.md](guards.md) (not built yet). `sh` and `awk` in `guard/`
 
 ### Files, below `data/guard/`
 
-Fields have a tab between them. A start is in seconds, 2 more or less. A missing file is no fault. An example of each is in `test/saved/guard/`, laid out as below `~/.oma/caretaker/`. A time is in seconds since 1970, and a day is `2026-12-29`, in UTC. A conversation with no parent has an empty second field. Docker's context or host is the value of `DOCKER_HOST`, else of `DOCKER_CONTEXT`, else the name of the context in use.
+Fields have a tab between them. A start is in seconds, and 2 more or less is the same start everywhere the service compares one. The shells are checked (`-n`) only with a yes, when `shell.sh` changed since it was found sound or an hour has passed, and only a shell's own exit code counts as damage. A missing file is no fault. An example of each is in `test/saved/guard/`, laid out as below `~/.oma/caretaker/`. A time is in seconds since 1970, and a day is `2026-12-29`, in UTC. A conversation with no parent has an empty second field. Docker's context or host is the value of `DOCKER_HOST`, else of `DOCKER_CONTEXT`, else the name of the context in use.
 
 | File | Who writes | Form |
 |---|---|---|
@@ -571,10 +572,13 @@ Fields have a tab between them. A start is in seconds, 2 more or less. A missing
 | `nested` | `shell.sh`, when `LC_CARETAKER` names another conversation than the shell's session | conversation, parent |
 | `shells-<day>` | `shell.sh`, on a Mac | number, time, conversation |
 | `containers` | `bin/docker`, `bin/docker-compose` | the container's whole number, conversation, docker's context or host |
+| `since` | `caretaker guard on` when the first rule comes on | the time of the yes, by which `check` knows the conversations that began before it |
+| `nested-since` | the service | the lines of `nested`, each with the time it was first seen |
+| `made` | `start-files.sh put`; `take` removes it once every file is clear | a start file that was not there before, a path a line. `take` removes such a file when nothing else stands in it |
 | `seen/<session>`, `seen/ssh` | `shell.sh`, when it is not there; over ssh, when it is not of today | empty |
-| `refused`, `faults` | `bin/` and the function | time, conversation, command, what stood in the way |
+| `refused`, `faults` | `judge.sh`, `bin/` and the function | time, conversation, command, what stood in the way |
 
-The service removes `shells-` and lines of `refused` after 7 days, `seen/` with the card, and a line of `containers` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.
+The service removes `shells-` and lines of `refused`, `faults` and `nested` after 7 days, keeps the newest 200 lines of the last two at most, `seen/` with the card, and a line of `containers` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.
 
 ### Ports and how they meet
 

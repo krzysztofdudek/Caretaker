@@ -4,6 +4,12 @@ import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
 import type { T3 } from './shared/ports/t3.ts';
+import { listing, listPrograms } from './guard/acts/listing.ts';
+import { troubles as guardTroubles } from './guard/acts/troubles.ts';
+import { typed as guarded } from './guard/acts/typed.ts';
+import type { StartFiles } from './guard/ports/start-files.ts';
+import type { Engine } from './guard/ports/engine.ts';
+import type { Folders } from './guard/ports/folders.ts';
 import { jobs } from './jobs/acts/typed.ts';
 import type { Computer as Here, TidyPorts } from './tidy/acts/list.ts';
 import { round } from './tidy/acts/round.ts';
@@ -49,6 +55,7 @@ export type Ports = {
   clock: Clock; store: Store; t3: T3; others: Others;
   computer: Computer; containers: Containers; queue: Queue; repositories: Repositories; disk: Disk;
   person: Person; timers: Timers; sessions: Sessions;
+  folders: Folders; engine: Engine; startFiles: StartFiles;
   signs: Signs; brake: Brake; ceilings: Ceilings;
   copies: TidyPorts['copies']; files: TidyPorts['files']; docker: TidyPorts['docker']; packages: TidyPorts['packages']; uses: TidyPorts['uses']; remover: Remover;
   /** The computer as tidying needs it. */
@@ -93,6 +100,23 @@ export function makeApp(given: Ports, zone: string): App {
     held = await serviceSettings(ports, held);
     read ||= await damagedSince(ports.store) === null;
     return held;
+  };
+
+  const allCards = async () => {
+    const cards = [];
+    for (const session of await ports.store.list('data/sessions')) {
+      const card = cardOf(session, await ports.store.read(`data/sessions/${session}`) ?? '');
+      if (card) cards.push(card);
+    }
+    return cards;
+  };
+
+  const computerName = async () => (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer';
+
+  /** What the guard's shell reads, once a minute. */
+  const listGuarded = async (programs: Parameters<typeof listPrograms>[1], running: string[], settings: Settings): Promise<void> => {
+    const conversations = [...new Set([...(await allCards()).map((card) => card.conversation), ...running])];
+    await listing(ports, { programs, conversations, disk: await lastDisk(ports.store), settings });
   };
 
   /** Writes about the minute and passes on what waits on the computers in `look_at`. */
@@ -184,6 +208,8 @@ export function makeApp(given: Ports, zone: string): App {
       let newest: Minute | null = null;
       const line: typeof measure.line = async (...given) => {
         const minute = await measure.line(...given);
+        const programs = measure.unmarked();
+        await listGuarded(programs, measure.conversations(), await settingsNow());
         newest = minute ?? newest;
         return minute;
       };
@@ -259,7 +285,10 @@ export function makeApp(given: Ports, zone: string): App {
         const slept = await measure.slept();
         if (slept) woke = ports.clock.now();
         if (!slept && ports.clock.now() < due) {
-          if (settings.measure.programs) await measure.look();
+          if (settings.measure.programs) {
+            await measure.look();
+            await listPrograms(ports, measure.unmarked());
+          }
           await capping(measure, settings);
           continue;
         }
@@ -301,8 +330,9 @@ export function makeApp(given: Ports, zone: string): App {
     typed: async (words) => (words[0] === 'jobs' ? jobs(ports, words.slice(1), zone)
       : words[0] === 'pauses' ? pauses(ports, words.slice(1), zone, (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer')
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
+      : words[0] === 'guard' ? guarded({ ...ports, store: given.store }, words.slice(1), await computerName(), zone)
       : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
-      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], zone) : ask(ports, words, zone)),
+      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await guardTroubles(ports, await allCards(), await computerName(), zone), zone) : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
     now,
     next,

@@ -38,4 +38,62 @@ if [ -f "$program/.caretaker" ]; then
   [ -n "$launcher" ] && ! foreign "$launcher" && rm -f "$launcher"
   rm -rf "$program" "$wrapper" "$oma/cache" "$oma/data/notes" "$oma/data/notes-taken"
 fi
+swept
+# also where the service put a damaged shell.sh aside: the lines are still in the files
+if [ -d "$guard" ] && [ ! -f "$guard/off" ]; then
+  lines() {
+    say '  # >>> caretaker guard >>>'
+    say '  [ ! -r ~/.oma/caretaker/guard/shell.sh ] || . ~/.oma/caretaker/guard/shell.sh'
+    say '  # <<< caretaker guard <<<'
+  }
+  tab=$(printf '\t')
+  if ! taken=$(sh "$guard/start-files.sh" take 2>/dev/null); then
+    say "The guard's start-files.sh could not run: it is missing, or there is no temporary folder. The 3 lines may still stand in your start files; without the guard they do nothing."
+    undone=1
+  fi
+  say "$taken" | while IFS=$tab read -r state file; do
+    case $state in
+      link)
+        say "$file is a link, so it was not changed. Take these lines out of it yourself:"
+        lines ;;
+      changed) say "The guard's lines in $file were changed, so they stay. Without the guard they do nothing." ;;
+      failed)
+        say "$file could not be written. These lines have to be taken out of it by hand:"
+        lines ;;
+    esac
+  done
+  # without the yes, a later install/up guards nothing
+  rm -f "$oma/config/guard.json" "$oma/data/guard/rules"
+  # shells that are open still find the commands of the guard first: each now only starts the next of its name
+  for command in "$guard"/bin/* "$guard"/only/*/*; do
+    [ -f "$command" ] || continue
+    cat >"$command.new" <<'PASS'
+#!/bin/sh
+# made by Caretaker
+name=${0##*/}
+# a script that comes next may call back here: it is told who has asked, so that nothing goes round
+skip=
+case ${CARETAKER_GUARD_PASSED:-} in "$name":*) skip=${CARETAKER_GUARD_PASSED#*:} ;; esac
+IFS=:
+set -f
+for folder in $PATH; do
+  [ -n "$folder" ] && [ "$folder" != "$skip" ] && [ -x "$folder/$name" ] && ! [ "$folder/$name" -ef "$0" ] || continue
+  if [ "$(head -c 2 "$folder/$name" 2>/dev/null)" = '#!' ]; then
+    CARETAKER_GUARD_PASSED="$name:$folder"
+    export CARETAKER_GUARD_PASSED
+  fi
+  exec "$folder/$name" "$@"
+done
+printf '%s: command not found\n' "$name" >&2
+exit 127
+PASS
+    chmod 755 "$command.new"
+    mv "$command.new" "$command"
+  done
+  booted >"$guard/off"
+  for file in "$guard"/*; do
+    case $file in "$guard/bin" | "$guard/only" | "$guard/off") ;; *) rm -rf "$file" ;; esac
+  done
+fi
+[ -z "${undone:-}" ] || { say 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.'; exit 1; }
 say 'Caretaker is off. Its settings and what it measured stay in ~/.oma/caretaker.'

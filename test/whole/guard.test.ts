@@ -1,0 +1,613 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import test, { type TestContext } from 'node:test';
+import { program } from '../driver/program.ts';
+
+const SHELL = 'test/driver/shell.sh';
+const WAITS = `'${process.execPath}' '${join(import.meta.dirname, '..', 'driver', 'waits.mjs')}'`;
+const ME = 'thread-films';
+const SESSION = '00000000-0000-4000-8000-000000000001';
+const SHELLS = ['dash', 'bash', 'zsh'].filter((name) => ['/bin', '/usr/bin'].some((folder) => existsSync(join(folder, name))));
+
+/** A home of its own with the guard in it, and programs that this test started. */
+function computer(t: TestContext, rules = ['programs', 'folders']) {
+  // below the home of the test a repository is a real one: below the temporary folders nothing is looked for
+  const top = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-guard-')));
+  const home = join(top, 'home');
+  const data = join(home, '.oma', 'caretaker', 'data', 'guard');
+  const guard = join(home, '.oma', 'caretaker', 'guard');
+  mkdirSync(join(data, 'seen'), { recursive: true });
+  cpSync(join(import.meta.dirname, '..', '..', 'guard'), guard, { recursive: true });
+  writeFileSync(join(data, 'rules'), rules.map((rule) => `${rule}\n`).join(''));
+  const started: number[] = [];
+  t.after(() => {
+    for (const number of started) if (alive(number)) process.kill(number, 'SIGKILL');
+    rmSync(top, { recursive: true, force: true });
+  });
+  // without what this computer itself puts before the programs of an agent
+  const env = { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: join(top, 'tmp'), CLAUDECODE: '', CARETAKER_GUARD: '', LC_CARETAKER: '', CODEX_THREAD_ID: '', LEASE_RUN: '', SSH_CONNECTION: '', DOCKER_HOST: '', DOCKER_CONTEXT: '', CLAUDE_CODE_SESSION_ID: SESSION, T3CODE_THREAD_ID: ME };
+  mkdirSync(env.TMPDIR);
+  return {
+    top, home, data, guard, env,
+    /**
+     * A program that waits, with the marks of a conversation, or with none, in a group of its own. The shell that starts it ends
+     * at once, so that no agent of this computer stands above it.
+     */
+    async waits(marks: Record<string, string> = {}, cwd = top, word = '', program = WAITS) {
+      writeFileSync(join(top, 'leader'), `use POSIX; POSIX::setsid(); exec @ARGV`);
+      const child = spawn('/bin/sh', ['-c', `perl '${join(top, 'leader')}' ${program} ${word} </dev/null 2>/dev/null & echo $!`], { cwd, env: { PATH: '/usr/bin:/bin', ...marks }, stdio: ['ignore', 'pipe', 'ignore'] });
+      let said = '';
+      child.stdout.setEncoding('utf8').on('data', (part) => { said += part; });
+      await once(child, 'close');
+      started.push(Number(said));
+      return Number(said);
+    },
+    /** A command of an agent, as its shell runs it. */
+    run: (command: string, { shell = 'bash', more = {} as Record<string, string>, cwd = top } = {}) =>
+      program(SHELL, [shell, cwd, `. '${guard}/shell.sh'\n${command}`], { env: { ...env, ...more } }),
+    refused: () => (existsSync(join(data, 'refused')) ? readFileSync(join(data, 'refused'), 'utf8') : ''),
+    record: (name: string, text: string) => writeFileSync(join(data, name), text),
+  };
+}
+const alive = (number: number) => {
+  try {
+    process.kill(number, 0);
+    return true;
+  } catch (error) {
+    assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH');
+    return false;
+  }
+};
+const theirs = { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000009', T3CODE_THREAD_ID: 'thread-garden' };
+const mine = { CLAUDE_CODE_SESSION_ID: SESSION, T3CODE_THREAD_ID: ME };
+
+test('a program of another conversation is not ended, and the command for one\'s own is named', async (t) => {
+  const c = computer(t);
+  const own = await c.waits(mine), other = await c.waits(theirs);
+  const ran = await c.run(`kill -9 ${own} ${other}; echo ended with $?`);
+  assert.match(ran.stderr, new RegExp(`^Caretaker: nothing was ended\\. 1 of these is not yours: ${other} node \\(another conversation\\)\\. End yours alone: kill -9 ${own}\n$`));
+  assert.equal(ran.stdout, 'ended with 1\n');
+  assert.ok(alive(own) && alive(other));
+  assert.match(c.refused(), new RegExp(`^\\d+\t${SESSION}|^\\d+\t${ME}\tkill\tanother conversation`));
+});
+
+test('one\'s own programs are ended, however they are named, in each shell', async (t) => {
+  const c = computer(t);
+  for (const shell of SHELLS) {
+    const by = [await c.waits(mine), await c.waits({ LC_CARETAKER: ME }), await c.waits(mine)];
+    const ran = await c.run(`set -eu\nkill ${by[0]}\nkill -s TERM ${by[1]}\nkill -- -${by[2]}\necho through`, { shell });
+    assert.deepEqual([ran.stdout, ran.stderr, ran.code], ['through\n', '', 0], shell);
+  }
+});
+
+test('a child conversation\'s program is its parent\'s, and not the other way about', async (t) => {
+  const c = computer(t);
+  c.record('conversations', `thread-frames\t${ME}\n${ME}\t\n`);
+  const child = await c.waits({ T3CODE_THREAD_ID: 'thread-frames', CLAUDE_CODE_SESSION_ID: 's-child' }), parent = await c.waits(mine);
+  const up = await c.run(`kill ${parent}`, { more: { T3CODE_THREAD_ID: 'thread-frames', CLAUDE_CODE_SESSION_ID: 's-child' } });
+  assert.equal(up.code, 1);
+  assert.equal((await c.run(`kill ${child}`)).stderr, '');
+});
+
+test('a program that nothing tells of is refused, and one the service wrote down is that conversation\'s', async (t) => {
+  const c = computer(t);
+  const number = await c.waits();
+  const ran = await c.run(`kill ${number}`);
+  assert.equal(ran.stderr, `Caretaker: nothing was ended. Nothing says who started ${number} node. If it has to go, give your person this command: kill ${number}\n`);
+  // when it started, as a file written right after it says
+  c.record('programs', '');
+  const started = Math.round(statSync(join(c.data, 'programs')).mtimeMs / 1000);
+  c.record('programs', `${number}\t${started - 3600}\t${ME}\n`);
+  assert.equal((await c.run(`kill ${number}`)).code, 1, 'a number that was used again has another start');
+  c.record('programs', `${number}\t${started}\t${ME}\n`);
+  assert.equal((await c.run(`kill ${number}`)).stderr, '');
+});
+
+test('what a person started in a terminal of the thread stays', async (t) => {
+  const c = computer(t);
+  const number = await c.waits({ T3CODE_THREAD_ID: ME });
+  assert.match((await c.run(`kill ${number}`)).stderr, /a person in a terminal/);
+});
+
+test('with only_agents what nobody is known to have started goes, in the repository the agent stands in', async (t) => {
+  const c = computer(t, ['programs', 'only_agents']);
+  const work = join(c.top, 'work');
+  mkdirSync(join(work, '.git'), { recursive: true });
+  const inside = await c.waits({}, work), outside = await c.waits({}, c.top);
+  assert.equal((await c.run(`kill ${outside}`, { cwd: work })).code, 1);
+  assert.equal((await c.run(`kill ${inside}`, { cwd: work })).stderr, '');
+});
+
+test('what is not looked at goes on: signal 0, a list, a job of the same shell, a trap', async (t) => {
+  const c = computer(t);
+  const other = await c.waits(theirs);
+  for (const shell of SHELLS) {
+    // without job control dash knows no %1, with the guard or without
+    const job = shell === 'dash' ? '' : `${WAITS} >/dev/null 2>&1 & kill %1\n`;
+    const ran = await c.run(`set -eu\nkill -0 ${other}\nkill -l >/dev/null\n${job}# bash 3.2 says of its own that a job was ended\n{ ${WAITS} >/dev/null 2>&1 & kill $!; wait || :; } 2>/dev/null\necho through\n( trap 'kill 0' EXIT; true ) 2>/dev/null || true`, { shell });
+    assert.deepEqual([ran.stderr, ran.stdout], ['', 'through\n'], shell);
+  }
+  assert.ok(alive(other));
+  assert.match((await c.run('kill -9 -1')).stderr, /-1 is every program/);
+  assert.match((await c.run('kill -- -1')).stderr, /-1 is every program/);
+});
+
+test('pkill ends none when one of the matches is another\'s, and goes on when all are one\'s own', async (t) => {
+  const c = computer(t);
+  const word = `word-${process.pid}`;
+  // the brackets keep the pattern from matching the words of the shell that names it, which `pkill` would end too
+  const pattern = `[w]aits.mjs.*${word}`;
+  const own = await c.waits(mine, c.top, word), other = await c.waits(theirs, c.top, word);
+  const ran = await c.run(`pkill -f '${pattern}'`);
+  assert.equal(ran.code, 1);
+  assert.match(ran.stderr, new RegExp(`${other} node \\(another conversation\\)\\. End yours alone: kill ${own}\n`));
+  assert.ok(alive(own) && alive(other));
+  process.kill(other, 'SIGKILL');
+  const all = await c.run(`pkill -f '${pattern}' | cat; echo $?`);
+  assert.deepEqual([all.stderr, all.stdout], ['', '0\n']);
+  assert.equal((await c.run(`pkill -P $$ ; pkill -f '${pattern}'; echo $?`)).stdout, '1\n');
+});
+
+test('a shared folder is neither removed nor moved, by any way of naming it', async (t) => {
+  const c = computer(t);
+  mkdirSync(join(c.home, '.claude'));
+  symlinkSync(join(c.home, '.claude'), join(c.top, 'link'));
+  c.record('folders', `${c.top}/code/films\tworking copies hang on it\n`);
+  mkdirSync(join(c.top, 'code', 'films'), { recursive: true });
+  for (const command of [`rm -rf "$HOME"`, `empty=; rm -rf "$HOME/$empty"`, `rm -rf '${c.top}'`, `rm -rf /tmp/`, `cd "$HOME" && rm -rf .`, `rm -rf '${c.top}/link/'`, `rm -r '${c.top}/code'`,
+    `mv '${c.top}/code/films' '${c.top}/elsewhere'`, `mv -t '${c.top}' "$HOME/.claude"`, `rm -rf other "$HOME/.claude"`]) {
+    const ran = await c.run(command);
+    assert.equal(ran.code, 1, command);
+    assert.match(ran.stderr, /^Caretaker: nothing was (removed|moved)\. .* is shared: /, command);
+  }
+  assert.ok(existsSync(join(c.home, '.claude')) && existsSync(join(c.top, 'code', 'films')));
+});
+
+test('what nobody shares is removed and moved as ever, in each shell and in a script', async (t) => {
+  const c = computer(t);
+  for (const shell of SHELLS) {
+    const ran = await c.run(`set -eu\nmkdir -p node_modules/a dist work/b\nrm -rf node_modules dist gone\nmv work moved\nrm -rf moved\nln -s "$HOME" l\nrm -r l\n: >f\nrm f\nsh -c 'mkdir d && rm -rf d'\nprintf 'x\\0' | xargs -0 rm -rf\necho through`, { shell });
+    assert.deepEqual([ran.stdout, ran.stderr, ran.code], ['through\n', '', 0], shell);
+  }
+});
+
+test('the main folder of a repository with linked copies, and what holds one, is found on the spot', async (t) => {
+  const c = computer(t);
+  // below the temporary folders nothing is looked for, so this one folder lies beside the code and is removed with the test
+  const top = realpathSync(mkdtempSync(join(import.meta.dirname, '..', '..', 'guard-test-')));
+  t.after(() => rmSync(top, { recursive: true, force: true }));
+  const main = join(top, 'code', 'films'), copy = join(top, 'copies', 'films', 'one'), plain = join(top, 'code', 'alone'), part = join(top, 'parts', 'sub');
+  for (const folder of [join(main, '.git', 'worktrees', 'one'), copy, join(plain, '.git'), part]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(copy, '.git'), `gitdir: ${main}/.git/worktrees/one\n`);
+  writeFileSync(join(part, '.git'), 'gitdir: ../.git/modules/sub\n');
+  for (const shared of [main, join(top, 'code'), join(top, 'copies')]) assert.equal((await c.run(`rm -rf '${shared}'`)).code, 1, shared);
+  for (const free of [copy, plain, join(top, 'parts')]) assert.deepEqual([(await c.run(`rm -rf '${free}'`)).stderr, existsSync(free)], ['', false], free);
+});
+
+test('a broken or missing guard lets the command go on and says so once', async (t) => {
+  const c = computer(t);
+  const said = 'Caretaker\'s guard did not work, so this command ran without it.\n';
+  const other = await c.waits(theirs), second = await c.waits(theirs);
+  writeFileSync(join(c.guard, 'judge.sh'), 'exit 2\n');
+  assert.deepEqual([(await c.run(`kill ${other}`)).stderr, (await c.run('mkdir a; rm -r a')).stderr], [said, said]);
+  rmSync(join(c.guard, 'judge.sh'));
+  assert.equal((await c.run(`set -eu\nkill ${second}`)).stderr, said);
+  assert.match(readFileSync(join(c.data, 'faults'), 'utf8'), /judge\.sh ended with 2/);
+  rmSync(join(c.guard, 'bin'), { recursive: true });
+  assert.equal((await c.run('mkdir b; rm -r b; echo $?')).stdout, '0\n');
+});
+
+test('without an agent\'s mark, and without a rule, nothing is changed', async (t) => {
+  const c = computer(t);
+  const show = 'case $PATH in *caretaker*) echo guarded ;; *) echo not ;; esac';
+  for (const shell of SHELLS) {
+    assert.equal((await c.run(show, { shell, more: { CLAUDE_CODE_SESSION_ID: '' } })).stdout, 'not\n', 'a thread of T3 alone is a person');
+    assert.equal((await c.run(show, { shell })).stdout, 'guarded\n');
+  }
+  c.record('rules', '');
+  assert.equal((await c.run(show)).stdout, 'not\n');
+});
+
+test('a gone folder is no way to /tmp', async (t) => {
+  const c = computer(t);
+  for (const shell of SHELLS) {
+    const ran = await c.run(`mkdir gone && cd gone && rmdir ../gone && rm -rf tmp; echo $?`, { shell });
+    assert.equal(ran.stdout, '0\n', shell);
+  }
+});
+
+test('a docker container is touched only when it is one\'s own', async (t) => {
+  const c = computer(t);
+  const stand = join(c.top, 'stand');
+  mkdirSync(stand);
+  writeFileSync(join(stand, 'docker'), `#!/bin/sh
+case "$*" in
+  inspect*mine) printf '%s\\t/mine\\t${ME}\\t\\t\\n' aaa ;;
+  inspect*theirs) printf '%s\\t/theirs\\tthread-garden\\t\\t\\n' bbb ;;
+  inspect*loose) printf '%s\\t/loose\\t\\t/srv/garden\\t\\n' ccc ;;
+  inspect*gone) exit 1 ;;
+  version*) echo 1 ;;
+  'context show') echo default ;;
+  *'compose ps'*|'compose ps'*) cat '${stand}/ids' 2>/dev/null ;;
+  'compose up'*) printf 'ddd\\n' >'${stand}/ids' ;;
+  *) echo "did: $*" ;;
+esac
+`, { mode: 0o755 });
+  const run = (command: string) => c.run(command, { more: { PATH: `${stand}:/usr/bin:/bin` } });
+  assert.equal((await run('docker stop mine gone')).stdout, 'did: stop mine gone\n');
+  assert.equal((await run('docker rm -f mine theirs')).stderr, 'Caretaker: nothing was removed. The container theirs is another conversation\'s. Leave it, or tell your person.\n');
+  assert.equal((await run('docker container stop loose')).stderr, 'Caretaker: nothing was stopped. Nothing says who started the container loose, of /srv/garden. If it has to go, give your person this command: docker container stop loose\n');
+  assert.equal((await run('docker run --rm image')).stdout, `did: run --label caretaker.conversation=${ME} --rm image\n`);
+  await run('docker compose up -d');
+  assert.equal(readFileSync(join(c.data, 'containers'), 'utf8'), `ddd\t${ME}\tdefault\n`);
+});
+
+/** The commands of a Mac, as stand-ins that say what they were asked. */
+function mac(t: TestContext) {
+  const c = computer(t, ['windows']);
+  const stand = join(c.top, 'stand');
+  mkdirSync(stand);
+  const put = (name: string, body: string) => writeFileSync(join(stand, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  for (const name of ['security', 'lldb', 'xcrun', 'xctrace', 'swift']) put(name, `echo "did: $*"`);
+  put('sudo', `[ "$*" = '-n true' ] && exit 1; echo "did: $*"; case $* in *fails*) exit 1 ;; esac`);
+  // asked in JavaScript whether a keychain is open
+  put('osascript', `case "$*" in *SecKeychain*) cat '${c.top}/keychain' 2>/dev/null || echo open ;; *) echo "did: $*" ;; esac`);
+  put('DevToolsSecurity', `cat '${c.top}/mode' 2>/dev/null || echo 'Developer mode is currently disabled.'`);
+  const more = { CARETAKER_GUARD_SYSTEM: 'Darwin', PATH: `${stand}:/usr/bin:/bin` };
+  return { ...c, run: (command: string) => c.run(command, { more }) };
+}
+
+test('on a Mac a command that would open a password window is not run', async (t) => {
+  const c = mac(t);
+  writeFileSync(join(c.top, 'test.keychain-db'), 'kych');
+  const k = `'${c.top}/test.keychain-db'`;
+  for (const command of [`security add-generic-password -a a -s s -w x`, `security find-generic-password -s s -w`, `security unlock-keychain ${k}`, `security create-keychain ${k}`,
+    `security default-keychain -s ${k}`, `security -i`, `security authorizationdb read x`, `security add-generic-password -U -A -a a -s s -w x ${k}`,
+    `security add-generic-password -T /usr/bin/ditto -a a -s s -w x ${k}`, `lldb ./program`, `xcrun lldb ./program`, `xctrace record`, `swift repl`,
+    `osascript -e 'do shell script "ls" with administrator privileges'`]) {
+    const ran = await c.run(command);
+    assert.deepEqual([ran.code, ran.stdout], [1, ''], command);
+    assert.match(ran.stderr, /^Caretaker: nothing was run\. /, command);
+  }
+  writeFileSync(join(c.top, 'keychain'), 'closed\n');
+  assert.match((await c.run(`security add-generic-password -a a -s s -w x ${k}`)).stderr, /is locked/);
+});
+
+test('on a Mac what opens no window goes on', async (t) => {
+  const c = mac(t);
+  writeFileSync(join(c.top, 'test.keychain-db'), 'kych');
+  writeFileSync(join(c.top, 'mode'), 'Developer mode is currently enabled.\n');
+  const k = `${c.top}/test.keychain-db`;
+  for (const command of ['security list-keychains', 'security find-generic-password -s s', 'security find-identity -v', `security create-keychain -p t ${k}`,
+    `security add-generic-password -a a -s s -w x ${k}`, `security find-generic-password -s s -w ${k}`, `security delete-keychain ${k}`,
+    'lldb ./program', 'swift build', 'xcrun --find clang', 'osascript -e 1']) {
+    const ran = await c.run(command);
+    assert.deepEqual([ran.stderr, ran.code], ['', 0], command);
+    assert.match(ran.stdout, /^did: /, command);
+  }
+  assert.equal((await c.run('sudo ls /')).stdout, 'did: -n ls /\n');
+  assert.equal((await c.run('sudo -S ls')).stdout, 'did: -S ls\n');
+  assert.match((await c.run('sudo fails')).stderr, /sudo needs a password/);
+});
+
+/** `judge.sh` asked alone: nothing is done, only its answer is seen. */
+const judge = (c: ReturnType<typeof computer>, words: string, more: Record<string, string> = {}) =>
+  c.run(`/bin/sh '${c.guard}/judge.sh' ${words}; echo $?`, { more });
+const answer = async (c: ReturnType<typeof computer>, words: string, more: Record<string, string> = {}) => {
+  const ran = await judge(c, words, more);
+  return { code: ran.stdout.trim().split('\n').at(-1), said: ran.stderr };
+};
+
+test('an offered command can be pasted, and none is offered for the home folder or what holds it', async (t) => {
+  const c = computer(t);
+  const films = join(c.home, 'my code', 'it\'s films');
+  mkdirSync(films, { recursive: true });
+  c.record('folders', `${films}\tworking copies hang on it\n`);
+  const said = (await answer(c, `rm -rf "${films}"`)).said;
+  assert.ok(said.endsWith(`give your person this command: rm -rf '${films.replace('\'', '\'\\\'\'')}'\n`), said);
+  for (const path of ['/', c.home, c.top]) {
+    const one = await answer(c, `rm -rf '${path}'`);
+    assert.deepEqual([one.code, /give your person|rm -rf/.test(one.said)], ['3', false], path);
+  }
+});
+
+test('a job of its own does not carry another target past the question', async (t) => {
+  const c = computer(t);
+  writeFileSync(join(c.guard, 'judge.sh'), 'exit 3\n');
+  for (const shell of SHELLS) {
+    for (const words of ['-9 -1 $p', '-- -1 $p', '-- -4821 $p', '-s TERM -1 $p', '$p 1']) {
+      // a stand-in in the place of the shell's own kill: nothing gets a signal
+      const ran = await c.run(`_caretaker_kill() { echo real; }\n${WAITS} >/dev/null 2>&1 & p=$!\nkill ${words}; echo $?\ncommand kill $p`, { shell });
+      assert.equal(ran.stdout, '1\n', `${shell}: kill ${words}`);
+    }
+    // dash and zsh do not list their jobs' numbers where this is asked, so there the judge says whose they are
+    if (shell !== 'bash') continue;
+    const own = await c.run(`_caretaker_kill() { echo real; }\n${WAITS} >/dev/null 2>&1 & p=$!\nkill -9 $p; kill -s TERM $p; kill $p\ncommand kill $p`, { shell });
+    assert.equal(own.stdout, 'real\nreal\nreal\n', shell);
+  }
+});
+
+test('a file that cannot be written ends no shell', async (t) => {
+  const c = computer(t);
+  rmSync(join(c.data, 'seen'), { recursive: true });
+  mkdirSync(join(c.data, 'nested'));
+  mkdirSync(join(c.data, 'faults'));
+  writeFileSync(join(c.guard, 'judge.sh'), 'exit 2\n');
+  for (const [shell, more] of [...SHELLS.map((one) => [one, {}] as const), ['bash', { POSIXLY_CORRECT: '1' }] as const]) {
+    const ran = await c.run('set -e\n_caretaker_kill() { :; }\nkill 1\necho alive', { shell, more: { LC_CARETAKER: 'thread-garden', ...more } });
+    assert.deepEqual([ran.stdout, ran.code], ['alive\n', 0], `${shell} ${JSON.stringify(more)}: ${ran.stderr}`);
+  }
+});
+
+test('blanks around a number hide no program', async (t) => {
+  const c = computer(t);
+  const other = await c.waits(theirs);
+  assert.equal((await answer(c, `kill ' ${other} '`)).code, '3');
+});
+
+test('joined options of pkill are read as pkill reads them', async (t) => {
+  if (process.platform !== 'linux') return;
+  const c = computer(t);
+  const word = `joined-${process.pid}`;
+  const own = await c.waits(mine, c.top, word);
+  for (const words of ['-fc', '-cf']) assert.equal((await answer(c, `pkill ${words} '[w]aits.mjs.*${word}'`)).code, '0', words);
+  const other = await c.waits(theirs, c.top, word);
+  for (const words of ['-ef', '-fe', '-fc', '-ecf']) {
+    assert.equal((await answer(c, `pkill ${words} '[w]aits.mjs.*${word}'`)).code, '3', words);
+  }
+  assert.ok(alive(own) && alive(other));
+});
+
+test('without room for its own files the guard works without them or refuses', async (t) => {
+  const c = computer(t);
+  mkdirSync(join(c.home, '.claude'));
+  const other = await c.waits(theirs);
+  for (const full of [`trap '' XFSZ; ulimit -f 0; `, 'export TMPDIR=/nonexistent; ']) {
+    for (const words of [`rm -rf "$HOME/.claude"`, `mv "$HOME/.claude" elsewhere`]) {
+      assert.match((await c.run(`${full}/bin/sh '${c.guard}/judge.sh' ${words}; echo $?`)).stdout, /3\n$/, full + words);
+    }
+    const ran = await c.run(`${full}/bin/sh '${c.guard}/judge.sh' kill ${other}; echo $?`);
+    assert.match(ran.stdout, /3\n$/, full);
+    assert.match(ran.stderr, /The list of programs did not come/, full);
+  }
+});
+
+test('an agent\'s own number at the end of a long list is still seen', async (t) => {
+  const c = computer(t);
+  const own = await c.waits(mine);
+  writeFileSync(join(c.top, 'inner'), `/bin/sh '${c.guard}/judge.sh' kill ${Array(90).fill(own).join(' ')} $PPID; echo $?\n`);
+  // a program that calls itself claude, above the question
+  const ran = await c.run(`perl -e '$0 = "claude"; system("/bin/sh", $ARGV[0])' '${join(c.top, 'inner')}'`);
+  assert.equal(ran.stdout, '3\n', ran.stderr);
+});
+
+test('a number that is not in the list and answers to signal 0 is not known', async (t) => {
+  if (!existsSync('/proc/self/task')) return;
+  const c = computer(t);
+  const own = await c.waits(mine), other = await c.waits(theirs);
+  const thread = (number: number) => readdirSync(`/proc/${number}/task`).map(Number).find((one) => one !== number)!;
+  assert.equal((await answer(c, `kill ${thread(other)}`)).code, '3');
+  assert.equal((await answer(c, `kill ${thread(own)}`)).code, '0');
+});
+
+test('long names and joined options let nothing foreign through', async (t) => {
+  const c = computer(t);
+  const long = join(c.top, 'quitelongprogramname');
+  symlinkSync('/usr/bin/perl', long);
+  const number = await c.waits(theirs, c.top, '', `'${long}' -MPOSIX -e 'close STDOUT; POSIX::pause()'`);
+  assert.equal((await answer(c, 'killall quitelongprogramname')).code, '3');
+  assert.ok(alive(number));
+  mkdirSync(join(c.home, '.claude'));
+  assert.equal((await answer(c, `mv -vt '${c.top}' "$HOME/.claude"`)).code, '3');
+  assert.equal((await answer(c, `mv "-vt${c.top}" "$HOME/.claude"`)).code, '3');
+});
+
+test('options may stand behind the targets, and a folder of one\'s own may be named claude', async (t) => {
+  const c = computer(t);
+  mkdirSync(join(c.home, '.claude'));
+  writeFileSync(join(c.top, 'f'), '');
+  assert.equal((await answer(c, `mv f "$HOME/.claude" -v`)).code, '0');
+  const own = mkdtempSync('/tmp/claude-test-');
+  t.after(() => rmSync(own, { recursive: true, force: true }));
+  assert.equal((await answer(c, `rm -rf '${own}'`)).code, '0');
+});
+
+/** A docker that only says what it was asked, with what of the caller's variables it got. */
+function docker(t: TestContext) {
+  const c = computer(t, ['programs']);
+  const stand = join(c.top, 'stand');
+  mkdirSync(stand);
+  writeFileSync(join(stand, 'docker'), `#!/bin/sh
+printf '%s\\n' "$@" >>'${c.top}/words'
+env | grep -E '^(name|data|code|word|label|options|found|context|verb|here|work)=' | sort | tr '\\n' ' ' >>'${c.top}/env'
+echo >>'${c.top}/env'
+case " $* " in
+  *' inspect '*' mine ') printf '%s\\t/mine\\t${ME}\\t\\t\\n' aaa ;;
+  *' inspect '*' theirs ') printf '%s\\t/theirs\\tthread-garden\\t\\t\\n' bbb ;;
+  *' inspect '*) exit 1 ;;
+  *' version '*) echo 1 ;;
+  ' context show ') echo default ;;
+  *' ps '*)
+    case " $* " in *' -f - '*) cat >/dev/null ;; esac
+    cat '${c.top}/ids' 2>/dev/null ;;
+  *' up '*)
+    echo ddd >'${c.top}/ids'
+    case " $* " in
+      *' -f - '*) cat >'${c.top}/got' ;;
+      *' stays '*)
+        tail -f /dev/null &
+        waiter=$!
+        trap 'kill $waiter; echo terminated >"${c.top}/ended"; exit 143' TERM
+        echo $$ $waiter >'${c.top}/pids'
+        echo ready >'${c.top}/fifo'
+        wait $waiter ;;
+    esac ;;
+  *) echo "did: $*" ;;
+esac
+`, { mode: 0o755 });
+  const more = { PATH: `${stand}:/usr/bin:/bin` };
+  return {
+    ...c, stand,
+    run: (command: string, given: Record<string, string> = {}) => c.run(command, { more: { ...more, ...given } }),
+    read: (name: string) => (existsSync(join(c.top, name)) ? readFileSync(join(c.top, name), 'utf8') : ''),
+  };
+}
+
+test('docker is guarded and labelled from a script of any name, a Makefile and timeout', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'stopall'), '#!/bin/bash\ndocker stop theirs\n', { mode: 0o755 });
+  writeFileSync(join(c.top, 'startall'), '#!/bin/bash\ndocker run image\n', { mode: 0o755 });
+  writeFileSync(join(c.top, 'Makefile'), 'stop:\n\tdocker stop theirs\n');
+  for (const command of ['./stopall', 'timeout 5 docker stop theirs', 'make -s stop']) {
+    if (command.startsWith('make') && !existsSync('/usr/bin/make')) continue;
+    const ran = await c.run(command);
+    assert.match(ran.stderr, /theirs is another conversation's/, command);
+  }
+  assert.equal((await c.run('./startall')).stdout, `did: run --label caretaker.conversation=${ME} image\n`);
+});
+
+test('no variable of the caller changes on the way to docker', async (t) => {
+  const c = docker(t);
+  const given = 'code=7 context=c data=/srv found=f here=h label=l name=web options=o verb=v word=w work=k';
+  const ran = await c.run(`export ${given}\ndocker run x\ndocker stop mine\ndocker compose up -d\ndocker compose down`);
+  assert.equal(ran.stderr, '');
+  assert.deepEqual([...new Set(c.read('env').trim().split('\n').map((line) => line.trim()))], [given]);
+});
+
+test('compose from standard input keeps it, and is judged by the project\'s name or refused', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'compose.yml'), 'services: {}\n');
+  assert.equal((await c.run('docker compose -f - up -d <compose.yml')).stderr, '');
+  assert.equal(c.read('got'), 'services: {}\n');
+  assert.match((await c.run('docker compose -f - down <compose.yml')).stderr, /standard input.*-p/);
+  writeFileSync(join(c.top, 'ids'), '');
+  assert.equal((await c.run('docker compose -p garden -f - down <compose.yml')).stderr, '');
+  await c.run(`docker compose -f 'my dir/c.yml' stop`);
+  assert.ok(c.read('words').split('\n').filter((line) => line === 'my dir/c.yml').length >= 2);
+});
+
+test('a signal to compose reaches it, and what is new is still written down', async (t) => {
+  const c = docker(t);
+  t.after(() => {
+    for (const number of c.read('pids').split(/\s+/).filter(Boolean).map(Number)) if (alive(number)) process.kill(number, 'SIGKILL');
+  });
+  const ran = await c.run(`mkfifo fifo\ncommand docker compose up stays >/dev/null 2>&1 & p=$!\nread x <fifo\nkill $p\nwait $p; echo $?`);
+  assert.deepEqual([ran.stdout, c.read('ended')], ['143\n', 'terminated\n']);
+  assert.equal(c.read('data/containers') || readFileSync(join(c.data, 'containers'), 'utf8'), `ddd\t${ME}\tdefault\n`);
+});
+
+test('compose rm takes -s as the switch that it is', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'ids'), '');
+  writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`*' ps '*)`, `*' ps '*' theirs '*) echo theirs ;;\n  *' ps '*)`));
+  assert.match((await c.run('docker compose rm -s theirs mine')).stderr, /theirs is another conversation's/);
+});
+
+test('a name is there only where its program is', async (t) => {
+  const c = computer(t);
+  if (process.platform !== 'linux') return;
+  for (const shell of SHELLS) {
+    const ran = await c.run('for name in osascript xcrun swift security lldb xctrace docker-compose; do command -v $name >/dev/null && echo $name; done; command -v rm >/dev/null && echo there', { shell });
+    assert.equal(ran.stdout, 'there\n', shell);
+  }
+});
+
+test('on a Mac -S in any joined form stays as typed, and a passphrase is not asked for in a window', async (t) => {
+  const c = mac(t);
+  writeFileSync(join(c.top, 'test.keychain-db'), 'kych');
+  const k = `${c.top}/test.keychain-db`;
+  for (const command of ['sudo -kS ls', 'sudo -u root -S ls', 'sudo -Su root ls']) {
+    assert.equal((await c.run(command)).stdout, `did: ${command.slice(5)}\n`, command);
+  }
+  assert.equal((await c.run('sudo -u Sam ls')).stdout, 'did: -n -u Sam ls\n');
+  for (const command of [`security import cert.p12 -k ${k}`, `security import key.pem -w -k ${k}`, `security export -k ${k} -t identities -o out.p12`, `security export -k ${k}`]) {
+    assert.match((await c.run(command)).stderr, /-P/, command);
+  }
+  for (const command of [`security import cert.pem -k ${k}`, `security import cert.p12 -P x -k ${k}`, `security export -k ${k} -t certs`]) {
+    assert.equal((await c.run(command)).stderr, '', command);
+  }
+});
+
+test('after the guard is turned off an open shell passes on without a word', async (t) => {
+  const c = computer(t);
+  writeFileSync(join(c.guard, 'off'), '');
+  rmSync(join(c.guard, 'judge.sh'));
+  const ran = await c.run('kill -0 $$; echo alive');
+  assert.deepEqual([ran.stdout, ran.stderr], ['alive\n', '']);
+});
+
+/** A script of the same name further along PATH that hands on to the guard's own; it gives up after a few rounds. */
+function wrapper(top: string, guard: string, name: string) {
+  const folder = join(top, 'wrapper');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, name), `#!/bin/sh
+ROUNDS=$((\${ROUNDS:-0} + 1))
+export ROUNDS
+[ $ROUNDS -lt 4 ] || { echo circle >&2; exit 9; }
+exec '${guard}/only/${name}/${name}' "$@"
+`, { mode: 0o755 });
+  return folder;
+}
+
+test('a wrapper that hands on to the guard\'s own command is no circle, also where the guard asks or records', async (t) => {
+  const c = docker(t);
+  const run = (command: string) => c.run(command, { PATH: `${wrapper(c.top, c.guard, 'docker')}:${c.stand}:/usr/bin:/bin` });
+  for (const command of ['docker compose up -d', 'docker compose down', 'docker stop mine', 'docker run x']) {
+    assert.equal((await run(command)).stderr, '', command);
+  }
+  const m = mac(t);
+  const ran = await m.run(`PATH='${wrapper(m.top, m.guard, 'sudo')}':$PATH; '${m.guard}/only/sudo/sudo' ls`);
+  assert.deepEqual([ran.stdout.startsWith('did: '), ran.stderr], [true, '']);
+});
+
+test('compose from standard input without -p is written down by the folder of the project', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'compose.yml'), 'services: {}\n');
+  assert.equal((await c.run('docker compose -f - up -d <compose.yml')).stderr, '');
+  assert.ok(c.read('words').includes(`\nlabel=com.docker.compose.project.working_dir=${c.top}\n`), c.read('words'));
+});
+
+test('the command offered for a refused `mv` is the whole one, so that it can be pasted', async (t) => {
+  const c = computer(t);
+  mkdirSync(join(c.home, 'films'));
+  c.record('folders', `${join(c.home, 'films')}\tyou named it\n`);
+  const said = (await answer(c, `mv -n '${join(c.home, 'films')}' 'new place'`)).said;
+  // the words may be relative, so the folder they were typed in comes first
+  assert.ok(said.endsWith(`give your person this command: cd ${c.top} && mv -n ${join(c.home, 'films')} 'new place'\n`), said);
+});
+
+test('the command offered for a refused `docker compose down` begins in the folder of the project', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'ids'), '');
+  writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`*' ps '*)`, `*' ps '*) echo loose ;;\n  *' inspect '*' loose ') printf 'ccc\\t/loose\\t\\t\\t\\n' ;;\n  *' never '*)`));
+  writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`  *' inspect '*) exit 1 ;;\n`, ''));
+  const ran = await c.run('docker compose down');
+  assert.ok(ran.stderr.endsWith(`give your person this command: cd ${c.top} && docker compose down\n`), ran.stderr);
+});
+
+test('two wrappers that call each other are stopped after a few rounds, and nothing is started', async (t) => {
+  const c = docker(t);
+  const folder = join(c.top, 'circle');
+  mkdirSync(folder);
+  // a way into a circle that the mark does not see: this one drops it. It has a stop of its own.
+  writeFileSync(join(folder, 'docker'), `#!/bin/sh
+ROUNDS=$((\${ROUNDS:-0} + 1))
+export ROUNDS
+echo $ROUNDS >>'${c.top}/rounds'
+[ $ROUNDS -lt 20 ] || exit 9
+unset CARETAKER_GUARD_PASSED
+exec '${c.guard}/only/docker/docker' "$@"
+`, { mode: 0o755 });
+  for (const command of ['docker run x', 'docker stop mine', 'docker compose up -d']) {
+    rmSync(join(c.top, 'rounds'), { force: true });
+    const ran = await c.run(command, { PATH: `${folder}:${c.stand}:/usr/bin:/bin` });
+    assert.match(ran.stderr, /^Caretaker: docker was not started: .*two wrappers of that name call each other\.$/m, command);
+    assert.equal(Math.max(...c.read('rounds').split('\n').map(Number)) < 12, true, command);
+    if (command !== 'docker stop mine') assert.equal(ran.code, 126, command);
+  }
+  assert.equal(c.read('words'), '');
+});

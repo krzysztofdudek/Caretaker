@@ -19,9 +19,9 @@ const THREADS = [
   thread('t-new', 'Desk', 2000, { agent: 'codex', model: 'gpt-films' }),
   thread('t-done', 'Desk', 3000, { settled: true }),
   thread('t-ask', 'Films in order', 1000, { asks: true }),
-  thread('t-over', 'Old letters', 1000, { settled: true, folder: '/home/alice/trees/letters', sessions: ['s-letters'], closed: BEGAN - 2 * 86_400_000 }),
+  thread('t-over', 'Old letters', 1000, { settled: true, folder: '/home/alice/trees/letters', sessions: ['s-letters'], closed: BEGAN - 2 * 86_400_000, parent: 't-old' }),
   thread('t-later', 'Cuts later', 1000, { aside: true }),
-  thread('t-just', 'Cuts', 1000, { settled: true, folder: '/home/alice/trees/films/cuts', sessions: ['s-cuts'], closed: BEGAN - 3_600_000 }),
+  thread('t-just', 'Cuts', 1000, { settled: true, folder: '/home/alice/trees/films/cuts', sessions: ['s-cuts'], closed: BEGAN - 3_600_000, parent: 't-over' }),
 ];
 
 const turn = (conversation: string, title: string, state: Turn['state'], more: Partial<Turn> = {}): Turn => ({ conversation, title, agent: 'claude', state, ended: null, asks: false, behind: 0, ...more });
@@ -73,6 +73,10 @@ function suite(it: Case<Fixture>): void {
     assert.deepEqual(found.turns.toSorted((a, b) => a.conversation.localeCompare(b.conversation)), TURNS);
     assert.deepEqual(found.refused.toSorted((a, b) => a.conversation.localeCompare(b.conversation)), REFUSED);
   }));
+  test(...it('the parents of a child, up to the top; a fork is no child', async ({ port }) => {
+    assert.deepEqual(await port.parents(['t-just', 't-new', 'nobody']), { 't-just': 't-over', 't-over': 't-old' });
+    assert.deepEqual(await port.parents([]), {});
+  }));
   test(...it('the sessions that T3 has for these threads, and no others', async ({ port }) => {
     assert.deepEqual(await port.sessionsOf(['t-old', 't-new', 'nobody']), { 's-desk': 't-old', 's-desk-2': 't-old' });
     assert.deepEqual(await port.sessionsOf([]), {});
@@ -102,6 +106,7 @@ function suite(it: Case<Fixture>): void {
     assert.equal(await port.turns(), null);
     assert.equal(await port.aside(['t-old']), null);
     assert.equal(await port.sessionsOf(['t-old']), null);
+    assert.equal(await port.parents(['t-just']), null);
     await assert.rejects(port.send('t-new', 'words'));
     await assert.rejects(port.holds('t-new', 'words', 0));
   }));
@@ -155,6 +160,9 @@ function invented(t: TestContext): Fixture {
       JSON.stringify({ threadId: one.id, title: one.title, settled: one.settled, waitingForInput: one.asks, createdAt: new Date(one.created).toISOString(), worktreePath: one.folder ?? null, settledAt,
         modelSelection: one.model ? { instanceId: INSTANCES[one.agent!], model: one.model } : undefined, activeProviderThreadId: `pt-${one.id}`,
         snoozedUntil: one.aside ? new Date(BEGAN + 3_600_000).toISOString() : null,
+        // a child that T3 started, one handed over to it, and a fork, which is none
+        lineage: one.id === 't-just' ? { relationshipToParent: 'subagent', parentThreadId: 't-over' } : one.id === 't-new' ? { relationshipToParent: 'fork', parentThreadId: 't-old' } : undefined,
+        delegatedFrom: one.id === 't-over' ? { threadId: 't-old' } : undefined,
         limitRecovery: one.id === 't-just' ? { runId: 'r-just', autoResume: true, snooze: true } : undefined }));
     for (const session of one.sessions ?? []) db.prepare('INSERT INTO orchestration_v2_projection_provider_threads (thread_id, payload_json) VALUES (?, ?)').run(one.id, JSON.stringify({ nativeThreadRef: { nativeId: session } }));
   }

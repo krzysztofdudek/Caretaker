@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- A guard for agents, off until you type `caretaker guard on`. It refuses an agent that would end a program or a container it did not start, or remove or move a folder that many use. On a Mac it also refuses to open a password window. That rule is not part of a plain `guard on`: ask for it with `caretaker guard on windows`. What you type yourself in a terminal is never looked at. It protects from mistakes, not from intent.
+- `caretaker guard` shows what a yes would do, and once it is on, whom the guard reaches and what was refused. `caretaker guard folders` lists the shared folders.
+- For Codex, Copilot and commands over ssh the yes puts 3 lines at the top of your shell's start files. `caretaker guard off` and `install/off` take them out.
+
 ## 0.4.1 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

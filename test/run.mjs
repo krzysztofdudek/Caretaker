@@ -22,6 +22,10 @@ const FILES = { memory: 'test/behaviour/**/*.test.ts', contracts: 'test/contract
 const PROGRAMS_MOST = {
   // the real hook, a shell program started for each thing it promises and twice for two at once, and one `ps`
   'test/whole/hook.test.ts': 25,
+  // the script of the person's start files, run for each thing it promises
+  'test/contracts/guard/start-files.test.ts': 40,
+  // the guard is shell programs: each promise runs them on programs the test starts, in each shell there is
+  'test/whole/guard.test.ts': 2000,
   // the installer's scripts, each time it is run by a test, with the node they call
   'test/whole/install.test.ts': 30,
   // the wrapper is a shell script: what it promises is seen only when it runs, with the commands of its jobs

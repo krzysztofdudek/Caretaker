@@ -121,7 +121,7 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
     // a start in ticks of 10 ms, which is how /proc counts them, has to fit the one in seconds within a second
     return run.programs.flatMap((one) => {
       const found = seen(one.number);
-      return found && Math.abs(boot + Number(found.start) / 100 - one.started) < 1 ? [found] : [];
+      return found && Math.abs(boot + Number(found.start) / 100 - one.started) <= 2 ? [found] : [];
     });
   }
 

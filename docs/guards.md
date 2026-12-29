@@ -1,6 +1,6 @@
 # Caretaker: guards
 
-The fifth piece (not built yet). The whole: [design.md](design.md). How it is put together: [architecture.md](architecture.md), part 11.
+The fifth piece. The whole: [design.md](design.md). How it is put together: [architecture.md](architecture.md), part 11.
 
 Three rules for agents:
 
@@ -30,7 +30,7 @@ In your own terminals they do nothing.
 | Typed | What it does |
 |---|---|
 | `caretaker guard` | the above; once on, whom it reaches and what was refused in the last 7 days |
-| `caretaker guard on [rule …]` | the yes, for all rules or those named |
+| `caretaker guard on [rule …]` | the yes, for all rules or those named. `windows` comes only when it is named: the login keychain was never seen answered as open, and a wrong "closed" would sign an agent out |
 | `caretaker guard off [rule …]` | takes it back. With the last rule the 3 lines go too |
 | `caretaker guard folders` | the shared folders, and why each is one |
 
@@ -38,7 +38,7 @@ In claude it holds for conversations that begin or are resumed after the yes. An
 
 **The person's files.** For bash the lines go into `~/.bashrc` and the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` that is there, for zsh into `~/.zshenv`. At the top, because many a `.bashrc` stops early when nobody types. A file that is a link is left alone, and the lines are printed.
 
-`off` and `install/off` take out exactly these lines, and a file that Caretaker made for them. Changed lines stay, and it says so. **Shells that are open** go on: after `install/off` the commands in the guard's folder only pass on. They stay until the computer was started anew, because nobody can tell sooner that no shell holds them; the next `install/up` or `install/off` after that removes them. A damaged guard could end a login, so `install/up` has each shell that is there check it (`sh -n`) before it replaces the old one, and the service puts a damaged one aside.
+`off` and `install/off` take out exactly these lines, and a file that Caretaker made for them. `install/off` takes the yes back too, so a later `install/up` guards nothing until a new yes. A link that holds the lines is named, with what to take out by hand. What `on` and `off` could not write they say, and end with 1; so does a missing script or no temporary folder, and then nothing is switched on. The state before an `on` or `off` is what `data/guard/rules` holds, so a damaged `config/guard.json` adds no rule. Changed lines stay, and it says so. **Shells that are open** go on: after `install/off` the commands in the guard's folder only pass on. They stay until the computer was started anew, because nobody can tell sooner that no shell holds them; the next `install/up` or `install/off` after that removes them. A damaged guard could end a login, so `install/up` has each shell that is there check it (`sh -n`) before it replaces the old one, and the service puts a damaged one aside.
 
 ## 2. Where it stands
 
@@ -121,7 +121,8 @@ Looked at: `rm` with `-r` or `-d`, and `mv`, but for the place it moves to. Each
 |---|---|
 | always | the home folder; `/tmp`, `/var/tmp` and, on a Mac, the temporary folders of the account; `~/.oma`; `~/.claude` and its `projects`, `~/.codex` and its `sessions`, `~/.copilot` and its `session-state`, `~/.cursor`, `~/.t3` and its `userdata` and `worktrees` |
 | found on the spot, outside the temporary folders | the main folder of a repository with linked working copies, and a folder that holds such a main folder or a linked copy, up to two levels down. A submodule is no linked copy |
-| written down by the service, outside them too | the main folder of each repository that agents worked in, and the folders above each linked working copy |
+| written down by the service, outside them | the main folder of each repository that agents worked in, and the folders above it and above each linked working copy. A line holds until a reading of the disk has been where it speaks of; then only what is still so stays |
+| not on the list | what the service finds in a temporary folder, and the temporary folders, which are shared by the first row alone |
 | scratch | below `/tmp/claude-<user>` all but what is this session's own |
 | named by the person | `"guard": { "shared": ["~/models", "~/clients/*"] }` in the settings. The star means each folder directly in it |
 
@@ -134,6 +135,7 @@ Everything else goes on, such as a working copy. **Not looked at:** `rmdir`, `gi
 | `security`: lists, certificates, entries without their secret | goes on | |
 | `security` that reads a secret, writes, or changes who may read | only with a keychain of the agent's own, named in the call, and open | `security create-keychain -p …` in a folder of `mktemp`, `unlock-keychain -p …`, and `delete-keychain` at the end |
 | the same without `-p`, `-k` or `-o` where it would ask; `add-…-password` with `-U` together with `-A` or `-T`; with `-T` but without `-T /usr/bin/security` | refused | the refusal names the missing word; instead of `-U`, delete and add |
+| `security import` or `export` without `-P`, where it would ask: an import with `-w`, `-f pkcs12` or `pkcs8`, or of a `.p12`, `.pfx` or `.p8` file; every export but `-t certs` or `pubKeys` | refused | give `-P <passphrase>` |
 | `security` that changes the keychains of all programs, `-i`, `-p`, and any word not known here | refused | the person runs it |
 | `security` called by an agent's own program, for its sign-in | goes on while the login keychain is open; else it ends with 36, as macOS does without a screen | |
 | `lldb`, `xcrun lldb`, `xcrun debugserver`, `xctrace record`, `swift repl` | go on when developer mode is on (`DevToolsSecurity -status`), else refused | prints and logs; or the person switches the mode on, once |
@@ -166,15 +168,30 @@ A program that decides by itself what is dead, such as one that tidies, sets `CA
 
 ## 7. What cannot be kept
 
-- **"Only what it started itself"** holds for the ways that part 2 marks with yes. `docker system prune` is not looked at.
+- **"Only what it started itself"** holds for the ways that part 2 marks with yes. `docker system prune` is not looked at, nor a `kill` inside a script or `bash -c`.
+- **`pkill -f` with a pattern that stands in the asking shell's own words** ends that shell, as it does without the guard.
 - **On a Mac the marks of the system's own programs,** such as `sh`, are hidden. The record closes most of that gap.
+- **On a Mac outside Claude Code,** a signal to `docker compose up &` reaches the shell in between and not Compose. `docker compose down` or `stop` ends it.
+- **Shortened long options,** such as `mv --target-dir`, are not read as the whole word.
+- **Another guard's function `kill` in the same shell** is replaced by this one and is no longer asked. Use one of the two.
 - **A new session in the same program,** as after `/clear` without T3, does not own what the old one left running.
 - **What a person types through an agent,** as with `!` in Claude Code, is guarded.
-- **"Never a shared folder"** holds for `rm` and `mv` alone, **"no window"** for the commands of part 5. `codesign` with a key of the login keychain, git's helper for passwords, or `/usr/bin/security` by its full path can open one; perhaps also `sudo -S` where Touch ID is set up for sudo.
+- **"Never a shared folder"** holds for `rm` and `mv` alone, **"no window"** for the commands of part 5. An `osascript` that reads its words from a file or its input is not looked at. `codesign` with a key of the login keychain, git's helper for passwords, or `/usr/bin/security` by its full path can open one; perhaps also `sudo -S` where Touch ID is set up for sudo.
 
 ## 8. What it costs
 
-Tried with a sketch on Linux: a shell begins 0.06 ms later. `kill` of what is no job of the shell takes 26 ms with 880 programs, `docker rm` 7 ms more for each container, Compose's commands 70, `rm` 0.2 ms, with `-r` 0.7, or 2.6 over 1,800 folders. Other commands cost nothing. A Mac was not measured.
+The middle of 20 runs, in milliseconds, with the guard and without it. Linux had 141 programs, the Mac 757.
+
+| | Linux | Mac |
+|---|---|---|
+| a shell begins | 0.6, 0.4 | 7, 2 |
+| `kill` of a job of its own | 0.9, 0.5 | 8, 2.5 |
+| `kill` that is refused | 17; 57 with 987 programs | 131 |
+| `pkill` | 9, 2 | 63, 16 |
+| `rm -f` | 1.7, 0.5 | 12, 3 |
+| `rm -r` | 6, 0.5 | 42, 3 |
+| `mv` | 6, 0.8 | 41, 6 |
+| `docker ps` | 16, 9 | 33, 3 |
 
 ## 9. How one sees that it works
 

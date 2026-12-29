@@ -28,6 +28,11 @@ export type T3 = {
   find(title: string): Promise<Thread | 'none' | null>;
   /** The live turns, one a conversation, and the refusals. 'stopped': T3 does not run, so its database shows what was. */
   turns(): Promise<{ turns: Turn[]; refused: Refused[] } | null | 'no T3' | 'stopped'>;
+  /**
+   * The parent of each of these threads that is a child, and of each parent up to the top; null when T3 could not be
+   * asked. A fork is no child.
+   */
+  parents(conversations: string[]): Promise<Record<string, string> | null>;
   /** The agents' own sessions of these threads, by session; null when T3 could not be asked. */
   sessionsOf(conversations: string[]): Promise<Record<string, string> | null>;
   /** Which of these T3 knows: put aside (put off, settled, archived, deleted), open in T3, or closed. null: it could not look. */

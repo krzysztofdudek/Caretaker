@@ -7,6 +7,9 @@ import { makeApp, type Ports } from './app.ts';
 import { cardOf } from './usage/domain/cards.ts';
 import { typed } from './doors/command.ts';
 import { openDoor, type Door } from './doors/http.ts';
+import { dockerEngine } from './guard/adapters/engine/docker.ts';
+import { localFolders } from './guard/adapters/folders/local.ts';
+import { scriptStartFiles } from './guard/adapters/start-files/start-files.ts';
 import { linuxBrake } from './pause/adapters/brake/linux.ts';
 import { macBrake } from './pause/adapters/brake/mac.ts';
 import { systemdCeilings } from './pause/adapters/ceilings/systemd.ts';
@@ -52,6 +55,9 @@ const ports: Ports = {
     cards: async () => (await Promise.all((await store.list('data/sessions')).map(async (session) => cardOf(session, await store.read(`data/sessions/${session}`) ?? '')))).flatMap((card) => card ?? []),
   }),
   timers: realTimers(),
+  folders: localFolders(),
+  engine: dockerEngine(),
+  startFiles: scriptStartFiles({ script: join(home, '.oma', 'caretaker', 'guard', 'start-files.sh') }),
   signs: mac ? macSigns() : linuxSigns(),
   brake: mac ? macBrake({ clock }) : linuxBrake({ clock }),
   // a Mac allows no ceiling for one conversation
