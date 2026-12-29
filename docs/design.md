@@ -14,7 +14,7 @@ How it is put together: [architecture.md](architecture.md).
 
 It sees agents that stand: the account's limit is used up, a start does not end, a turn has ended and counts as running. The next in line hears once that it began and once that it is over. Those that work, rest or were put aside are no matter. Without T3 it sees only the limit. (Not built yet.) All of it: [standing-agents.md](standing-agents.md).
 
-**Later:** guards.
+It keeps an agent from three mistakes, once the person said yes: ending programs and containers of others, removing or moving a folder that many use, and opening a password window on a Mac. The guard stands in the agent's shell, never in the person's. When it breaks, commands go on; when it cannot tell whose something is, it refuses and says what to do instead. (Not built yet.) All of it: [guards.md](guards.md).
 
 In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
 
@@ -142,7 +142,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.4.0 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.4.1 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -293,8 +293,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.4.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.4.0 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.4.1 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.4.1 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits for the first line and ends like `caretaker check`, which `install/check` runs too. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

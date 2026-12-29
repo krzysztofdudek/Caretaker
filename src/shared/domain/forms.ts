@@ -155,5 +155,7 @@ export type Standing = {
   behind: number;
   /** 'hour': a limit's hour passed. */
   over: null | 'ended' | 'hour';
-  who: { conversation: string; title: string | null; project: string | null; wakes: boolean | null }[];
+  who: { conversation: string; title: string | null; project: string | null; wakes: boolean | null;
+    /** Of one without a title and a project: where it works, and since when it stands. */
+    folder?: string; since?: number }[];
 };

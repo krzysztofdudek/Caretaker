@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- A limit of Codex often showed no hour of return, though Codex had named it. Caretaker now reads it from that sentence. A limit that is days away is said with its day, such as “back on 17 January 2027 at 11:15”.
+- When Caretaker restarted within the hour, for example after an update, tidying waited a whole new hour. After several updates no list was made and `caretaker-tidy` was reported late. The hour now counts from the last round, and an overdue one runs 5 minutes after the restart.
+- A conversation without a title and a project showed only as “codex”. It now shows its folder, such as “codex in ~/notes, since 21:48”.
+- A conversation that had been closed could still be listed as standing at a limit.
+
 ## 0.4.0 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

@@ -231,3 +231,14 @@ test('with tidying on the word says what the last round freed', async () => {
   assert.match(said()[0]!, /The last round of tidying that removed something, on 10 Mar 10:0\d, freed 3\.0 GB\./);
   assert.doesNotMatch(said()[0]!, /would free/);
 });
+
+test('a service that starts anew again and again still makes its round an hour after the last one', async () => {
+  const { world, to, removed, yes } = await open();
+  await yes();
+  for (const hour of ['09:40', '09:55']) {
+    await to(hour);
+    await world.restart();
+  }
+  await to('10:30');
+  assert.deepEqual(removed(), ids(goes));
+});

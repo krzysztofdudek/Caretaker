@@ -206,3 +206,39 @@ test('real sessions: the program of a card that has ended is not asked for again
   assert.deepEqual([found[FILMS]!.lives, found[DESK]!.lives], [false, true]);
   assert.deepEqual(asked.toSorted(), [7, 8, 8]);
 });
+
+// Codex writes the hour on the clock of its computer and names no zone, so it is compared on the clock of this one
+const local = (text: string) => Date.parse(text);
+const SENTENCE = 'You’ve hit your usage limit. Upgrade to Plus to continue using Codex (https://example.com/plus),';
+
+test('real sessions: the hour that Codex names in its sentence counts before the figures, and an unknown form counts for nothing', async (t) => {
+  const { port, write } = invented(t);
+  const ended = local('2031-03-10T14:00:00');
+  const cases: [string, string, number | null][] = [
+    ['a day that is days away', `${SENTENCE} or try again at Mar 17th, 2031 11:15 AM.`, local('2031-03-17T11:15:00')],
+    ['first, second, third', 'You’ve hit your usage limit. Try again at Apr 2nd, 2031 12:05 PM.', local('2031-04-02T12:05:00')],
+    ['the same day, without a date', `${SENTENCE} or try again at 3:05 PM.`, local('2031-03-10T15:05:00')],
+    ['midnight', `${SENTENCE} or try again at Mar 11th, 2031 12:30 AM.`, local('2031-03-11T00:30:00')],
+    ['from now', 'You’ve hit your usage limit. Try again in 3 hours 20 minutes.', ended + 200 * 60_000],
+    ['from now, with days', 'You’ve hit your usage limit. Try again in 2 days 1 hour 5 minutes.', ended + (49 * 60 + 5) * 60_000],
+    ['no hour at all', `${SENTENCE} or try again later.`, null],
+    ['an hour that has passed', 'Try again at 9:00 AM.', null],
+    ['a day that is none', 'Try again at Feb 30th, 2032 9:00 AM.', null],
+    ['another form', 'Try again on Friday.', null],
+  ];
+  const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n + 10)}`;
+  for (const [n, [, message]] of cases.entries()) {
+    write('codex', id(n), { type: 'event_msg', timestamp: new Date(ended).toISOString(),
+      payload: { type: 'task_complete', started_at: ended / 1000 - 30, completed_at: ended / 1000, error: { codex_error_info: 'usage_limit_exceeded', message } } });
+  }
+  const found = byId(await port.look('codex'));
+  assert.deepEqual(cases.map(([what], n) => [what, found[id(n)]!.answers[0]!.refused!.back]), cases.map(([what, , back]) => [what, back]));
+});
+
+test('real sessions: where the sentence says nothing, the figures still count', async (t) => {
+  const { port, write } = invented(t);
+  write('codex', FILMS,
+    { type: 'event_msg', timestamp: at(61), payload: { type: 'token_count', rate_limits: { primary: { resets_at: BACK / 1000 }, secondary: null } } },
+    { type: 'event_msg', timestamp: at(90), payload: { type: 'task_complete', started_at: BEGAN / 1000 + 60, completed_at: BEGAN / 1000 + 90, error: { codex_error_info: 'usage_limit_exceeded', message: `${SENTENCE} or try again later.` } } });
+  assert.equal(byId(await port.look('codex'))[FILMS]!.answers[0]!.refused!.back, BACK);
+});

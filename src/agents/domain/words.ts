@@ -1,4 +1,5 @@
 // The list of `caretaker agents` and the sentences of `check`: docs/standing-agents.md, part 4. Pure.
+import { longDay } from '../../shared/domain/day.ts';
 import type { Standing } from '../../shared/domain/forms.ts';
 import type { Row, State } from './judge.ts';
 
@@ -26,11 +27,12 @@ export function limitName(kind: string | null): string {
 }
 
 const back = (at: number | null, now: number, zone: string) => (at === null ? 'When it is back is not known.'
-  : day(at, zone) === day(now, zone) ? `It is back today at ${hourOf(at, now, zone)}.` : `It is back on ${hourOf(at, now, zone)}.`);
+  : day(at, zone) === day(now, zone) ? `It is back today at ${hourOf(at, now, zone)}.` : `It is back on ${longDay(at, zone)} at ${hourOf(at, at, zone)}.`);
 
 function who(row: Row, now: number, zone: string): string {
   const of = [row.agent, row.project && clean(row.project)].filter(Boolean).join(', ');
-  const named = row.title ? `“${clean(row.title)}”${of ? `, ${of}` : ''}` : of || 'a conversation';
+  const at = row.folder ? `${of || 'a conversation'} in ${clean(row.folder)}` : of || 'a conversation';
+  const named = row.title ? `“${clean(row.title)}”${of ? `, ${of}` : ''}` : at;
   if (row.state === 'turn ended') {
     const behind = row.behind ? `, ${row.behind} ${row.behind === 1 ? 'message waits' : 'messages wait'} behind it` : '';
     return `${named}: T3 shows it as running${behind}`;

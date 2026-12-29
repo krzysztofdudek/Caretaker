@@ -28,6 +28,8 @@ rules:
     why: What is removed without a last look has cost people their work, and one place can be read whole.
   pauses-in-one-place:
     why: A program that stays paused is worse than a slow one, and one place shows each stop beside its release.
+  start-files-in-the-script:
+    why: What a person's shell reads is theirs, and one script shows all that Caretaker puts in and takes out.
   document-names-the-law:
     why: A type or rule that the architecture does not explain is loosened by the first person it stops.
 
@@ -36,7 +38,7 @@ types:
   domain:
     about: What Caretaker knows and decides. Pure.
     paths: ["src/*/domain/**"]
-    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator]
+    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator, start-files-in-the-script]
     may_use: [domain]
   port:
     about: One thing needed from outside, as a type.
@@ -46,32 +48,32 @@ types:
   act:
     about: One thing the service or the command does, with the ports it is given.
     paths: ["src/*/acts/**"]
-    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator]
+    rules: [areas-apart, nothing-from-outside, time-and-chance-through-ports, refusals-are-returned, faults-reach-the-door, app-does-not-know-the-simulator, start-files-in-the-script]
     may_use: [domain, port, act]
   adapter:
     about: The real side of the port its folder is named after.
     paths: ["src/*/adapters/**", "!src/shared/adapters/clock/**"]
-    rules: [areas-apart, time-and-chance-through-ports, faults-reach-the-door, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place]
+    rules: [areas-apart, time-and-chance-through-ports, faults-reach-the-door, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place, start-files-in-the-script]
     may_use: [domain, port, adapter]
   adapter-of-time:
     about: The only code that asks the computer for the time.
     paths: ["src/shared/adapters/clock/**"]
-    rules: [areas-apart, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place]
+    rules: [areas-apart, port-has-two-sides, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place, start-files-in-the-script]
     may_use: [port]
   app:
     about: Puts the acts together from the ports it is given. The service and the simulator share it.
     paths: ["src/app.ts"]
-    rules: [nothing-from-outside, time-and-chance-through-ports, faults-reach-the-door, app-does-not-know-the-simulator]
+    rules: [nothing-from-outside, time-and-chance-through-ports, faults-reach-the-door, app-does-not-know-the-simulator, start-files-in-the-script]
     may_use: [domain, port, act]
   door:
     about: How a call enters, as typed words or from another computer. The simulator uses the same.
     paths: ["src/doors/**"]
-    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place, start-files-in-the-script]
     may_use: [domain, app, door]
   program:
     about: The program that ships. It alone hands real adapters to the app.
     paths: ["src/caretaker.ts"]
-    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place]
+    rules: [time-and-chance-through-ports, app-does-not-know-the-simulator, removes-in-one-place, pauses-in-one-place, start-files-in-the-script]
     may_use: [domain, app, door, adapter, adapter-of-time]
 
   # The simulator. Nothing above may use it.

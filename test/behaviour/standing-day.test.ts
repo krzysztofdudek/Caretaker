@@ -57,3 +57,21 @@ test('a silent T3 ends nothing and makes nothing older; a stopped one too; a res
   assert.ok((await at('10:05')).includes('limit|claude'));
   assert.match((await world.app.typed(['check'])).text, /What T3 shows of its turns has not been understood since \d\d:\d\d/);
 });
+
+test('one without a title and a project is named by its folder and since when', async () => {
+  const { world, at, typed } = await open();
+  await at('10:19');
+  world.sessions.codex!.push({ agent: 'codex', session: 's-bare', folder: '/home/alice/notes', lives: null, says: 'rests', asks: false, since: null, unread: false,
+    answers: [{ asked: Date.parse('2031-03-10T10:20:00Z'), at: Date.parse('2031-03-10T10:21:00Z'), model: null, refused: { kind: null, back: null } }] });
+  const heard = await world.move({ to: '10:30' });
+  assert.match((await typed()).text, /limit {11}10:\d\d {2}codex in ~\/notes\n/);
+  assert.ok(heard.some((line) => line.includes('codex in ~/notes, since 10:21')), heard.join('\n'));
+});
+
+test('one whose program is gone, and that T3 does not have open, is not shown; its limit stays', async () => {
+  const { world, at, typed } = await open();
+  assert.deepEqual(await at('08:07'), ['limit|claude']);
+  world.sessions.claude!.find((one) => one.session === 's-letters')!.lives = false;
+  assert.deepEqual(await at('08:09'), ['limit|claude']);
+  assert.doesNotMatch((await typed()).text, /letters/);
+});

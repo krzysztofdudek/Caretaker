@@ -120,3 +120,11 @@ test('git is asked about a folder once, and the thread of the next in line is lo
   assert.equal(found, 1);
   assert.equal(asked.filter((folder) => folder === '/home/alice/code/other').length, 1, asked.join(' '));
 });
+
+test('a limit that is weeks away is said with its day, its month and its year', async () => {
+  const { world, heard, at } = await open([{ at: '08:05', set: (s) => { session(s, 's-import', 'codex').answers.push({
+    asked: hour('08:04'), at: hour('08:05'), model: 'films-model', refused: { kind: null, back: Date.parse('2031-04-02T11:15:00Z') } }); } }]);
+  await at('08:15');
+  assert.match(heard(), /It is back on 2 April 2031 at 11:15\./);
+  assert.match(await listed(world), /It is back on 2 April 2031 at 11:15\./);
+});

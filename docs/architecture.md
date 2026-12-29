@@ -41,9 +41,9 @@ TypeScript that Node 24 runs directly, no build, no packages in what ships. For 
 | `test/*.mjs` | `test-tool` | runs the tests | |
 | `docs/architecture.md`, `.lawcheck/law.yaml` | `described-law` | the law and the page that explains it | |
 
-`plugin/`, `install/` and `wrapper/` are shell for other programs and have no type.
+`plugin/`, `install/`, `wrapper/` and `guard/` are shell for other programs and have no type.
 
-The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), `pause` (what stands for a moment, and ceilings), and `agents` (which agents stand). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
+The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), `pause` (what stands for a moment, and ceilings), `agents` (which agents stand) and `guard` (what an agent may end, remove and open). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
 
 ## 2. The rules
 
@@ -61,6 +61,7 @@ The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy
 | `invented-only` | all of the simulator and the tests but `test-tool` | The repository is public. |
 | `removes-in-one-place` | `adapter`, `adapter-of-time`, `door`, `program` | Removing does the most harm. It stands only in `src/tidy/adapters/remover/remove.ts`, where one reader finds all of it, and in the store, for Caretaker's own files. The rule sees calls of `node:fs` and words of a command in a list, no more. |
 | `pauses-in-one-place` | `adapter`, `adapter-of-time`, `door`, `program` | A program that stays paused is worse than a slow one. Stopping, letting go and ceilings stand only in `src/pause/adapters/brake/` and `src/pause/adapters/ceilings/`, where one reader finds each stop beside its release. The rule sees `process.kill` and the names of signals, group files and systemd's settings in a text, also as `kill -STOP` or `STOP`, no more. |
+| `start-files-in-the-script` | `domain`, `act`, `app`, `adapter`, `adapter-of-time`, `door`, `program` | A person's `.bashrc` is theirs. Only `guard/start-files.sh` names such a file, so one reader sees all that is put in and taken out. The rule sees the name in a text, no more. |
 | `document-names-the-law` | `described-law` | A type or rule that this page does not explain is loosened by the first person it stops. |
 
 **What the law cannot see,** so a test or a reader looks:
@@ -532,3 +533,69 @@ What keeps a held word from being lost, doubled or false:
 What must always hold: no word about an agent that the description does not mark as standing; one word and one end for a matter; no end while a source is silent.
 
 The contract of `sessions` writes invented records in the real shape. That of `t3` asks an invented database with its indexes, without one, with another state in it, empty, and with T3 stopped.
+
+## 11. Guards
+
+The design is [guards.md](guards.md) (not built yet). `sh` and `awk` in `guard/` decide, because they answer without the service and Node. The law cannot see it; `test/whole/guard.test.ts` can. Files of `src/guard/` have a type already.
+
+`install/up` puts `guard/` at `~/.oma/caretaker/guard/`, beside `program`, file by file, each by renaming, so none is ever missing. `install/off` runs `start-files.sh take`, puts files that only start the next command into `bin`, writes the start of the computer beside them into `off`, and removes the rest.
+
+| File of `guard/` | What |
+|---|---|
+| `shell.sh` | read by `sh`, bash 3.2 and zsh. Without an agent's mark, or while `rules` names none, its first lines return. It starts no program, puts `bin` first in `PATH`, exports `LC_CARETAKER` and defines `kill`, which ends with `builtin kill`. Each function first asks `[ -x … ]` for its file in `bin`, else it runs `builtin kill` or `command rm` without a word; outside Claude Code also the other commands of `bin`, because a login shell of macOS puts `/usr/bin` first. Claude Code's own `pkill` and `rm` call ours |
+| `bin/<command>` | `pkill`, `killall`, `kill`, `docker`, `docker-compose`, `rm`, `mv`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
+| `judge.sh <command> <arguments>` | prints a refusal and ends with 3. **0 lets the command go on, and so does every code but 3,** then with the word that the guard did not work and a line in `faults` |
+| `start-files.sh look\|put\|take` | the 3 lines in the person's files, whole or not at all, with the rights the file had. Prints for each file its state, a tab, the path |
+
+**Traps:**
+
+- **Two guards may call each other in a circle.** A script that comes next is started with a mark: the command and that script's folder. Called with the mark, ours asks nothing, skips both folders and clears it. A compiled program gets none, so what `xcrun` starts is guarded.
+- **5 seconds without `timeout`:** `ps` or docker writes into a file, in the background. A subshell beside it sleeps, then ends it by force. Its output goes to `/dev/null`, or `pkill x | cat` waits for the sleep.
+- `$(jobs -p)` is empty in dash. There the question goes to `judge.sh`.
+- In a folder that is gone `pwd -P` fails, in dash with an empty answer and code 0. Joined to `tmp` that would be `/tmp`. An answer that is empty or does not begin with `/` is a failure: only paths from `/` are then judged.
+- **A linked copy** has a file `.git` whose `gitdir:` holds `/worktrees/`. That of a submodule holds `/modules/`.
+- **Compose's own containers** are asked before and after with `compose <the same options> ps -aq --no-trunc`, never by all that docker lists, or those of a project beside it come in.
+- A program that is not in the list and answers to signal 0 is not known, never gone.
+- On a Mac `ps -E` prints the environment behind the arguments, which may name any mark: cut them off first.
+
+### Files, below `data/guard/`
+
+Fields have a tab between them. A start is in seconds, 2 more or less. A missing file is no fault. An example of each is in `test/saved/guard/`, laid out as below `~/.oma/caretaker/`. A time is in seconds since 1970, and a day is `2026-12-29`, in UTC. A conversation with no parent has an empty second field. Docker's context or host is the value of `DOCKER_HOST`, else of `DOCKER_CONTEXT`, else the name of the context in use.
+
+| File | Who writes | Form |
+|---|---|---|
+| `rules` | `caretaker guard on` and `off`, and the service each minute from `config/guard.json` | a rule a line: `programs`, `folders`, `windows`, and `only_agents`. Without the file nothing is guarded |
+| `folders` | the service, each minute | real path, why |
+| `programs` | the service, after a look in which it changed | number, start, conversation. Read again when the service starts. None of a terminal, none owned by `folder:` |
+| `conversations` | the service, each minute | conversation, parent; of each with a program or a card |
+| `nested` | `shell.sh`, when `LC_CARETAKER` names another conversation than the shell's session | conversation, parent |
+| `shells-<day>` | `shell.sh`, on a Mac | number, time, conversation |
+| `containers` | `bin/docker`, `bin/docker-compose` | the container's whole number, conversation, docker's context or host |
+| `seen/<session>`, `seen/ssh` | `shell.sh`, when it is not there; over ssh, when it is not of today | empty |
+| `refused`, `faults` | `bin/` and the function | time, conversation, command, what stood in the way |
+
+The service removes `shells-` and lines of `refused` after 7 days, `seen/` with the card, and a line of `containers` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.
+
+### Ports and how they meet
+
+```ts
+// src/guard/ports/start-files.ts
+type StartFiles = { look(): Promise<StartFile[] | null>; put(): Promise<StartFile[]>; take(): Promise<StartFile[]> };   // through start-files.sh
+type StartFile  = { path: string; state: 'would' | 'there' | 'put' | 'taken' | 'changed' | 'link' | 'failed' };
+// src/shared/ports/t3.ts, new
+T3.parents(conversations: string[]): Promise<Record<string, string> | null>;
+```
+
+`T3.parents` reads `lineage.parentThreadId` where `relationshipToParent` is `subagent`, else `delegatedFrom.threadId`, up to the top.
+
+| Name | Takes | Gives back | When it cannot |
+|---|---|---|---|
+| `unmarked()` in `measure` | | number, start and conversation for `programs`, at each look | `null`: the file stays |
+| `listing(ports, { programs, conversations, disk, settings })` in `guard` | what `app.ts` has from `usage`, T3 and the disk | nothing. Writes the four files of the service, each only when it changed | tries again with the next look |
+| `typed(ports, words, zone)`, `troubles(ports)` in `guard` | typed words; the cards newer than the yes | text and code; sentences for `check` | says which file could not be written |
+
+**Two builders.** One takes `guard/`, the adapter of `start-files` with its contract, and `test/whole/guard.test.ts`. The other takes the rest, with the plugin's new hook `SessionStart` for claude. They meet in the files above, with an example of each in `test/saved/guard/`, written first. `test/saved/marks.json` holds for `judge.sh` too.
+
+**`test/whole/guard.test.ts`** starts programs with invented marks, with stand-ins for `docker` and the commands of a Mac. It asks each row of the design's tables, the traps above, a missing `judge.sh`, each shell.
+
+**The simulator** gets a parent in T3, a leftover, a number that comes again, a restart, a silent T3.

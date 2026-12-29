@@ -114,7 +114,7 @@ Without a password, the kernel's programs and those of other users do not tell t
 
 ## 4. A round
 
-Once an hour, one round at a time, one thing at a time, with the lowest priority.
+Once an hour, one round at a time, one thing at a time, with the lowest priority. The hour counts from the last round, as written down: a service that starts anew begins no new one, and a round that is due comes 5 minutes after its start.
 
 1. **Not now?** It waits an hour after the computer started or woke. While the computer is as short as in part 10 of the design, the round is put off for 10 minutes. No round begins while a removal from before is under way, or while that is not known.
 2. **Is the clock right?** After a jump of the time of day every age seems to have passed. Each round compares it with the time measured since the round before, sleep included. When they differ by over 10 minutes, or the computer was off for over 2 days, nothing goes until they agree again as before, or for 2 days of measured time.

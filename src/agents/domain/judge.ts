@@ -18,6 +18,8 @@ export type Seen = {
   aside: Record<string, 'open' | 'aside' | 'closed'> | null;
   /** Session to conversation. */
   names: Record<string, Named>;
+  /** The home folder, to write it as `~`. */
+  home: string;
   settings: Settings;
 };
 
@@ -30,6 +32,8 @@ export type Row = {
   title: string | null;
   agent: Agent | null;
   project: string | null;
+  /** Of one without a title and a project: where it works. */
+  folder?: string;
   /** Messages that wait behind an ended turn. */
   behind: number;
   /** Of one that rests: the hour of a limit that it stood until. */
@@ -49,6 +53,15 @@ export type Memory = {
   /** What is over, and when it was, for an hour. */
   over: (Standing & { gone: number })[];
 };
+
+/** The last two parts, `~` for the home. */
+function place(folder: string, home: string): string {
+  if (folder === home) return '~';
+  const under = folder.startsWith(`${home}/`);
+  const parts = (under ? folder.slice(home.length) : folder).split('/').filter(Boolean);
+  if (parts.length <= 2) return under ? `~/${parts.join('/')}` : folder;
+  return parts.slice(-2).join('/');
+}
 
 export const newMemory = (): Memory => ({ limits: {}, answered: {}, starts: {}, turns: {}, over: [] });
 
@@ -73,6 +86,9 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; rows: Row[]
   const named = (one: SessionSeen): Named => seen.names[one.session] ?? { conversation: one.session, title: null, project: null };
   const over = (matter: Standing) => memory.over.push({ ...matter, gone: now });
   memory.over = memory.over.filter((one) => now - one.gone < HOUR_MS);
+  // somebody closed it: its program has ended and T3 does not have it open. A T3 that was not read may have it.
+  const closed = new Set(seen.turns !== 'no T3' && seen.aside === null ? [] : sessions.filter((one) => one.lives === false).map((one) => named(one).conversation)
+    .filter((conversation) => seen.aside?.[conversation] !== 'open' && !t3?.turns.some((one) => one.conversation === conversation) && !t3?.refused.some((one) => one.conversation === conversation)));
 
   if (settings.agents.limit) {
     for (const one of sessions) {
@@ -94,12 +110,18 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; rows: Row[]
       matter.refused = Math.max(matter.refused, at);
       if (back !== null && (matter.back === null || back > matter.back)) Object.assign(matter, { back, kind: kind ?? matter.kind });
       matter.kind ??= kind;
+      // the limit holds also when nobody stands at it
+      if (closed.has(who.conversation)) return;
       const there = matter.who[who.conversation];
-      matter.who[who.conversation] = { ...who, title: who.title ?? there?.title ?? null, project: who.project ?? there?.project ?? null };
+      const said: Who = { ...who, title: who.title ?? there?.title ?? null, project: who.project ?? there?.project ?? null };
+      const folder = sessions.find((one) => named(one).conversation === who.conversation)?.folder;
+      if (!said.title && !said.project && folder) Object.assign(said, { folder: place(folder, seen.home), since: Math.min(at, there?.since ?? at) });
+      else { delete said.folder; delete said.since; }
+      matter.who[who.conversation] = said;
     };
     // one that was put aside does not count, unless T3 put it off because of the limit
     const aside = (conversation: string) => seen.aside?.[conversation] === 'aside' && !t3?.refused.some((one) => one.conversation === conversation && one.put_off);
-    for (const one of Object.values(memory.limits)) for (const conversation of Object.keys(one.who)) if (aside(conversation)) delete one.who[conversation];
+    for (const one of Object.values(memory.limits)) for (const conversation of Object.keys(one.who)) if (aside(conversation) || closed.has(conversation)) delete one.who[conversation];
     // nobody wakes anything where there is no T3; a T3 that was not read may
     const unwoken = t3 || seen.turns === 'no T3' ? false : null;
     for (const one of sessions) {
@@ -191,6 +213,7 @@ function rows(memory: Memory, seen: Seen, holds: Standing[]): Row[] {
     const who = (limit ?? start ?? ended)?.who.find((one) => one.conversation === conversation);
     const row = {
       conversation, title: turn?.title ?? who?.title ?? known?.title ?? null,
+      ...(session?.folder && !(turn?.title ?? who?.title ?? known?.title) && !(known?.project ?? who?.project) ? { folder: place(session.folder, seen.home) } : {}),
       agent: session?.agent ?? turn?.agent ?? (limit ?? start ?? ended)?.agent ?? null,
       project: known?.project ?? who?.project ?? null, behind: 0, stood: null,
     };

@@ -1,0 +1,5 @@
+/home/alice	the home folder
+/home/alice/code/films	working copies hang on it
+/home/alice/code	it holds the repository /home/alice/code/films
+/home/alice/.t3/worktrees	it holds working copies
+/home/alice/models	you named it

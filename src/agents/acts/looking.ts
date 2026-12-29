@@ -12,6 +12,7 @@ export type LookingPorts = {
   clock: Clock; store: Store; t3: T3; sessions: Sessions;
   /** The project of a folder; null when it is in none. */
   project(folder: string): Promise<string | null>;
+  home: string;
 };
 
 export const AGENTS_FILE = 'data/agents.json';
@@ -57,7 +58,7 @@ export async function looking(ports: LookingPorts, seconds: number, names: Recor
   }
   const asked = new Set([...[...claude ?? [], ...codex ?? []].flatMap((one) => names[one.session]?.conversation ?? []), ...threads.map((one) => one.conversation)]);
   const aside = turns === 'no T3' || !asked.size ? null : await ports.t3.aside([...asked]);
-  const { memory, rows, standing } = judge(before?.memory ?? newMemory(), { now, seconds, claude, codex, turns, aside, names, settings });
+  const { memory, rows, standing } = judge(before?.memory ?? newMemory(), { now, seconds, claude, codex, turns, aside, names, home: ports.home, settings });
   const unread: Unread = {};
   for (const [source, failed] of [['claude', claude === null], ['codex', codex === null], ['t3', turns === null]] as const) {
     if (failed) unread[source] = before?.unread[source] ?? now;

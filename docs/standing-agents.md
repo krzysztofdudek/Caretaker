@@ -51,7 +51,7 @@ Minutes are measured ones, so sleep makes nothing older. An end waits 5 minutes 
 
 - **A file in `sessions` is no proof of life.** Of 26 on one computer, 16 were left by ended programs, and one number was another program's by then. Number and start both have to fit.
 - **A question for permission in a terminal** may show as `busy`.
-- **Codex's record tells the hour only in a sentence without a time zone.** Without T3 it comes from the last figures before the refusal, when they name one limit and an hour to come. Else it is "not known".
+- **Codex's record tells the hour in a sentence without a time zone.** Without T3 Caretaker reads it in the zone of the computer that wrote it, which is this one. When it cannot be read, the last figures before the refusal count, when they name one limit and an hour to come. Else it is "not known". A limit that is days away is said with its day.
 - **While T3 does not run,** its database shows what was. Nothing is taken from it, and that is no trouble.
 - **Only `~/.claude` and `~/.codex` are read,** each as one account.
 
@@ -77,7 +77,7 @@ not known              cursor, alice/garden
 claude: the weekly limit is used up since 13:05. It is back today at 19:00.
 ```
 
-It shows the agents whose program lives, and of T3's those that work or stand. Who was not woken after a limit `rests`, with "stood until the limit came back at 19:00". It ends with 1 while one stands or a limit is used up, else with 0. `--json` folds none. An old look is called old.
+It shows the agents whose program lives, and of T3's those that work or stand. One without a title and a project is named by the last two parts of its folder, `~` for the home, and a word says since when: “codex in ~/notes, since 21:48”. One that is gone stands at no limit either. Who was not woken after a limit `rests`, with "stood until the limit came back at 19:00". It ends with 1 while one stands or a limit is used up, else with 0. `--json` folds none. An old look is called old.
 
 `caretaker check` names a source that has not been read for 10 minutes, and ends with 1:
 

@@ -46,6 +46,31 @@ const psBegan = (program: number) => new Promise<number | null>((done) => {
   });
 });
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const AT = new RegExp(`\\btry again at (?:(${MONTHS.join('|')}) (\\d{1,2})(?:st|nd|rd|th), (\\d{4}) )?(\\d{1,2}):(\\d{2}) (AM|PM)\\.?$`, 'i');
+const IN = /\btry again in ((?:\d+ (?:day|hour|minute|second)s?[ ,]*(?:and )?)+)\.?$/i;
+const SECONDS: Record<string, number> = { day: 86_400, hour: 3600, minute: 60, second: 1 };
+
+/**
+ * The hour that Codex names in its sentence, without a zone: it is that of the computer that wrote it, which is this
+ * one. Today's hour stands without a date. Null for any other form.
+ */
+function sentenced(message: unknown, ended: number): number | null {
+  if (typeof message !== 'string') return null;
+  const span = IN.exec(message);
+  if (span) return [...span[1]!.matchAll(/(\d+) (day|hour|minute|second)/gi)].reduce((all, [, many, unit]) => all + Number(many) * SECONDS[unit!.toLowerCase()]! * 1000, ended);
+  const found = AT.exec(message);
+  if (!found) return null;
+  const [, month, day, year, hour, minute, half] = found;
+  const date = new Date(ended);
+  if (month) date.setFullYear(Number(year), MONTHS.findIndex((one) => one.toLowerCase() === month.toLowerCase()), Number(day));
+  // a day that no month has would be read as one of the next
+  if (month && date.getDate() !== Number(day)) return null;
+  date.setHours(Number(hour) % 12 + (half!.toUpperCase() === 'PM' ? 12 : 0), Number(minute), 0, 0);
+  // the minute is cut off, so an hour within the same one is not before the refusal
+  return date.getTime() > ended - 60_000 ? date.getTime() : null;
+}
+
 function claudeLine(state: Record_, line: Line, answers: Answer[]): void {
   if (line.type === 'api-request') state.model = line.params?.model ?? state.model;
   if (line.isSidechain !== false) return;
@@ -85,7 +110,8 @@ function codexLine(state: Record_, line: Line, answers: Answer[]): void {
   if (said.type === 'turn_aborted' || ended === null || asked === null) return;
   if (!said.error) answers.push({ asked, at: ended, model: state.model, refused: null });
   else if (said.error.codex_error_info === 'usage_limit_exceeded') {
-    const back = state.figures.length === 1 && state.figures[0]!.resets_at! * 1000 > ended ? state.figures[0]!.resets_at! * 1000 : null;
+    const figure = state.figures.length === 1 && state.figures[0]!.resets_at! * 1000 > ended ? state.figures[0]!.resets_at! * 1000 : null;
+    const back = sentenced(said.error.message, ended) ?? figure;
     answers.push({ asked, at: ended, model: state.model, refused: { kind: null, back } });
   }
 }

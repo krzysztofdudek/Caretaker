@@ -28,6 +28,7 @@ import { pauses, troubles as pauseTroubles } from './pause/acts/typed.ts';
 import type { Brake } from './pause/ports/brake.ts';
 import type { Signs } from './pause/ports/signs.ts';
 import { ask } from './usage/acts/ask.ts';
+import { seenBefore } from './tidy/acts/list.ts';
 import { looking as lookAtAgents, troubles as agentTroubles, typed as agents } from './agents/acts/looking.ts';
 import type { Sessions } from './agents/ports/sessions.ts';
 import { check } from './usage/acts/check.ts';
@@ -79,6 +80,8 @@ const FIRST_LINE_MS = 10_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const PUT_OFF_MS = 10 * MINUTE_MS;
+/** A round that is overdue when the service starts. */
+const SOON_MS = 5 * MINUTE_MS;
 
 export function makeApp(given: Ports, zone: string): App {
   const ports: Ports = { ...given, store: sparing(given.store) };
@@ -196,7 +199,6 @@ export function makeApp(given: Ports, zone: string): App {
       const read = () => { reading = false; };
       // a round of tidying runs beside the looks too, once an hour, one at a time
       let tidying = false;
-      let roundDue = began + HOUR_MS;
       // asking the system about jobs may take long, so it runs beside the looks, one at a time
       let looking = false;
       let unlooked = 0;
@@ -204,6 +206,9 @@ export function makeApp(given: Ports, zone: string): App {
       let standing = false;
       let unstood = 0;
       let woke = began - (await ports.clock.passed()).seconds * 1000;
+      // counted from the last round that was written down: a service that starts anew begins no new hour
+      const last = (await seenBefore(ports.store)).clock?.last.at ?? null;
+      let roundDue = Math.max(began + SOON_MS, woke + HOUR_MS, last === null ? 0 : Math.min(last, began) + HOUR_MS);
       const tidy = async (settings: Settings, name: string) => {
         // where the repositories are is known from the last reading of the disk
         const places = (await lastDisk(ports.store))?.places ?? [];
@@ -269,7 +274,7 @@ export function makeApp(given: Ports, zone: string): App {
           standing = true;
           const seconds = unstood;
           unstood = 0;
-          sessionNames(minute).then((names) => lookAtAgents({ ...ports, project: projectOf }, seconds, names, settings))
+          sessionNames(minute).then((names) => lookAtAgents({ ...ports, project: projectOf, home: ports.here.home }, seconds, names, settings))
             .then(async (matters) => tellAgents(ports, matters, settings, settings.name ?? minute?.computer.name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'this computer', zone))
             .then(() => { [projects, newProjects] = [newProjects, new Map()]; standing = false; }).catch(keep);
         }
