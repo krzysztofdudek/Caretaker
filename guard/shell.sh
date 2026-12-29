@@ -136,6 +136,12 @@ if [ -z "${CLAUDECODE:-}" ]; then
   if _caretaker_has killall; then killall() { if [ -x "$_caretaker_guard/only/killall/killall" ]; then "$_caretaker_guard/only/killall/killall" "$@"; else command killall "$@"; fi; }; fi
   if [ -n "$_caretaker_mac" ]; then
   # docker too only there: a function stands between $! and the program, so a signal to it would miss docker behind a shell
+    # a name with a dash is no function in sh, and a sh that is bash would end at it
+    case ${ZSH_VERSION:+zsh}:${BASH_VERSION:+:${SHELLOPTS:-}:} in
+      *:posix:*) ;;
+      :) ;;
+      *) if _caretaker_has docker-compose; then eval 'docker-compose() { if [ -x "$_caretaker_guard/only/docker-compose/docker-compose" ]; then "$_caretaker_guard/only/docker-compose/docker-compose" "$@"; else command docker-compose "$@"; fi; }'; fi ;;
+    esac
     if _caretaker_has docker; then docker() { if [ -x "$_caretaker_guard/only/docker/docker" ]; then "$_caretaker_guard/only/docker/docker" "$@"; else command docker "$@"; fi; }; fi
     if _caretaker_has security; then security() { if [ -x "$_caretaker_guard/only/security/security" ]; then "$_caretaker_guard/only/security/security" "$@"; else command security "$@"; fi; }; fi
     if _caretaker_has sudo; then sudo() { if [ -x "$_caretaker_guard/only/sudo/sudo" ]; then "$_caretaker_guard/only/sudo/sudo" "$@"; else command sudo "$@"; fi; }; fi

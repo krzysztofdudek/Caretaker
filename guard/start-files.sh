@@ -100,10 +100,11 @@ case $word in
       if [ -e "$HOME/$name" ] || [ -L "$HOME/$name" ]; then login=$HOME/$name; fi
     done
     put_into "$login"
-    if command -v zsh >/dev/null 2>&1; then put_into "$HOME/.zshenv"; fi ;;
+    # after .zshenv a login shell of macOS puts its own folders first again, and .zprofile is read after that
+    if command -v zsh >/dev/null 2>&1; then put_into "$HOME/.zshenv"; put_into "$HOME/.zprofile"; fi ;;
   take)
     kept=0
-    for name in .bashrc .bash_profile .bash_login .profile .zshenv; do take_from "$HOME/$name"; done
+    for name in .bashrc .bash_profile .bash_login .profile .zshenv .zprofile; do take_from "$HOME/$name"; done
     # while a file could not be cleared, the next take has to know which files were made here
     [ $kept = 1 ] || rm -f "$made" ;;
   *) echo 'usage: start-files.sh look|put|take' >&2; exit 2 ;;

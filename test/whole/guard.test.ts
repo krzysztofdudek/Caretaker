@@ -20,7 +20,7 @@ function computer(t: TestContext, rules = ['programs', 'folders']) {
   const home = join(top, 'home');
   const data = join(home, '.oma', 'caretaker', 'data', 'guard');
   const guard = join(home, '.oma', 'caretaker', 'guard');
-  mkdirSync(join(data, 'seen'), { recursive: true });
+  mkdirSync(data, { recursive: true });
   cpSync(join(import.meta.dirname, '..', '..', 'guard'), guard, { recursive: true });
   writeFileSync(join(data, 'rules'), rules.map((rule) => `${rule}\n`).join(''));
   const started: number[] = [];
@@ -333,7 +333,6 @@ test('a job of its own does not carry another target past the question', async (
 
 test('a file that cannot be written ends no shell', async (t) => {
   const c = computer(t);
-  rmSync(join(c.data, 'seen'), { recursive: true });
   mkdirSync(join(c.data, 'nested'));
   mkdirSync(join(c.data, 'faults'));
   writeFileSync(join(c.guard, 'judge.sh'), 'exit 2\n');
@@ -610,4 +609,35 @@ exec '${c.guard}/only/docker/docker' "$@"
     if (command !== 'docker stop mine') assert.equal(ran.code, 126, command);
   }
   assert.equal(c.read('words'), '');
+});
+
+test('on a Mac the guard holds in the shells of macOS, typed and in a script, after the system has put its folders first', async (t) => {
+  if (process.platform !== 'darwin') return;
+  const c = computer(t);
+  // no real docker is reached: the system's one comes before any stand-in here
+  const env = { ...c.env, CODEX_THREAD_ID: SESSION, CLAUDE_CODE_SESSION_ID: '', DOCKER_HOST: `unix://${join(c.top, 'no-docker')}` };
+  const put = await program('guard/start-files.sh', ['put'], { env });
+  assert.equal(put.code, 0, put.stderr);
+  const stand = join(c.top, 'stand');
+  mkdirSync(stand);
+  writeFileSync(join(stand, 'docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  mkdirSync(join(c.home, '.claude'));
+  const word = `login-${process.pid}`;
+  const other = await c.waits(theirs, c.top, word);
+  const commands = [`pkill -f '[w]aits.mjs.*${word}'`, 'rm -rf "$HOME/.claude"', 'mv "$HOME/.claude" "$HOME/moved"', `docker stop caretaker-test-${process.pid}`];
+  writeFileSync(join(c.top, 'script'), commands.join('\n'));
+  const ways: [string, string, string, Record<string, string>][] = [
+    ['zsh', '/bin/zsh', '-lc', {}], ['zsh', '/bin/zsh', '-c', {}], ['zsh', '/bin/zsh', '-lic', {}], ['bash', '/bin/bash', '-lc', {}],
+    // a shell that a command of Claude Code starts has its mark, and no function of Claude Code
+    ['zsh below claude', '/bin/zsh', '-lc', { CLAUDECODE: '1' }],
+  ];
+  for (const [name, shell, how, more] of ways) {
+    for (const [where, command] of [['typed', commands.join('\n')], ['in a script', `sh '${join(c.top, 'script')}'`]]) {
+      const ran = await program('test/driver/shell.sh', ['/bin/sh', c.top, `${shell} ${how} '${command!.replaceAll('\'', '\'\\\'\'')}'`], { env: { ...env, PATH: `${stand}:/usr/bin:/bin`, ...more } });
+      const at = `${name} ${how} ${where}: ${ran.stdout}${ran.stderr}`;
+      assert.match(ran.stderr, /nothing was ended/, at);
+      for (const done of [/nothing was removed/, /nothing was moved/, /nothing was stopped/]) assert.match(ran.stderr, done, at);
+      assert.ok(alive(other) && existsSync(join(c.home, '.claude')), at);
+    }
+  }
 });

@@ -74,7 +74,7 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.5\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.5\.0 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.5\.1 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.5\.1 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -236,7 +236,7 @@ test('with the real guard: after on and off the start files are as before, and w
   const off = await c.run('install/off');
   assert.equal(off.code, 0, off.stderr);
   assert.equal(c.read('.bashrc'), 'alias ll="ls -l"\n');
-  assert.deepEqual([c.has('.profile'), c.has('.zshenv'), c.has('.oma/caretaker/data/guard/made')], [false, false, false]);
+  assert.deepEqual([c.has('.profile'), c.has('.zshenv'), c.has('.zprofile'), c.has('.oma/caretaker/data/guard/made')], [false, false, false, false]);
   const gone = join(c.home, 'gone');
   c.write('gone', '');
   const rm = await program(relative(process.cwd(), join(c.oma, 'guard', 'bin', 'rm')), [gone], { env: { ...env, PATH: `${join(c.oma, 'guard', 'bin')}:/usr/bin:/bin` } });
@@ -273,4 +273,41 @@ kill -0 $$
   const docker = join(c.oma, 'guard/only/docker/docker');
   assert.deepEqual([ran.stdout, ran.stderr, ran.code], [`docker one\n${process.platform === 'darwin' ? '' : `${docker}\n`}docker two\n`, '', 0]);
   assert.equal(c.has('.oma/caretaker/data/guard/faults'), false);
+});
+
+test('after up and `guard on`, and after an update, a real shell leaves the marks that `check` looks for', async (t) => {
+  const c = computer(t);
+  const caretaker = () => relative(process.cwd(), join(c.home, '.local', 'bin', 'caretaker'));
+  const seen = join(c.oma, 'data', 'guard', 'seen');
+  const session = '00000000-0000-4000-8000-000000000001';
+  // as an agent's shell starts it, once for a session of its own and once for a command that came over ssh
+  const shell = async (marks: Record<string, string>) => {
+    const ran = await program('test/driver/shell.sh', ['bash', c.home, '. "$HOME/.oma/caretaker/guard/shell.sh"'], { env: { ...c.env, TMPDIR: c.home, CARETAKER_GUARD: '', LC_CARETAKER: '', CLAUDE_CODE_SESSION_ID: '', CODEX_THREAD_ID: '', COPILOT_AGENT_SESSION_ID: '', LEASE_RUN: '', SSH_CONNECTION: '', ...marks } });
+    assert.deepEqual([ran.code, ran.stderr], [0, '']);
+  };
+  const marked = async () => {
+    await shell({ CLAUDE_CODE_SESSION_ID: session });
+    await shell({ LC_CARETAKER: 'thread-films', SSH_CONNECTION: 'there' });
+    assert.ok(existsSync(join(seen, session)), 'the mark of the session');
+    assert.ok(existsSync(join(seen, 'ssh')), 'the mark of ssh');
+    // a card of a conversation that began after the yes
+    c.write(`.oma/caretaker/data/sessions/${session}`, 'claude\t77\tThu, 01 Jan 2032 00:00:00 GMT\t2000000000\tthread-films\n');
+    const check = await c.run(caretaker(), 'check');
+    assert.doesNotMatch(check.stdout + check.stderr, /guard does not reach|guard stands over ssh/);
+  };
+
+  assert.equal((await c.run('install/up')).code, 0);
+  const on = await c.run(caretaker(), 'guard', 'on');
+  assert.equal(on.code, 0, on.stdout + on.stderr);
+  assert.equal(statSync(seen).mode & 0o777, 0o700);
+  await marked();
+
+  // as 0.5.0 left a home where the yes was given: no folder, and a conversation since the yes that left no mark
+  rmSync(seen, { recursive: true });
+  c.write('.oma/caretaker/data/guard/since', '1\n');
+  c.write(`.oma/caretaker/data/sessions/${session}`, 'claude\t77\tWed, 01 Jan 2020 00:00:00 GMT\t1600000000\tthread-films\n');
+  const again = await c.run('install/up');
+  assert.equal(again.code, 0, again.stdout + again.stderr);
+  assert.equal(statSync(seen).mode & 0o777, 0o700);
+  await marked();
 });

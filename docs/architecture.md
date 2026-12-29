@@ -343,7 +343,7 @@ type Unit   = { name: string; always: boolean; on: boolean; wrapped: { job: stri
 - **Docker:** `docker inspect` as JSON, for labels too, never a list split into fields. Only when the endpoint is `unix://`, and every command gets it as `--host`. `ENOENT` and `ECONNREFUSED` at the socket mean that no container runs: `[]`. Any other failure is `null`.
 - **git:** without hooks and `fsmonitor`, and with `GIT_OPTIONAL_LOCKS=0`. Words on its error output make the fact `null`. Hidden files: `git ls-files -v`, a small letter or `S`. The reflog: `git rev-list <its commits> --not --branches --tags --remotes <the reflog of its branch>`. Never `prune`.
 - **Sessions:** a running one stands in a command line or in `~/.claude/sessions/<program>.json`. A record is `~/.claude/projects/<folder>/<session>.jsonl`, the folder with `-` for all but letters and digits.
-- **The queue:** `lease status --json`. It is an answer when `form` is 1 and `own` is a list; each entry has `command` and `folder`. A command that is `null` or ends in `…` or `...` was hidden or cut: missing. The queue was here once when `~/.oma/engine-room` is there or `seen.json` says so.
+- **The queue:** `lease status --json`. It is an answer when `form` is 1 and `own` is a list; each entry has `command` and `folder`. A command that is `null` or ends in `…` or `...` was hidden or cut: missing. The queue was here once when `~/.oma/engine-room` is there or `seen.json` says so. Its jobs lie in `~/.oma/engine-room/cache/jobs`, which the brake spares for the group of a job ([pausing.md](pausing.md), part 3).
 - **systemd:** `systemctl show --timestamp=unix`.
 - **File systems:** ext, xfs, btrfs, zfs, f2fs, overlay, tmpfs, apfs and hfs count as this computer's own.
 
@@ -572,10 +572,10 @@ Fields have a tab between them. A start is in seconds, and 2 more or less is the
 | `nested` | `shell.sh`, when `LC_CARETAKER` names another conversation than the shell's session | conversation, parent |
 | `shells-<day>` | `shell.sh`, on a Mac | number, time, conversation |
 | `containers` | `bin/docker`, `bin/docker-compose` | the container's whole number, conversation, docker's context or host |
-| `since` | `caretaker guard on` when the first rule comes on | the time of the yes, by which `check` knows the conversations that began before it |
+| `since` | `caretaker guard on` when the first rule comes on; `install/up` when it makes `seen` in a home that has the yes | the time of the yes, by which `check` knows the conversations that began before it |
 | `nested-since` | the service | the lines of `nested`, each with the time it was first seen |
 | `made` | `start-files.sh put`; `take` removes it once every file is clear | a start file that was not there before, a path a line. `take` removes such a file when nothing else stands in it |
-| `seen/<session>`, `seen/ssh` | `shell.sh`, when it is not there; over ssh, when it is not of today | empty |
+| `seen/<session>`, `seen/ssh` | `shell.sh`, when it is not there; over ssh, when it is not of today. `install/up` makes the folder, as `shell.sh` makes none | empty |
 | `refused`, `faults` | `judge.sh`, `bin/` and the function | time, conversation, command, what stood in the way |
 
 The service removes `shells-` and lines of `refused`, `faults` and `nested` after 7 days, keeps the newest 200 lines of the last two at most, `seen/` with the card, and a line of `containers` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.

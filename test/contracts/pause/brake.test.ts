@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ import type { Run } from '../../../src/shared/domain/forms.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 /** How a run is started. */
-type Kind = 'alone' | 'in a pipe' | 'having children' | 'under job control' | 'under timeout' | 'below git' | 'installing' | 'installing under its own name' | 'a job with a lock beside it' | 'holding a lock' | 'of another user' | 'refusing' | 'a job of the queue';
+type Kind = 'alone' | 'in a pipe' | 'having children' | 'under job control' | 'under timeout' | 'below git' | 'installing' | 'installing under its own name' | 'a job with a lock beside it' | 'holding a lock' | 'of another user' | 'refusing' | 'a job of the queue' | 'a job that holds the queue’s locks' | 'a job with git in its copy' | 'a job that also holds a lock elsewhere' | 'no job, with the queue’s locks';
 
 type Started = {
   run: Run;
@@ -60,6 +60,8 @@ const NO: Partial<Record<Kind, string>> = {
   'of another user': 'a program of another user is in it',
   'installing under its own name': 'a package manager installs in it',
   'a job with a lock beside it': 'it holds a lock on a file',
+  'a job that also holds a lock elsewhere': 'a lock file is open in it',
+  'no job, with the queue’s locks': 'a lock file is open in it',
 };
 
 function suite(it: Case<Rig>) {
@@ -81,10 +83,22 @@ function suite(it: Case<Rig>) {
       assert.equal(await run.ends(), 0);
     }));
   }
+  for (const kind of ['a job that holds the queue’s locks', 'a job with git in its copy'] as const) {
+    test(...it(`${kind} is stopped and goes on`, async ({ brake, start, jobs }) => {
+      if (!jobs) return;
+      const run = await start(kind);
+      assert.deepEqual(await brake.may(run.run), { yes: true });
+      const hold = await brake.stop(run.run, 20);
+      assert.ok(hold);
+      assert.ok(run.stands().every(Boolean));
+      assert.equal(await brake.release(hold), true);
+      assert.equal(await run.ends(), 0);
+    }));
+  }
   for (const [kind, why] of Object.entries(NO) as [Kind, string][]) {
     test(...it(`a run ${kind} is left alone`, async ({ brake, start, jobs }) => {
       // macOS has no groups, so it has no jobs
-      if (kind === 'a job with a lock beside it' && !jobs) return;
+      if ((kind.startsWith('a job ') || kind.startsWith('no job')) && !jobs) return;
       assert.deepEqual(await brake.may((await start(kind)).run), { no: why });
     }));
   }
@@ -251,7 +265,12 @@ contract('real', 'brake', async (t: TestContext) => {
   const groups = new Set<number>();
   const clock = systemClock();
   // the folder of the test counts as one that is not temporary, or no lock in it would
-  const at = { folder: join(folder, 'held'), temporary: ['/nonexistent'] };
+  // the home is reached through a link, as a home may be
+  await mkdir(join(folder, 'really', '.oma', 'engine-room', 'cache', 'jobs', 'copies', 'c1'), { recursive: true });
+  await mkdir(join(folder, 'really', '.oma', 'engine-room', 'cache', 'jobs', 'runs'));
+  await symlink(join(folder, 'really'), join(folder, 'home'));
+  const at = { folder: join(folder, 'held'), temporary: ['/nonexistent'], home: join(folder, 'home') };
+  const queue = join(folder, 'really', '.oma', 'engine-room', 'cache', 'jobs');
   const refused = new Set<number>();
   const brake = (mac ? macBrake : linuxBrake)({ clock }, {
     ...at,
@@ -274,6 +293,8 @@ contract('real', 'brake', async (t: TestContext) => {
   const node = `'${process.execPath}'`;
   const work = `${node} '${program}'`;
   const taken = join(folder, 'taken.lock');
+  const queued = `exec 8>'${join(queue, 'runs', 'r1.lock')}' 9>'${join(queue, 'copies', 'c1.lock')}'; flock 8; flock 9`;
+  execFileSync('mkfifo', [join(folder, 'held-open')]);
   const COMMANDS: Record<Kind, string> = {
     alone: `exec ${work} alone '${taken}'`,
     refusing: `exec ${work}`,
@@ -288,6 +309,11 @@ contract('real', 'brake', async (t: TestContext) => {
     installing: `exec ${node} '${join(folder, 'npm-cli.js')}' install`,
     'holding a lock': mac ? `exec ${work} 9>'${join(folder, 'data.lock')}'` : `flock '${join(folder, 'data')}' ${work}; true`,
     'a job of the queue': `exec ${work}`,
+    // what the queue's own program holds in the group of each job
+    'a job that holds the queue’s locks': `${queued}; exec ${work}`,
+    'a job that also holds a lock elsewhere': `${queued}; exec 7>'${join(folder, 'elsewhere.lock')}'; flock 7; exec ${work}`,
+    'no job, with the queue’s locks': `${queued}; exec ${work}`,
+    'a job with git in its copy': `cd '${join(queue, 'copies', 'c1')}'; '${join(folder, 'git')}' -c 'read -r x <>"$0"' '${join(folder, 'held-open')}' >/dev/null 2>&1 & exec ${work}`,
   };
 
   const heards = new Map<number, (word: string) => Promise<string>>();
@@ -298,7 +324,7 @@ contract('real', 'brake', async (t: TestContext) => {
     jobs: !mac,
     async start(kind) {
       const command = COMMANDS[kind];
-      const job = (kind === 'a job of the queue' || kind === 'a job with a lock beside it') && !mac;
+      const job = kind.startsWith('a job ') && !mac;
       const child = job
         ? spawn('systemd-run', ['--user', '--scope', '--collect', '--quiet', 'bash', '-c', command], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] })
         : spawn('bash', ['-c', command], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });

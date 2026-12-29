@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- With the guard on, `caretaker check` kept saying that the guard does not reach claude, codex or copilot, and that nobody knows whether it stands over ssh, although it did. The folder where the guard notes this was never made. For the same reason `install/up` could end with "The new version has not shown that it works."
+- On a Mac, a script started from a login shell of zsh ran without the guard: its `pkill`, `killall`, `rm`, `mv` and `docker` were the system's own. The 3 lines now also go to the top of `~/.zprofile`. If the guard is already on, type `caretaker guard on` once more to get them there.
+- On a Mac, `docker-compose` typed in bash or zsh is now guarded like `docker`.
+- On Linux no job of the queue was ever paused, also when the disk was about to stand still: the queue's own locks on each job counted against it. Now they do not, nor does what the job does in its own copy.
+
 ## 0.5.0 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

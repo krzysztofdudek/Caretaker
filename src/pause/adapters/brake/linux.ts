@@ -1,6 +1,6 @@
 // Stops a run by signals, or a job of the queue by its group, and only with the release already set up in a unit of its own.
 import { execFile } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Run } from '../../../shared/domain/forms.ts';
@@ -125,13 +125,19 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
     });
   }
 
+  /**
+   * The queue's folder of jobs, with its links followed, as the paths of /proc are. What a job holds or does there is waited
+   * for by nobody but the queue, which promises that the job lives while it stands. null: there is none.
+   */
+  const jobs = () => known(() => realpathSync(join(home, '.oma', 'engine-room', 'cache', 'jobs')));
+
   /** Why a lock of this program speaks against it; '' when none does, null when that cannot be seen. */
-  function locks(number: number): string | null {
+  function locks(number: number, spared: (path: string) => boolean): string | null {
     const files = known(() => readdirSync(`${proc}/${number}/fd`));
     if (files === null) return seen(number) === null ? '' : null;
     for (const file of files) {
       const path = known(() => readlinkSync(`${proc}/${number}/fd/${file}`));
-      if (path === null || !path.startsWith('/') || path.startsWith('/dev/') || temporal(path) || CARGO.test(path)) continue;
+      if (path === null || !path.startsWith('/') || path.startsWith('/dev/') || spared(path) || CARGO.test(path)) continue;
       if (path.endsWith('.lock')) return 'a lock file is open in it';
       if (/^lock:/m.test(text(`${proc}/${number}/fdinfo/${file}`) ?? '')) return 'it holds a lock on a file';
     }
@@ -168,7 +174,9 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
   }
 
   /** What speaks against these programs standing; '' when nothing does, null when that cannot be seen. */
-  function against(programs: Seen[]): string | null {
+  function against(programs: Seen[], job: boolean): string | null {
+    const own = job ? jobs() : null;
+    const spared = (path: string) => temporal(path) || (own !== null && path.startsWith(`${own}/`));
     for (const one of programs) {
       for (let above = seen(one.parent), steps = 0; above && steps < 64; above = seen(above.parent), steps++) {
         if (above.name === 'git') return 'git stands above it';
@@ -176,10 +184,10 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
       if (one.name === 'git') {
         const works = known(() => readlinkSync(`${proc}/${one.number}/cwd`));
         if (works === null) return null;
-        if (!temporal(works)) return 'git works in it';
+        if (!spared(works)) return 'git works in it';
       }
       if (installs(lineOf(one.number))) return 'a package manager installs in it';
-      const lock = locks(one.number);
+      const lock = locks(one.number, spared);
       if (lock !== '') return lock;
     }
     return '';
@@ -205,7 +213,7 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
       if (frozen === undefined) return null;
       if (frozen !== '0') return { no: 'something of it stands already' };
     }
-    const no = against(all);
+    const no = against(all, run.group !== null);
     if (no === null) return null;
     if (no) return { no };
     // a job's group is frozen as a whole, which no shell notices
@@ -314,7 +322,7 @@ export function linuxBrake({ clock }: { clock: Clock }, at: Partial<BrakeAt> = {
       const all = run.group === null
         ? [...holding.get(hold)?.programs ?? []].flatMap(([number, start]) => { const one = seen(number); return one?.start === start && one.state !== 'Z' ? [one] : []; })
         : members(run.group);
-      if (!all?.length || against(all) !== '') {
+      if (!all?.length || against(all, run.group !== null) !== '') {
         await release(hold);
         return null;
       }

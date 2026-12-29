@@ -35,7 +35,10 @@ if [ -f "$here/../guard/shell.sh" ]; then
 fi
 [ -e "$program" ] && [ ! -f "$program/.caretaker" ] && refuse "$program is there and Caretaker did not make it. Nothing was changed."
 
-mkdir -p "$oma/config" "$oma/data" "$oma/cache"
+# The guard's shell writes its marks into `seen` and makes no folder. Where the yes is older than the folder, no
+# conversation from before can have left a mark, so `check` counts from now.
+if [ -f "$oma/data/guard/since" ] && [ ! -d "$oma/data/guard/seen" ]; then date +%s >"$oma/data/guard/since"; fi
+mkdir -p "$oma/config" "$oma/data/guard/seen" "$oma/cache"
 chmod 700 "$oma"
 cp "$here/../wrapper/job.sh" "$wrapper.new"
 mv "$wrapper.new" "$wrapper"

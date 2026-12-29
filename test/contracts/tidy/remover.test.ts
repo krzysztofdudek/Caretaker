@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import test, { after as atTheEnd, type TestContext } from 'node:test';
 import { simulatedRemover } from '../../../sim/ports/tidy/remover.ts';
 import { localCopies } from '../../../src/tidy/adapters/copies/local.ts';
@@ -13,6 +12,7 @@ import { npmPackages } from '../../../src/tidy/adapters/packages/npm.ts';
 import { remover } from '../../../src/tidy/adapters/remover/remove.ts';
 import type { Box, Thing } from '../../../src/tidy/domain/forms.ts';
 import type { Remover } from '../../../src/tidy/ports/remover.ts';
+import { cacacheOfNpm } from '../../driver/npm.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 type Fixture = {
@@ -136,8 +136,7 @@ if (apart) contract<Fixture>('real', 'remover', (t) => {
 // What follows removes through npm and Docker, or stands for them: it is of the real side alone.
 if (apart) test('real remover: what npm keeps goes by npm', async (t) => {
   const box = world(t);
-  const npm = realpathSync(execFileSync('sh', ['-c', 'command -v npm']).toString().trim());
-  const cacache = createRequire(join(dirname(npm), '..', 'package.json'))('cacache');
+  const cacache = cacacheOfNpm();
   const cache = join(box, 'cache');
   await cacache.put(join(cache, '_cacache'), 'films', Buffer.alloc(2000, 'films'));
   await cacache.put(join(cache, '_cacache'), '--films', Buffer.alloc(2000, 'dash'));

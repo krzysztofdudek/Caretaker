@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, utimesSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { simulatedPackages } from '../../../sim/ports/tidy/packages.ts';
 import { npmPackages } from '../../../src/tidy/adapters/packages/npm.ts';
 import { GB } from '../../../src/shared/domain/settings.ts';
 import type { Packages } from '../../../src/tidy/ports/packages.ts';
+import { cacacheOfNpm } from '../../driver/npm.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 type Fixture = {
@@ -68,8 +67,7 @@ contract<Fixture>('real', 'packages', async (t: TestContext) => {
   const box = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-npm-')));
   t.after(() => rmSync(box, { recursive: true, force: true }));
   // the cache is filled by the library npm itself uses
-  const npm = realpathSync(execFileSync('sh', ['-c', 'command -v npm']).toString().trim());
-  const cacache = createRequire(join(dirname(npm), '..', 'package.json'))('cacache');
+  const cacache = cacacheOfNpm();
   const cache = join(box, 'cache'), store = join(cache, '_cacache');
   const contents = new Map<string, string>();
   for (const [n, name] of PACKAGES.entries()) {

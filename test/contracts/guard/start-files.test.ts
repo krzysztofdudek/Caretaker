@@ -175,3 +175,15 @@ test('real start-files: a try that fails leaves nothing beside the file', async 
   assert.equal(states(await port.put())[BASH], 'failed');
   assert.deepEqual(readdirSync(at).filter((name) => name.includes('caretaker.')), []);
 });
+
+test('real start-files: with zsh the lines go into both of its files, and a file made for them goes again', async (t) => {
+  const { at, port } = home(t);
+  if (!['/bin/zsh', '/usr/bin/zsh'].some((path) => existsSync(path))) return;
+  writeFileSync(join(at, '.zprofile'), 'echo mine\n');
+  await port.put();
+  assert.match(readFileSync(join(at, '.zprofile'), 'utf8'), /^# >>> caretaker guard >>>\n[^]*\necho mine\n$/);
+  assert.ok(existsSync(join(at, '.zshenv')));
+  await port.take();
+  assert.equal(readFileSync(join(at, '.zprofile'), 'utf8'), 'echo mine\n');
+  assert.ok(!existsSync(join(at, '.zshenv')));
+});
