@@ -121,9 +121,12 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
       const at = times.get(file);
       const id = service?.of('Id') ?? '';
       const typed = /^[\w.@:-]+$/.test(id) ? id : `'${id.replaceAll("'", '')}'`;
+      const always = !timer && service?.of('Restart') === 'always';
+      // between two starts it is `activating`, and no run goes on
+      const active = ['active', 'reloading'].includes(service?.of('ActiveState') ?? '');
       return {
         name,
-        always: !timer && service?.of('Restart') === 'always',
+        always,
         on: !isOff(states.get(file) ?? timer?.of('UnitFileState') ?? service?.of('UnitFileState') ?? ''),
         wrapped: wrappedBy(service?.all('ExecStart').join(' ') ?? ''),
         last: moment(at?.last) ?? ran,
@@ -132,6 +135,7 @@ export function systemdUnits({ systemctl, analyze, home, config, etc, dpkg }: Sy
         well: failed ? false : ran === null || running ? null : true,
         code: service?.of('ExecMainCode') === '1' ? Number(service.of('ExecMainStatus')) : null,
         up: !service || timer ? null : ['active', 'activating', 'reloading'].includes(service.of('ActiveState')),
+        ...(always && !(active && ran === null) ? { began: active ? ran : null } : {}),
         starts: service && service.of('NRestarts') !== '' ? Number(service.of('NRestarts')) : null,
         output: id ? { command: `journalctl ${manager.length ? '--user ' : ''}-u ${typed}` } : null,
       };

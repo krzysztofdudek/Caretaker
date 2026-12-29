@@ -15,7 +15,8 @@ const unit = (name: string, more: Partial<Unit> = {}): Unit => ({
 });
 const AT = 1_900_000_000;
 const SYSTEMD = [
-  unit('garden-sync', { output: { command: 'journalctl --user -u garden-sync.service' }, always: true, last: AT * 1000, well: false, code: 1, up: false, starts: 4 }),
+  unit('garden-sync', { output: { command: 'journalctl --user -u garden-sync.service' }, always: true, last: AT * 1000, well: false, code: 1, up: false, began: null, starts: 4 }),
+  unit('serve', { output: { command: 'journalctl --user -u serve.service' }, always: true, last: (AT + 300) * 1000, well: true, up: true, began: (AT + 300) * 1000, starts: 1 }),
   unit('backup', { output: { command: 'journalctl --user -u backup.service' }, wrapped: { job: 'backup', every: '1d' }, last: (AT + 100) * 1000, next: (AT + 3700) * 1000, every: 3600, well: true, code: 0, starts: 0 }),
   unit('old-import', { output: { command: 'journalctl --user -u old-import.service' }, on: false, up: false, starts: 0 }),
   unit('slow', { output: { command: 'journalctl --user -u slow.service' }, last: (AT + 200) * 1000, starts: 0 }),
@@ -87,6 +88,7 @@ contract('real', 'timers', async (t: TestContext) => {
 
   const show = {
     'garden-sync.service': ['Id=garden-sync.service', 'ActiveState=failed', 'Result=exit-code', 'ExecMainCode=1', 'ExecMainStatus=1', `ExecMainStartTimestamp=@${AT}`, 'NRestarts=4', 'Restart=always', 'FragmentPath=/etc/x', 'ExecStart={ path=/usr/bin/sync ; argv[]=/usr/bin/sync --password=invented-password ; }'],
+    'serve.service': ['Id=serve.service', 'ActiveState=active', 'SubState=running', 'Result=success', 'ExecMainCode=0', 'ExecMainStatus=0', `ExecMainStartTimestamp=@${AT + 300}`, 'NRestarts=1', 'Restart=always', 'FragmentPath=/etc/x'],
     'backup.timer': ['Id=backup.timer', 'Triggers=backup.service', 'TimersMonotonic={ OnBootUSec=5min ; next_elapse=1h }', 'TimersCalendar={ OnCalendar=*-*-* *:00:00 ; next_elapse=@1 }', 'FragmentPath=/etc/x'],
     'backup.service': ['Id=backup.service', 'ActiveState=inactive', 'Result=success', 'ExecMainCode=1', 'ExecMainStatus=0', `ExecMainStartTimestamp=@${AT}`, 'NRestarts=0', 'Restart=no', 'ExecStart={ path=/h/.local/bin/caretaker ; argv[]=/h/.local/bin/caretaker run backup 1d -- backup --password=invented-password ; }'],
     'old-import.service': ['Id=old-import.service', 'ActiveState=inactive', 'Result=success', 'ExecMainCode=0', 'ExecMainStartTimestamp=', 'NRestarts=0', 'Restart=no', 'FragmentPath=/etc/x'],
@@ -127,7 +129,7 @@ contract('real', 'timers', async (t: TestContext) => {
         await program('crontab', 'echo "no crontab for alice" >&2; exit 1');
         return;
       }
-      for (const name of ['garden-sync.service', 'backup.timer', 'backup.service', 'old-import.service', 'brought.service', 'hushed.service', 'slow.timer', 'slow.service', 'snap.films.notifier.service', 'packaged.service', 'own.service']) await write(`config/systemd/user/${name}`, '');
+      for (const name of ['garden-sync.service', 'serve.service', 'backup.timer', 'backup.service', 'old-import.service', 'brought.service', 'hushed.service', 'slow.timer', 'slow.service', 'snap.films.notifier.service', 'packaged.service', 'own.service']) await write(`config/systemd/user/${name}`, '');
       const listed = Object.keys(show).map((name) => ({ unit_file: name, state: name === 'old-import.service' ? 'disabled' : name === 'hushed.service' ? 'masked' : 'enabled' }));
       // the manager of the computer has no unit of its own here
       await program('systemctl', `[ "$1" = --user ] || { echo '[]'; exit 0; }

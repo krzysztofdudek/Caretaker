@@ -35,7 +35,7 @@ It ends no work. Each part can be switched off. When Caretaker does not know, it
 
 ## 3. What is paused
 
-A **run** is a program that works and then ends by itself, with all below it. It is the highest program that fits this list. When `node test/run.mjs` starts `node --test`, only the second is the run.
+A **run** is a program that works and then ends by itself, with all below it. Outside the queue it is the highest program that fits this list. When `node test/run.mjs` starts `node --test`, only the second is the run.
 
 | Program | A run when it is called with |
 |---|---|
@@ -49,6 +49,8 @@ A **run** is a program that works and then ends by itself, with all below it. It
 | ffmpeg | only files that lie on the disk, as input and as output: no screen, camera or stream |
 
 `pause.runs` in the settings adds more, as `"mytool build"`.
+
+**A job of the queue needs no list:** it ends by itself by its nature, the queue promises that it lives and stops its clock while it stands (part 7), and it is let go after 20 seconds at most. The whole group of the job is one run, whatever runs in it, and it is named by the program in it that used the most processor since the last look.
 
 **Each second at most one more is stopped, the one that used most processor since the last look.** Those before it may still stand. For `programs` it is the one with the most of them.
 
@@ -70,7 +72,7 @@ A run is paused only when every line is true:
 
 **No container is paused.** Mostly nobody knows whose it is, and only Docker can let it go. Where such pauses were counted, 141 of 382 were containers and the rest jobs of the queue. Whether the jobs alone are enough, the cases written down beside an older guard have to show (part 8).
 
-**A job of the queue** with a run in it is paused as the group of that one job, so every program of the group has to pass these, also one beside the run, and only when the queue promises that it lives meanwhile (part 7; its answer is kept for a minute). Containers of the job go on. The job's own limit of minutes goes on too.
+**A job of the queue** is paused as the group of that one job, so every program of the group has to pass these, and only when the queue promises that it lives meanwhile (part 7; its answer is kept for a minute). Containers of the job go on. The job's own limit of minutes goes on too.
 
 ## 4. How long, and how it is let go
 
@@ -128,7 +130,7 @@ Attic, the last 1 d: 2 pauses, 32 s in all, and 1 only written down. Nothing sta
 10:41:50          disk room 93 %   nothing could stand: the busiest was a container, films-db
 ```
 
-`--json` gives all of them, kept 60 days. A sign that stood and found no run that may be paused is written down too, once until it is over, with what was busiest and the first line of part 3 that kept it. So it can be judged beside another guard, and a missing name for `pause.runs` shows. Without any: "Attic, the last 1 d: no pause."
+`--json` gives all of them, kept 60 days. A sign that stood and found no run that may be paused is written down too, once until it is over, with what was busiest and the first line of part 3 that kept it. So it can be judged beside another guard, and outside the queue a missing name for `pause.runs` shows. Without any: "Attic, the last 1 d: no pause."
 
 ## 6. The ceiling of programs
 

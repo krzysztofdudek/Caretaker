@@ -16,6 +16,8 @@ export type Unit = {
   well: boolean | null;
   code: number | null;
   up: boolean | null;
+  /** When the run that goes on now began; null: none goes on; absent: the system does not tell. */
+  began?: number | null;
   /** How often it was started, as far as the system counts. */
   starts: number | null;
   /** Where the system keeps what it says: what to type, files, or what its crontab line makes of it; null: nowhere. */

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.4 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Changed
+
+- A pause can now stop any job of the queue, whatever runs in it, not only one with a test runner or a compiler. `caretaker pauses` names the program in it that used the most.
+- The limit for Caretaker's own program is now 4 % of a processor core, not 2 %, because a healthy one takes up to 2.6 % on a busy computer.
+
+### Fixed
+
+- The guard did not let an agent remove its own temporary folder when a test had set `HOME` to a folder inside it. A `HOME` in a temporary folder now counts as made up, and your account's own home folder stays protected.
+- A service or agent that should always run, without `caretaker run`, counts as well again once it has been up for 5 minutes after a failure, so Caretaker no longer keeps saying that it cannot start.
+
 ## 0.5.3 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

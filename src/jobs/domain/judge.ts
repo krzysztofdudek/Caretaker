@@ -23,6 +23,8 @@ type Job = {
   downLeast?: number;
   /** How often it had been started at each look of the last 20 awake minutes. */
   starts?: [awake: number, starts: number, at: number][];
+  /** Since which look it has been seen up without a break, and how often it had been started then. */
+  up?: { from: number; starts: number | null };
   broken: Broken | null;
 };
 
@@ -179,9 +181,16 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
     && run.began >= Math.max(...results.map((one) => one.ended ?? one.began)));
   // a failure stands until the system says that a run ended well: it says nothing while one runs, or after a new start
   const kept: Failed = unit && job.failing ? { since: job.failing.since, code: job.code ?? null } : null;
+  // one that should always run and writes no line: the system may name how an earlier run ended while the next one goes on
+  if (always && !wrapped && unit!.up === true) {
+    if (!job.up || job.up.starts !== unit!.starts) job.up = { from: now, starts: unit!.starts };
+  } else delete job.up;
+  const from = !job.up ? null : unit!.began !== undefined ? unit!.began : job.up.from;
+  const settled = from !== null && now - from >= SETTLED_MS;
   const failed: Failed = wrapped ? (goesOn() ? null : streak())
+    : settled ? null
     : unit?.well === false ? { since: job.failing?.since ?? unit.last ?? now, code: unit.code }
-    : unit?.well === true ? null : kept;
+    : unit?.well === true && !job.up ? null : kept;
 
   const started = runs.filter((run) => run.result !== 'not known').at(-1);
   const last = runs.at(-1)?.began ?? unit?.last ?? null;

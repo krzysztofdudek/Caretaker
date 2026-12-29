@@ -95,6 +95,63 @@ test('a service that should always run is down after 20 minutes, one started aga
   assert.match(day.heard.at(-1)!, /Over: the program garden-sync runs again\./);
 });
 
+/** An agent as launchd tells it after a run that failed: the old code stays while the next run goes. */
+const agent = (up: boolean, starts: number) => unit('garden.sync', { always: true, up, starts, well: false, code: 127 });
+
+test('an agent that could not start once and was started again is no news', async () => {
+  const day = await open();
+  day.units.push(agent(false, 1));
+  await day.to('08:02');
+  day.units[0] = agent(true, 2);
+  await day.to('09:00');
+  assert.deepEqual(day.heard, []);
+  assert.match((await day.typed('jobs')).text, /works +garden\.sync/);
+});
+
+test('what was told of an agent is taken back once it has been up for 5 minutes', async () => {
+  const day = await open();
+  day.units.push(agent(false, 1));
+  await day.to('08:25');
+  assert.match(day.heard.join('\n'), /garden\.sync cannot start/);
+  day.units[0] = agent(true, 2);
+  await day.to('08:29');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  await day.to('08:40');
+  assert.equal(day.heard.length, 2, day.heard.join('\n'));
+  assert.match(day.heard[1]!, /Over: /);
+});
+
+test('an agent that comes up for 2 minutes and falls again stays in trouble', async () => {
+  const day = await open();
+  day.units.push(agent(false, 1));
+  await day.to('08:25');
+  for (const [at, up, starts] of [['08:27', true, 2], ['08:29', false, 2], ['08:31', true, 3], ['08:33', true, 4], ['08:35', true, 5], ['08:37', true, 6], ['08:39', false, 6]] as const) {
+    day.units[0] = agent(up, starts);
+    await day.to(at);
+  }
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  assert.match((await day.typed('jobs')).text, /cannot start +garden\.sync/);
+});
+
+test('a service of systemd is well again after 5 minutes up, not at the first look that sees it running', async () => {
+  const day = await open();
+  // between two starts systemd calls it activating and keeps how the run ended
+  const failed = unit('films', { always: true, up: true, began: null, starts: 1, well: false, code: 127 });
+  const running = (began: number) => unit('films', { always: true, up: true, began, starts: 2, well: true });
+  day.units.push(failed);
+  await day.to('08:25');
+  assert.equal(day.heard.length, 1);
+  day.units[0] = running(day.world.ports.clock.now());
+  await day.to('08:27');
+  day.units[0] = failed;
+  await day.to('08:33');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  day.units[0] = running(day.world.ports.clock.now());
+  await day.to('08:45');
+  assert.equal(day.heard.length, 2, day.heard.join('\n'));
+  assert.match(day.heard[1]!, /Over: /);
+});
+
 test('what is switched off is no trouble, and the end of what was told is not told', async () => {
   const day = await open();
   await day.ran('old-import', 1);

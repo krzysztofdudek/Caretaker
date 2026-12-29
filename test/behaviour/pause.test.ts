@@ -219,6 +219,29 @@ test('a sign that is switched off pauses nothing and has found nothing, also whi
   assert.deepEqual(await lines(world), []);
 });
 
+test('a job of the queue is paused whatever runs in it', async () => {
+  const { world, to } = await with_([{ ...span, name: 'node', script: '/srv/films/process.mjs', conversation: 'Films in order', as: 'job', cores: 5 }], 'on');
+  await to('08:04');
+  assert.ok(world.brake.state.done.length >= 1);
+  assert.match((await typed(world.app, ['pauses'])).text, /a job of the queue(?: from [^:]+)?: node process\.mjs$/m);
+  assert.deepEqual(await lines(world), []);
+});
+
+test('a job is the whole of its group, named by the program that used most, and one with an agent or T3 in it is left alone', () => {
+  const scope = 'user.slice/engineroom.slice/engineroom-12ab.slice/engineroom-agent-12.scope';
+  const program = (number: number, parent: number, more: object) => ({ number, parent, started: number, name: 'sh', script: null, run: null, group: scope, marks: {}, ...more });
+  // the queue's own program stands in the group without the job's mark
+  const job = [program(2, 1, { name: 'lease', script: '/opt/lease/run' }), program(3, 2, { marks: { LEASE_RUN: 'job-1' } }),
+    program(4, 3, { name: 'node', script: '/srv/films/process.mjs' }), program(5, 1, { name: 'sleep' })];
+  const found = (programs: object[]) => runsIn({ programs: programs as never, owners: new Map(), self: 1 }, new Map([['4:4', 3], ['3:3', 0.1]]), new Map())
+    .map((one) => [one.most, one.group, one.programs.map((its) => its.number)]);
+  assert.deepEqual(found(job), [['node process.mjs', scope, [2, 3, 4, 5]]]);
+  for (const other of [{ name: 'claude' }, { name: 't3' }, { name: 'node', script: '/opt/caretaker/src/caretaker.ts' }]) assert.deepEqual(found([...job, program(6, 1, other)]), [], other.name);
+  assert.deepEqual(found([...job, program(6, 1, { marks: { LEASE_RUN: 'job-2' } })]), [], 'two jobs in one group');
+  // what has left the group is not frozen with it, and keeps the rest from nothing
+  assert.deepEqual(found([...job, program(6, 4, { name: 'claude', group: 'user.slice/app.slice/apart' })]).length, 1);
+});
+
 test('a job whose group is not of the queue\'s form has no group, and is no run', () => {
   const program = (number: number, parent: number, more: object) => ({ number, parent, started: number, name: 'sh', script: null, run: null, group: null, ...more });
   const slice = 'user.slice/engineroom.slice/engineroom-12ab.slice';

@@ -336,7 +336,7 @@ type Asked  = { id: string; folder: string | null; names: string[]; sessions: st
 type Use    = { used: string } | { free: true } | { unknown: string };   // a piece of a sentence, never a command line
 type Entry  = { id: string; kind: Kind; name: string; bytes: number | null; goes: boolean; why: string };
 type Unit   = { name: string; always: boolean; on: boolean; wrapped: { job: string; every: string } | null; last: number | null; next: number | null;
-                every: number | null; well: boolean | null; code: number | null; up: boolean | null; starts: number | null };
+                every: number | null; well: boolean | null; code: number | null; up: boolean | null; began?: number | null; starts: number | null };
 ```
 
 **How the adapters ask:**

@@ -225,7 +225,7 @@ It ends with 1 while one is in trouble. `caretaker jobs <job>` shows its last ru
 | down | a program that should always run is not up, for 20 minutes awake |
 | falls | the same, but it was started 3 times or more within each 10 of those minutes |
 
-**A failure stands until a run has ended well.** While a timer's service runs again, or after the computer was started anew, the system says nothing of the run before. A program that should always run, and a job on an event, ends no run while it is well: a newer run that still goes after 5 minutes ends the matter.
+**A failure stands until a run has ended well.** While a timer's service runs again, or after the computer was started anew, the system says nothing of the run before. A program that should always run, and a job on an event, ends no run while it is well: a newer run that still goes after 5 minutes ends the matter. Where the system does not say when that run began, the 5 minutes are counted from the first look that saw it up without a break and without a new start.
 
 **Should always run:** a service that is switched on with `Restart=always`, or an agent with `KeepAlive` set to true. With another `Restart=` a service is down only when it ended badly.
 

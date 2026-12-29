@@ -126,6 +126,8 @@ Looked at: `rm` with `-r` or `-d`, and `mv`, but for the place it moves to. Each
 | scratch | below `/tmp/claude-<user>` all but what is this session's own |
 | named by the person | `"guard": { "shared": ["~/models", "~/clients/*"] }` in the settings. The star means each folder directly in it |
 
+**A `HOME` in a temporary folder is made up,** as a test's is, so that a test may remove it, what lies in it and the folder around it. Then the home of this table is the account's own, which the system's list of accounts names; it is asked only in this case. Without an answer `HOME` counts as the person's. The temporary folders stay shared. The guard finds its list of folders by the place where it lies itself, not by `HOME`, so a made-up one changes nothing in it.
+
 Everything else goes on, such as a working copy. **Not looked at:** `rmdir`, `git clean`, `find -delete`: no such accident is known.
 
 ## 5. Password windows on a Mac

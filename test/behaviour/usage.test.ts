@@ -209,7 +209,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.5\.3 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.5\.4 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');
@@ -283,8 +283,12 @@ test('what Caretaker takes is judged over an hour, not over the minute of its fi
   assert.doesNotMatch(await said(world, 'check'), over);
   await world.move({ to: '09:05' });
   assert.doesNotMatch(await said(world, 'check'), over);
-  rate = 0.04;
+  // what was measured over an hour with several hundred programs is within it
+  rate = 0.026;
   await world.move({ to: '10:10' });
+  assert.doesNotMatch(await said(world, 'check'), over);
+  rate = 0.05;
+  await world.move({ to: '11:15' });
   assert.match(await said(world, 'check'), over);
 });
 

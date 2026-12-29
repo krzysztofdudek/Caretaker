@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.5.3';
+export const VERSION = '0.5.4';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -67,7 +67,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   if (off.length) also.push(`Switched off: ${off.join(', ')}.`);
   const own = alive && alive.cores !== null && alive.memory !== null
     ? `${(alive.cores * 100).toFixed(1)} % of a core and ${Math.round(alive.memory / 1024 ** 2)} MB` : null;
-  if (own && (alive!.seconds ?? 0) >= HOUR_SECONDS && (alive!.cores! > 0.02 || alive!.memory! > 150 * 1024 ** 2)) also.push('That is over its limit of 2 % of a core and 150 MB. The short programs it starts are not in it.');
+  if (own && (alive!.seconds ?? 0) >= HOUR_SECONDS && (alive!.cores! > 0.04 || alive!.memory! > 150 * 1024 ** 2)) also.push('That is over its limit of 4 % of a core and 150 MB. The short programs it starts are not in it.');
   if (settings.door && !settings.door.for?.length) also.push('The door answers no other computer: set `for`, the addresses that may ask.');
   for (const [name, address] of seen.silent) also.push(`${name} does not answer at ${address}.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');

@@ -14,11 +14,13 @@ import { linuxBrake } from '../../../src/pause/adapters/brake/linux.ts';
 import { macBrake } from '../../../src/pause/adapters/brake/mac.ts';
 import type { Brake } from '../../../src/pause/ports/brake.ts';
 import { systemClock } from '../../../src/shared/adapters/clock/system.ts';
+import { linuxComputer } from '../../../src/usage/adapters/computer/linux.ts';
+import { runsIn } from '../../../src/usage/domain/runs.ts';
 import type { Run } from '../../../src/shared/domain/forms.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 /** How a run is started. */
-type Kind = 'alone' | 'in a pipe' | 'having children' | 'under job control' | 'under timeout' | 'below git' | 'installing' | 'installing under its own name' | 'a job with a lock beside it' | 'holding a lock' | 'of another user' | 'refusing' | 'a job of the queue' | 'a job that holds the queue’s locks' | 'a job with git in its copy' | 'a job that also holds a lock elsewhere' | 'no job, with the queue’s locks';
+type Kind = 'alone' | 'in a pipe' | 'having children' | 'under job control' | 'under timeout' | 'below git' | 'installing' | 'installing under its own name' | 'a job with a lock beside it' | 'holding a lock' | 'of another user' | 'refusing' | 'a job of the queue' | 'a job found by a look' | 'a job that holds the queue’s locks' | 'a job with git in its copy' | 'a job that also holds a lock elsewhere' | 'no job, with the queue’s locks';
 
 type Started = {
   run: Run;
@@ -83,6 +85,17 @@ function suite(it: Case<Rig>) {
       assert.equal(await run.ends(), 0);
     }));
   }
+  test(...it('a job of the queue with no program of the list of runs is found by a look, and stands whole', async ({ brake, start, jobs }) => {
+    if (!jobs) return;
+    const run = await start('a job found by a look');
+    assert.equal(run.run.most, 'node pausable.mjs');
+    assert.deepEqual(await brake.may(run.run), { yes: true });
+    const hold = await brake.stop(run.run, 20);
+    assert.ok(hold);
+    assert.ok(run.stands().every(Boolean));
+    assert.equal(await brake.release(hold), true);
+    assert.equal(await run.ends(), 0);
+  }));
   for (const kind of ['a job that holds the queue’s locks', 'a job with git in its copy'] as const) {
     test(...it(`${kind} is stopped and goes on`, async ({ brake, start, jobs }) => {
       if (!jobs) return;
@@ -177,8 +190,10 @@ contract('simulated', 'brake', () => {
     async start(kind) {
       const numbers = kind === 'having children' || kind === 'in a pipe' ? [++number, ++number] : [++number];
       for (const one of numbers) brake.state.programs.set(one, { started: 1000, stands: false, no: NO[kind] ?? null, refuses: kind === 'refusing' });
+      const scope = 'engineroom.slice/engineroom-0a.slice/engineroom-job-1.scope';
+      const looked = (number: number) => ({ number, parent: 1, started: 1000, name: 'node', script: '/srv/pausable.mjs', run: null, group: scope, marks: { LEASE_RUN: 'job-1' } });
       return {
-        run: {
+        run: kind === 'a job found by a look' ? runsIn({ programs: numbers.map(looked) as never, owners: new Map(), self: 1 }, new Map(), new Map())[0]! : {
           id: `run-${numbers[0]}`, conversation: 'thread-1', job: kind === 'a job of the queue' ? 'job-1' : null, title: 'Films in order', agent: 'claude' as const,
           most: 'node --test', programs: numbers.map((one) => ({ number: one, started: 1000 })), group: kind === 'a job of the queue' ? 'jobs/job-1.scope' : null, cores: 1,
         },
@@ -309,6 +324,7 @@ contract('real', 'brake', async (t: TestContext) => {
     installing: `exec ${node} '${join(folder, 'npm-cli.js')}' install`,
     'holding a lock': mac ? `exec ${work} 9>'${join(folder, 'data.lock')}'` : `flock '${join(folder, 'data')}' ${work}; true`,
     'a job of the queue': `exec ${work}`,
+    'a job found by a look': `exec ${work}`,
     // what the queue's own program holds in the group of each job
     'a job that holds the queue’s locks': `${queued}; exec ${work}`,
     'a job that also holds a lock elsewhere': `${queued}; exec 7>'${join(folder, 'elsewhere.lock')}'; flock 7; exec ${work}`,
@@ -325,8 +341,11 @@ contract('real', 'brake', async (t: TestContext) => {
     async start(kind) {
       const command = COMMANDS[kind];
       const job = kind.startsWith('a job ') && !mac;
+      // the look finds a job by the queue's names of its slice and scope, and by the job's mark
+      const mark = `test-${process.pid}`;
+      const queues = kind === 'a job found by a look' ? [`--slice=engineroom-${process.pid.toString(16)}.slice`, `--unit=engineroom-test-${process.pid}.scope`] : [];
       const child = job
-        ? spawn('systemd-run', ['--user', '--scope', '--collect', '--quiet', 'bash', '-c', command], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] })
+        ? spawn('systemd-run', ['--user', '--scope', '--collect', '--quiet', ...queues, 'bash', '-c', command], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ...queues.length ? { LEASE_RUN: mark } : {} } })
         : spawn('bash', ['-c', command], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
       groups.add(child.pid!);
       const lines = createInterface({ input: child.stderr! });
@@ -356,8 +375,14 @@ contract('real', 'brake', async (t: TestContext) => {
       // the lock beside it is taken a moment after the program says it is ready
       if (kind === 'a job with a lock beside it') await once(spawn('flock', ['--shared', '--wait', '10', join(folder, 'taken-beside'), 'true']), 'close');
       heards.set(ready, heard);
+      let found: Run | undefined;
+      if (kind === 'a job found by a look') {
+        const look = await linuxComputer({ clock }).look({ groups: false, runs: [] });
+        found = runsIn({ programs: look!.programs, owners: new Map(), self: look!.self }, new Map(), new Map()).find((one) => one.job === mark);
+        assert.ok(found, 'the look finds the job');
+      }
       return {
-        run: {
+        run: found ?? {
           id: `run-${ready}`, conversation: 'thread-1', job: job ? 'job-1' : null, title: 'Films in order', agent: 'claude' as const,
           most: 'node --test', programs: named.map((one) => ({ number: one, started: of(one).started })), group, cores: 1,
         },

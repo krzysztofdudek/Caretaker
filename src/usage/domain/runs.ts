@@ -40,43 +40,57 @@ function tree(programs: Program[]) {
 const untouched = (p: Program, self: number) => p.number === self || agentOf(p) !== null || p.name === 't3'
   || (p.script !== null && /^(t3|caretaker\.ts)$/.test(base(p.script))) || (p.script?.includes('/.t3/runtime/') ?? false);
 
-/** The runs, busiest first. `cores`: by `programKey`, what each used since the look before. */
+/** The queue's group of one job that a program stands in; null when it stands in none. */
+function jobScope(p: Program): string | null {
+  const found = p.group === null ? null : JOB.exec(p.group);
+  return found ? found.input.slice(0, found.index + found[0].length) : null;
+}
+
+/**
+ * The runs, busiest first. `cores`: by `programKey`, what each used since the look before. A job of the queue is the whole
+ * of its group, whatever runs in it; anything else is a run only when the list of runs names its program.
+ */
 export function runsIn(looked: Looked, cores: Map<string, number>, known: Map<string, { title: string | null; agent: Agent | null }>): Run[] {
   const { programs, owners, self } = looked;
   const { byNumber, below, above } = tree(programs);
-  const found = new Map<string, Run>();
+  const used = (p: Program) => cores.get(programKey(p)) ?? 0;
+  const found: Run[] = [];
+  const add = (all: Program[], owner: Owner | null, rest: Pick<Run, 'id' | 'job' | 'most' | 'group'>) => {
+    const conversation = owner?.conversation ?? null;
+    const its = conversation === null ? undefined : known.get(conversation);
+    found.push({
+      ...rest, conversation, title: its?.title ?? null, agent: owner?.agent ?? its?.agent ?? null,
+      programs: all.map((p) => ({ number: p.number, started: p.started })), cores: all.reduce((sum, p) => sum + used(p), 0),
+    });
+  };
   for (const top of programs) {
-    if (!top.run || above(top).some((p) => p.run)) continue;
+    if (!top.run || above(top).some((p) => p.run) || jobAbove(top, byNumber) !== undefined) continue;
     const all = [top, ...below(top)];
     if (all.some((p) => untouched(p, self))) continue;
-    const job = jobAbove(top, byNumber) ?? null;
     const owner = owners.get(top.number) ?? null;
     const conversation = owner?.conversation ?? null;
-    if (job === null) {
-      // an agent started it: one stands above it, or its marks name the agent's session
-      const started = above(top).some((p) => agentOf(p) !== null) || (owner?.sessions.length ?? 0) > 0;
-      if (!owner || owner.terminal || conversation!.startsWith('folder:') || !started) continue;
-      if (!all.every((p) => owners.get(p.number)?.conversation === conversation && jobAbove(p, byNumber) === undefined)) continue;
-    } else if (!all.every((p) => jobAbove(p, byNumber) === job)) continue;
-    // a job is frozen as its group, and without one it is left alone
-    const scope = job === null || top.group === null ? null : JOB.exec(top.group);
-    const group = scope === null ? null : scope.input.slice(0, scope.index + scope[0].length);
-    if (job !== null && group === null) continue;
+    // an agent started it: one stands above it, or its marks name the agent's session
+    const started = above(top).some((p) => agentOf(p) !== null) || (owner?.sessions.length ?? 0) > 0;
+    if (!owner || owner.terminal || conversation!.startsWith('folder:') || !started) continue;
+    if (!all.every((p) => owners.get(p.number)?.conversation === conversation && jobAbove(p, byNumber) === undefined)) continue;
     if (all.some((p) => p.group !== null && CONTAINER.test(p.group))) continue;
-    const id = job === null ? programKey(top) : `job:${job}`;
-    const its = conversation === null ? undefined : known.get(conversation);
-    const run: Run = {
-      id, conversation, job, title: its?.title ?? null, agent: owner?.agent ?? its?.agent ?? null, most: top.run,
-      programs: all.map((p) => ({ number: p.number, started: p.started })), group,
-      cores: all.reduce((sum, p) => sum + (cores.get(programKey(p)) ?? 0), 0),
-    };
-    const held = found.get(id);
-    if (held) {
-      held.programs.push(...run.programs);
-      held.cores += run.cores;
-    } else found.set(id, run);
+    add(all, owner, { id: programKey(top), job: null, most: top.run, group: null });
   }
-  return [...found.values()].sort((a, b) => b.cores - a.cores);
+  // a job is frozen as its group, and without one it is left alone
+  const groups = new Map<string, Program[]>();
+  for (const p of programs) {
+    const group = jobScope(p);
+    if (group !== null) (groups.get(group) ?? groups.set(group, []).get(group)!).push(p);
+  }
+  for (const [group, all] of groups) {
+    const jobs = new Set(all.flatMap((p) => jobAbove(p, byNumber) ?? []));
+    const [job] = jobs;
+    if (jobs.size !== 1 || all.some((p) => untouched(p, self))) continue;
+    const busiest = [...all].sort((a, b) => used(b) - used(a) || Number(!!b.run) - Number(!!a.run));
+    const owner = busiest.map((p) => owners.get(p.number)).find((one) => one != null) ?? null;
+    add(all, owner, { id: `job:${job}`, job: job!, most: said(busiest[0]!), group });
+  }
+  return found.sort((a, b) => b.cores - a.cores);
 }
 
 /** Who used the most: a container, a job, a conversation or a program of nobody known. `by` programs for the sign of programs. */
@@ -108,13 +122,14 @@ export function busiestIn(looked: Looked, cores: Map<string, number>, runs: Run[
   const its = owner ? known.get(owner.conversation) : undefined;
   const inside = new Set(all.map((p) => p.number));
   const its_runs = runs.filter((run) => run.programs.some((one) => inside.has(one.number))).map((run) => run.id);
-  // the one on the list that used the most says what the unit is, and why it is no run
-  const listed = [...all].filter((p) => p.run).sort((a, b) => used(b) - used(a))[0];
+  // the one on the list that used the most says what the unit is, and why it is no run; a job needs no list
+  const listed = kind === 'job' ? undefined : [...all].filter((p) => p.run).sort((a, b) => used(b) - used(a))[0];
   const why = its_runs.length ? null
     : agentOf(top) !== null ? 'it is the agent itself'
+    : kind === 'job' ? (all.some((p) => untouched(p, self)) ? 'an agent’s program, T3 or Caretaker is in it' : 'it has no group of the queue’s of its own')
     : !listed ? 'it is on no list of runs'
     : owners.get(listed.number)?.terminal ? 'a person typed it'
-    : kind !== 'job' && !owner ? 'no conversation is known for it'
+    : !owner ? 'no conversation is known for it'
     : 'not all of it is known to be the work of one agent';
   return { kind, name: kind === 'program' ? top.name : null, title: its?.title ?? null, agent: owner?.agent ?? its?.agent ?? null, most: said(listed ?? top), runs: its_runs, why };
 }

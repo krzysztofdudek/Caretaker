@@ -528,9 +528,22 @@ temporary() {
   return 1
 }
 
+# Sets the person's home, as written and with its links followed. A HOME in a temporary folder is made up, as a test's
+# is: then it is the account's own, from the system's list of accounts. Without an answer HOME counts as the person's.
+persons_home() {
+  _caretaker_person=${HOME:-}
+  _caretaker_home=$(real "${HOME:-/nowhere}") || _caretaker_home=
+  [ -n "$_caretaker_home" ] && temporary "$_caretaker_home" || return 0
+  _caretaker_login=$(id -un 2>/dev/null)
+  case $_caretaker_login in '' | -* | *[!A-Za-z0-9._@-]*) return 0 ;; esac
+  eval "_caretaker_account=~$_caretaker_login"
+  case $_caretaker_account in /*) ;; *) return 0 ;; esac
+  _caretaker_person=$_caretaker_account
+  _caretaker_home=$(real "$_caretaker_account") || _caretaker_home=$_caretaker_account
+}
+
 # Every folder that is shared wherever it is looked for, one a line: path, tab, why.
 always_shared() {
-  _caretaker_home=$(real "$HOME") || _caretaker_home=
   if [ -n "$_caretaker_home" ]; then
     printf '%s\tit is your home folder\n' "$_caretaker_home"
     for _caretaker_f in .oma .claude .claude/projects .codex .codex/sessions .copilot .copilot/session-state .cursor .t3 .t3/userdata .t3/worktrees; do
@@ -588,14 +601,13 @@ refuse_folder() {
   _caretaker_verb=removed
   [ "$_caretaker_command" != mv ] || _caretaker_verb=moved
   _caretaker_shown=$1
-  [ -z "${HOME:-}" ] || case $_caretaker_shown in "$HOME") _caretaker_shown='~ (your home folder)' ;; "$HOME"/*) _caretaker_shown="~${_caretaker_shown#"$HOME"}" ;; esac
+  [ -z "$_caretaker_person" ] || case $_caretaker_shown in "$_caretaker_person") _caretaker_shown='~ (your home folder)' ;; "$_caretaker_person"/*) _caretaker_shown="~${_caretaker_shown#"$_caretaker_person"}" ;; esac
   _caretaker_again="$_caretaker_command -r"
   [ "$_caretaker_command" = rm ] && _caretaker_again='rm -rf'
     _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command, for a terminal on $(computer): $_caretaker_again $(quote "$1")"
   [ "$_caretaker_command" != mv ] || _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command, for a terminal on $(computer): cd $(quote "$(pwd -P)") && mv $_caretaker_typed"
   # nothing is offered that would take the home folder along
-  _caretaker_home=$(real "${HOME:-/nowhere}") || _caretaker_home=
-  for _caretaker_folder in "${HOME:-}" "$_caretaker_home"; do
+  for _caretaker_folder in "$_caretaker_person" "$_caretaker_home"; do
     [ -z "$_caretaker_folder" ] || case $_caretaker_folder/ in "${1%/}"/*) _caretaker_offer= ;; esac
   done
   refuse "shared: $2" "nothing was $_caretaker_verb. $_caretaker_shown is shared: $2. Name what is yours by its own full path; if this path came out of a variable, the variable was empty or wrong.$_caretaker_offer"
@@ -671,7 +683,7 @@ judge_folders() {
       if [ "$_caretaker_command" = mv ] && [ $_caretaker_target = 0 ] && [ $_caretaker_at = $_caretaker_last ]; then continue; fi
       # nothing is asked about a file or what is not there, so those cost nothing more
       [ -d "$_caretaker_a" ] || [ -L "$_caretaker_a" ] || continue
-      [ -n "$_caretaker_shared" ] || _caretaker_shared=$({ always_shared; cat "$_caretaker_data/folders" 2>/dev/null; })
+      [ -n "$_caretaker_shared" ] || { persons_home; _caretaker_shared=$({ always_shared; cat "$_caretaker_data/folders" 2>/dev/null; }); }
       check_path "$_caretaker_a"
     done
   done

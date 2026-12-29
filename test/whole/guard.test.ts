@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
@@ -13,11 +13,15 @@ const ME = 'thread-films';
 const SESSION = '00000000-0000-4000-8000-000000000001';
 const SHELLS = ['dash', 'bash', 'zsh'].filter((name) => ['/bin', '/usr/bin'].some((folder) => existsSync(join(folder, name))));
 
-/** A home of its own with the guard in it, and programs that this test started. */
-function computer(t: TestContext, rules = ['programs', 'folders']) {
+/**
+ * A home of its own with the guard in it, and programs that this test started. A home in a temporary folder is made up
+ * to the guard, so one that is a person's lies beside the code, in a folder of its own, `beside`.
+ */
+function computer(t: TestContext, rules = ['programs', 'folders'], { persons = false } = {}) {
   // below the home of the test a repository is a real one: below the temporary folders nothing is looked for
   const top = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-guard-')));
-  const home = join(top, 'home');
+  const beside = persons ? realpathSync(mkdtempSync(join(import.meta.dirname, '..', '..', 'guard-test-'))) : top;
+  const home = join(beside, 'home');
   const data = join(home, '.oma', 'caretaker', 'data', 'guard');
   const guard = join(home, '.oma', 'caretaker', 'guard');
   mkdirSync(data, { recursive: true });
@@ -28,12 +32,13 @@ function computer(t: TestContext, rules = ['programs', 'folders']) {
   t.after(() => {
     for (const number of started) if (alive(number)) process.kill(number, 'SIGKILL');
     rmSync(top, { recursive: true, force: true });
+    rmSync(beside, { recursive: true, force: true });
   });
   // without what this computer itself puts before the programs of an agent
   const env = { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: join(top, 'tmp'), CLAUDECODE: '', CARETAKER_GUARD: '', LC_CARETAKER: '', CODEX_THREAD_ID: '', LEASE_RUN: '', SSH_CONNECTION: '', DOCKER_HOST: '', DOCKER_CONTEXT: '', CLAUDE_CODE_SESSION_ID: SESSION, T3CODE_THREAD_ID: ME };
   mkdirSync(env.TMPDIR);
   return {
-    top, home, data, guard, env,
+    top, beside, home, data, guard, env,
     /**
      * A program that waits, with the marks of a conversation, or with none, in a group of its own. The shell that starts it ends
      * at once, so that no agent of this computer stands above it.
@@ -157,12 +162,12 @@ test('pkill ends none when one of the matches is another\'s, and goes on when al
 });
 
 test('a shared folder is neither removed nor moved, by any way of naming it', async (t) => {
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   mkdirSync(join(c.home, '.claude'));
   symlinkSync(join(c.home, '.claude'), join(c.top, 'link'));
   c.record('folders', `${c.top}/code/films\tworking copies hang on it\n`);
   mkdirSync(join(c.top, 'code', 'films'), { recursive: true });
-  for (const command of [`rm -rf "$HOME"`, `empty=; rm -rf "$HOME/$empty"`, `rm -rf '${c.top}'`, `rm -rf /tmp/`, `cd "$HOME" && rm -rf .`, `rm -rf '${c.top}/link/'`, `rm -r '${c.top}/code'`,
+  for (const command of [`rm -rf "$HOME"`, `empty=; rm -rf "$HOME/$empty"`, `rm -rf '${c.beside}'`, `rm -rf /tmp/`, `cd "$HOME" && rm -rf .`, `rm -rf '${c.top}/link/'`, `rm -r '${c.top}/code'`,
     `mv '${c.top}/code/films' '${c.top}/elsewhere'`, `mv -t '${c.top}' "$HOME/.claude"`, `rm -rf other "$HOME/.claude"`]) {
     const ran = await c.run(command);
     assert.equal(ran.code, 1, command);
@@ -176,6 +181,28 @@ test('what nobody shares is removed and moved as ever, in each shell and in a sc
   for (const shell of SHELLS) {
     const ran = await c.run(`set -eu\nmkdir -p node_modules/a dist work/b\nrm -rf node_modules dist gone\nmv work moved\nrm -rf moved\nln -s "$HOME" l\nrm -r l\n: >f\nrm f\nsh -c 'mkdir d && rm -rf d'\nprintf 'x\\0' | xargs -0 rm -rf\necho through`, { shell });
     assert.deepEqual([ran.stdout, ran.stderr, ran.code], ['through\n', '', 0], shell);
+  }
+});
+
+test('a HOME in a temporary folder is made up: it goes with what is around it, and the account\'s own home stays', async (t) => {
+  const c = computer(t);
+  for (const shell of SHELLS) {
+    // as a test does: a HOME of its own, and then the folder around it is removed with that HOME still set
+    const made = `mkdir -p around/h/.oma around/h/.claude/projects around/h/.codex other/h/.claude && export HOME="$PWD/around/h"`;
+    const ran = await c.run(`set -eu\n${made}\nrm -rf "$HOME/.claude"\nmv "$HOME/.codex" around/moved\nmv "$HOME" around/gone\nrm -rf around/gone\nmkdir -p "$HOME"\nrm -rf around\nHOME="$PWD/other/h"\nrm -rf other\necho through`, { shell });
+    assert.deepEqual([ran.stdout, ran.stderr, ran.code], ['through\n', '', 0], shell);
+    assert.ok(!existsSync(join(c.top, 'around')) && !existsSync(join(c.top, 'other')), shell);
+  }
+  // only judged, never run: these name what is not the test's own
+  const made = join(c.top, 'made');
+  mkdirSync(made);
+  const account = userInfo().homedir;
+  for (const [path, why] of [[account, 'it is your home folder'], [join(account, '..'), 'it (holds|is) '], ['/tmp', 'temporary files']] as const) {
+    const ran = await c.run(`HOME='${made}' /bin/sh '${c.guard}/judge.sh' rm -rf '${path}'; echo $?`);
+    assert.equal(ran.stdout, '3\n', path);
+    assert.match(ran.stderr, new RegExp(why), path);
+    // nothing is offered that would take the account's home along
+    if (path !== '/tmp') assert.doesNotMatch(ran.stderr, /give your person/, path);
   }
 });
 
@@ -307,13 +334,13 @@ const answer = async (c: ReturnType<typeof computer>, words: string, more: Recor
 };
 
 test('an offered command can be pasted, and none is offered for the home folder or what holds it', async (t) => {
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   const films = join(c.home, 'my code', 'it\'s films');
   mkdirSync(films, { recursive: true });
   c.record('folders', `${films}\tworking copies hang on it\n`);
   const said = (await answer(c, `rm -rf "${films}"`)).said;
   assert.ok(said.endsWith(`give your person this command, for a terminal on Attic: rm -rf '${films.replace('\'', '\'\\\'\'')}'\n`), said);
-  for (const path of ['/', c.home, c.top]) {
+  for (const path of ['/', c.home, c.beside]) {
     const one = await answer(c, `rm -rf '${path}'`);
     assert.deepEqual([one.code, /give your person|rm -rf/.test(one.said)], ['3', false], path);
   }
@@ -366,7 +393,7 @@ test('joined options of pkill are read as pkill reads them', async (t) => {
 });
 
 test('without room for its own files the guard works without them or refuses', async (t) => {
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   mkdirSync(join(c.home, '.claude'));
   const other = await c.waits(theirs);
   for (const full of [`trap '' XFSZ; ulimit -f 0; `, 'export TMPDIR=/nonexistent; ']) {
@@ -400,7 +427,7 @@ test('a number that is not in the list and answers to signal 0 is not known', as
 });
 
 test('long names and joined options let nothing foreign through', async (t) => {
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   const long = join(c.top, 'quitelongprogramname');
   symlinkSync('/usr/bin/perl', long);
   const number = await c.waits(theirs, c.top, '', `'${long}' -MPOSIX -e 'close STDOUT; POSIX::pause()'`);
@@ -412,7 +439,7 @@ test('long names and joined options let nothing foreign through', async (t) => {
 });
 
 test('options may stand behind the targets, and a folder of one\'s own may be named claude', async (t) => {
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   mkdirSync(join(c.home, '.claude'));
   writeFileSync(join(c.top, 'f'), '');
   assert.equal((await answer(c, `mv f "$HOME/.claude" -v`)).code, '0');
@@ -619,7 +646,7 @@ exec '${c.guard}/only/docker/docker' "$@"
 
 test('on a Mac the guard holds in the shells of macOS, typed and in a script, after the system has put its folders first', async (t) => {
   if (process.platform !== 'darwin') return;
-  const c = computer(t);
+  const c = computer(t, undefined, { persons: true });
   // no real docker is reached: the system's one comes before any stand-in here
   const env = { ...c.env, CODEX_THREAD_ID: SESSION, CLAUDE_CODE_SESSION_ID: '', DOCKER_HOST: `unix://${join(c.top, 'no-docker')}` };
   const put = await program('guard/start-files.sh', ['put'], { env });
