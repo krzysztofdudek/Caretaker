@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- On a busy computer the guard sometimes held a command for 5 seconds. After such a delay it could refuse to end an agent's own program and say that nothing says who started it.
+
 ## 0.5.5 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

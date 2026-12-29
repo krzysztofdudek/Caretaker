@@ -75,6 +75,7 @@ start_work() {
   _caretaker_work=$(mktemp -d "${TMPDIR:-/tmp}/caretaker-judge.XXXXXX" 2>/dev/null || mktemp -d /dev/shm/caretaker-judge.XXXXXX 2>/dev/null) || { _caretaker_work=; return 1; }
   trap '/bin/rm -rf "$_caretaker_work"' EXIT
   trap 'exit 2' HUP INT TERM
+  mkfifo "$_caretaker_work/limit" 2>/dev/null
 }
 
 # A word as a shell reads it back, so that an offered command can be pasted.
@@ -106,22 +107,24 @@ caller() {
 }
 
 # within <file> <program> <arguments>: what it printed, or a failure after 5 seconds. `timeout` is not everywhere.
+# The pipe closes when the sleep ends. Only -9 ends the two helpers: a new shell can lose any other signal before its
+# own trap stands, and then a quick answer takes the whole 5 seconds.
 within() {
   _caretaker_into=$1
   shift
   "$@" >"$_caretaker_into" 2>/dev/null &
   _caretaker_asked=$!
-  (
-    sleep 5 &
-    _caretaker_sleeper=$!
-    trap 'kill $_caretaker_sleeper 2>/dev/null; exit 0' TERM
-    wait $_caretaker_sleeper && kill -9 $_caretaker_asked
-  ) >/dev/null 2>&1 &
+  ( read -r _caretaker_over <"$_caretaker_work/limit"; kill -9 $_caretaker_asked ) >/dev/null 2>&1 &
   _caretaker_watch=$!
+  sleep 5 >"$_caretaker_work/limit" 2>/dev/null &
+  _caretaker_sleeper=$!
   wait $_caretaker_asked 2>/dev/null
   _caretaker_answered=$?
-  kill $_caretaker_watch 2>/dev/null
+  # the watcher first, or the end of the sleep would let it end a number that is free again
+  kill -9 $_caretaker_watch 2>/dev/null
   wait $_caretaker_watch 2>/dev/null
+  kill -9 $_caretaker_sleeper 2>/dev/null
+  wait $_caretaker_sleeper 2>/dev/null
   return $_caretaker_answered
 }
 
@@ -172,6 +175,8 @@ _caretaker_no_folder='nothing was ended. There is no folder this command may wri
 
 # Every program: number, parent, group, user, terminal, how long it runs, command; then the marks of those that show any.
 list_programs() {
+  # `ps` says how long each runs, so the clock is read beside it: what comes after may take seconds on a busy computer
+  _caretaker_listed_at=$(date +%s)
   within "$_caretaker_work/ps" ps -A -ww -o pid= -o ppid= -o pgid= -o uid= -o tty= -o etime= -o args= || return 1
   [ -s "$_caretaker_work/ps" ] || return 1
   sed 's/^/A /' "$_caretaker_work/ps" >"$_caretaker_work/list" || return 1
@@ -200,7 +205,7 @@ list_programs() {
 
 # classify <numbers>: a line for each that runs: number, own|other|nobody, its name, what it is.
 classify() {
-  awk -v ask="$1" -v me="$(mine)" -v self=$$ -v uid="$(id -u)" -v mac=$_caretaker_mac -v now="$(date +%s)" '
+  awk -v ask="$1" -v me="$(mine)" -v self=$$ -v uid="$(id -u)" -v mac=$_caretaker_mac -v now="$_caretaker_listed_at" '
     function base(p) { sub(/.*\//, "", p); return p }
     function agent(p,   w, n, first, second) {
       n = split(args[p], w, " "); first = base(w[1]); if (first in names) return names[first]

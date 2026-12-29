@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -30,7 +30,7 @@ function computer(t: TestContext, rules = ['programs', 'folders'], { persons = f
   writeFileSync(join(data, 'name'), 'Attic\n');
   const started: number[] = [];
   t.after(() => {
-    for (const number of started) if (alive(number)) process.kill(number, 'SIGKILL');
+    for (const number of started) reached(number, 'SIGKILL');
     rmSync(top, { recursive: true, force: true });
     rmSync(beside, { recursive: true, force: true });
   });
@@ -59,15 +59,29 @@ function computer(t: TestContext, rules = ['programs', 'folders'], { persons = f
     record: (name: string, text: string) => writeFileSync(join(data, name), text),
   };
 }
-const alive = (number: number) => {
+/** Sends a signal and says whether the program was still there: one that was told to end can be gone at any moment. */
+const reached = (number: number, signal: NodeJS.Signals | 0) => {
   try {
-    process.kill(number, 0);
+    process.kill(number, signal);
     return true;
   } catch (error) {
     assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH');
     return false;
   }
 };
+const alive = (number: number) => reached(number, 0);
+/** When a program started, in seconds, as the system has it: on a busy computer it can stand for seconds before it waits. */
+const startOf = (number: number) =>
+  Date.parse(`${execFileSync('ps', ['-o', 'lstart=', '-p', String(number)], { env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC0' }, encoding: 'utf8' }).trim()} UTC`) / 1000;
+/** Programs that the guard finds before the system's own; in them `PATH` is the system's. */
+function standIns(c: ReturnType<typeof computer>, programs: Record<string, string>) {
+  const stand = join(c.top, 'stand'), judge = join(c.guard, 'judge.sh');
+  mkdirSync(stand);
+  for (const [name, body] of Object.entries(programs)) writeFileSync(join(stand, name), `#!/bin/sh\nPATH=/usr/bin:/bin\n${body}\n`, { mode: 0o755 });
+  const text = readFileSync(judge, 'utf8'), changed = text.replace('\nPATH=/usr/bin:', `\nPATH='${stand}':/usr/bin:`);
+  assert.notEqual(changed, text);
+  writeFileSync(judge, changed);
+}
 const theirs = { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000009', T3CODE_THREAD_ID: 'thread-garden' };
 const mine = { CLAUDE_CODE_SESSION_ID: SESSION, T3CODE_THREAD_ID: ME };
 
@@ -102,9 +116,7 @@ test('a child conversation\'s program is its parent\'s, and not the other way ab
 test('a program that nothing tells of is refused, and one the service wrote down is that conversation\'s', async (t) => {
   const c = computer(t);
   const number = await c.waits();
-  // when it started, as a file written right after it says; the shells below can take longer than the guard allows between the two
-  c.record('programs', '');
-  const started = Math.round(statSync(join(c.data, 'programs')).mtimeMs / 1000);
+  const started = startOf(number);
   const ran = await c.run(`kill ${number}`);
   assert.equal(ran.stderr, `Caretaker: nothing was ended. Nothing says who started ${number} node. If it has to go, give your person this command, for a terminal on Attic: kill ${number}\n`);
   // before the service has written a name, the computer's own
@@ -114,6 +126,40 @@ test('a program that nothing tells of is refused, and one the service wrote down
   assert.equal((await c.run(`kill ${number}`)).code, 1, 'a number that was used again has another start');
   c.record('programs', `${number}\t${started}\t${ME}\n`);
   assert.equal((await c.run(`kill ${number}`)).stderr, '');
+});
+
+test('a program written down is known by its start also when the guard is held up after it looked', async (t) => {
+  const c = computer(t);
+  const number = await c.waits(), started = startOf(number), looked = join(c.top, 'looked');
+  // ten seconds pass once the list is there
+  standIns(c, {
+    ps: `ps "$@"; code=$?; : >'${looked}'; exit $code`,
+    date: `[ "$*" = +%s ] && [ -e '${looked}' ] && exec echo $(($(date +%s) + 10)); exec date "$@"`,
+  });
+  c.record('programs', `${number}\t${started + 10}\t${ME}\n`);
+  assert.match((await c.run(`kill ${number}`)).stderr, /Nothing says who started/);
+  assert.ok(existsSync(looked) && alive(number));
+  rmSync(looked);
+  c.record('programs', `${number}\t${started}\t${ME}\n`);
+  assert.equal((await c.run(`kill ${number}`)).stderr, '');
+});
+
+test('a quick answer is not held until the limit, also where the end of a helper is not heard', async (t) => {
+  const c = computer(t);
+  const own = await c.waits(mine);
+  execFileSync('mkfifo', [join(c.top, 'never')]);
+  // the limit never comes, so whoever waits for it hangs; a shell cannot trap a signal that was ignored before it began
+  standIns(c, { sleep: `exec cat '${c.top}/never'` });
+  assert.equal((await c.run(`trap '' TERM\nkill ${own}`)).stderr, '');
+});
+
+test('a list that does not come within the limit ends nothing', async (t) => {
+  const c = computer(t);
+  const own = await c.waits(mine);
+  execFileSync('mkfifo', [join(c.top, 'never')]);
+  standIns(c, { ps: `exec cat '${c.top}/never'`, sleep: 'exit 0' });
+  assert.match((await c.run(`kill ${own}`)).stderr, /^Caretaker: nothing was ended\. The list of programs did not come/);
+  assert.ok(alive(own));
 });
 
 test('what a person started in a terminal of the thread stays', async (t) => {
