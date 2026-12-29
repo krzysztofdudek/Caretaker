@@ -138,6 +138,7 @@ type Store  = { read(name: string): Promise<string | null>;      // null: there 
                 write(name: string, text: string): Promise<void>;  // whole or not at all
                 append(name: string, line: string): Promise<void>;
                 list(folder: string): Promise<string[]>;
+                stamp(name: string): Promise<string | null>;    // another one once the file, or a file of the folder, is
                 move(from: string, to: string): Promise<boolean>;  // false: it was gone already
                 remove(name: string): Promise<void> };
 type T3     = { titles(ids: string[]): Promise<Record<string, string> | null>;
@@ -211,7 +212,7 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 
 The service removes a card 30 days after its program ended, and until then keeps finding the scratch folder of that session.
 
-**The rhythm.** Programs every 5 seconds, the environment of each new one once. Groups and containers once a minute, before the line is written; the queue then too, when the look or a container shows a run that it has not named yet. Containers are asked by the socket that docker's own program would use, and by that program only where the socket is on no computer of this one. A repository's project is kept until its file `config` changes. On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
+**The rhythm.** Programs every 5 seconds, the environment of each new one once. On Linux a look between two minutes reads of a program that it knows only its parent, processor time and group. Its name, marks, folder and memory are read again once a minute, with the groups, and at once when it is another program: when the number has another start, or the same start and its code, arguments or environment lie elsewhere, as after `exec`. Where the system hides that place, all is read at each look. A card is opened again when its file is another one. Groups and containers once a minute, before the line is written; the queue then too, when the look or a container shows a run that it has not named yet, and no more after two answers without it: an ended job can leave a program behind for days. Containers are asked by the socket that docker's own program would use, and by that program only where the socket is on no computer of this one. A repository's project is kept until its file `config` changes. On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
 
 `test/whole/mac-facts.ts` prints what a Mac answers to the questions of design part 12, with no names of programs or folders.
 

@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { storeName } from '../../domain/store-name.ts';
@@ -80,6 +81,11 @@ export function fileStore(root: string): Store {
     async list(folder) {
       const names = await readdir(folder === '' ? root : at(folder)).catch(noNames);
       return names.filter((name) => !/\.new-\d+-\d+$/.test(name)).sort();
+    },
+    async stamp(name) {
+      // in one go: hundreds of small questions cost many times more through the threads that wait for the disk
+      const found = statSync(at(name), { bigint: true, throwIfNoEntry: false });
+      return found ? `${found.ino} ${found.size} ${found.mtimeNs}` : null;
     },
     async move(from, to) {
       const [source, target] = [at(from), at(to)];

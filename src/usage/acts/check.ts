@@ -1,12 +1,11 @@
 // Whether it works, from what the service wrote and what the other computers answer.
-import type { Agent } from '../../shared/domain/forms.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { Computer } from '../ports/computer.ts';
 import { checkSettings, DEFAULTS } from '../../shared/domain/settings.ts';
-import { cardOf } from '../domain/cards.ts';
 import { checked, type Alive } from '../domain/check.ts';
+import { cardsIn } from './cards.ts';
 import { lastDisk, lastMinute, lines } from './lines.ts';
 import { damagedSince } from './settings.ts';
 
@@ -16,12 +15,7 @@ export async function check({ clock, store, others, computer }: { clock: Clock; 
   const at = clock.now();
   // a file damaged while the service is down is noted by nobody else
   const damaged = 'settings' in found ? null : { wrong: found.wrong, since: (await damagedSince(store))?.since ?? at };
-  const hooked: Agent[] = [];
-  for (const session of await store.list('data/sessions')) {
-    const text = await store.read(`data/sessions/${session}`);
-    const card = text === null ? null : cardOf(session, text);
-    if (card) hooked.push(card.agent);
-  }
+  const hooked = (await cardsIn(store)).map((card) => card.agent);
   const computers = { ...Object.fromEntries(Object.entries(settings.machines).map(([name, m]) => [name, m.address])), ...settings.look_at, ...(settings.host ? { 'The host': settings.host } : {}) };
   const silent: [string, string][] = [];
   for (const [name, address] of Object.entries(computers)) if (await others.now(address) === null) silent.push([name, address]);

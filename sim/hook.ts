@@ -18,6 +18,7 @@ export function datedStore(now: () => number, pace?: Pace) {
     read: under.read,
     readFrom: under.readFrom,
     list: under.list,
+    stamp: under.stamp,
     async write(name, text) {
       await under.write(name, text);
       written.set(name, now());

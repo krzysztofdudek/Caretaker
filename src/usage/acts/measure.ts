@@ -5,7 +5,6 @@ import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
-import { cardOf } from '../domain/cards.ts';
 import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
 import { clocksOf, minuteOf, named, runsSeen, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
@@ -18,6 +17,7 @@ import type { Containers } from '../ports/containers.ts';
 import type { Disk } from '../ports/disk.ts';
 import type { Queue } from '../ports/queue.ts';
 import type { Repositories } from '../ports/repositories.ts';
+import { cardsIn } from './cards.ts';
 import { hourOf, removeCards, removeOld, writeHours } from './keep.ts';
 
 export type Measuring = {
@@ -31,6 +31,8 @@ const DISK_SECONDS = 60;
 const DISK_AT_ONCE = 40 * GB;
 /** A look this much after the one before may have a sleep behind it. */
 const LATE_MS = 15_000;
+/** An ended job can leave a program behind for days, and the queue names it no more. */
+const ANSWERS_MOST = 2;
 /** A longer time between two lines has a sleep or a stop in it, and says nothing of what Caretaker takes. */
 const SAMPLE_MOST_S = 5 * 60;
 
@@ -42,6 +44,8 @@ export function measuring(ports: Measuring) {
   const whole: Wholes = new Map();
   const conversations = new Map<string, Conversation>();
   const jobs = new Map<string, Job>();
+  /** The runs seen now that the queue has not named, and how many of its answers left them out. */
+  let unnamed = new Map<string, number>();
   /** The clocks at the line before, when it ended, and how long after its look the containers answered. */
   let before: { clocks: Clocks; at: number; late: number } | null = null;
   let diskDue = 0;
@@ -81,18 +85,21 @@ export function measuring(ports: Measuring) {
     return { cores: mean((one) => one.cores), memory: mean((one) => one.memory), seconds: taken.reduce((so, one) => so + one.seconds, 0) };
   }
 
+  /** Asking the queue costs a second of a core, and it can add something only for a run that it has not named yet. */
+  async function askQueue(runs: string[]): Promise<void> {
+    const open = [...new Set(runs)].filter((run) => !jobs.has(run));
+    unnamed = new Map(open.map((run) => [run, unnamed.get(run) ?? 0]));
+    if (!open.some((run) => unnamed.get(run)! < ANSWERS_MOST)) return;
+    const said = await ports.queue.jobs();
+    if (!said) return;
+    for (const job of said) jobs.set(job.run, job);
+    for (const run of open) unnamed.set(run, unnamed.get(run)! + 1);
+  }
+
   const conversation = (id: string): Conversation =>
     conversations.get(id) ?? conversations.set(id, { agent: null, title: null, project: null, folder: null, sessions: new Set() }).get(id)!;
 
-  async function cards(): Promise<Card[]> {
-    const all: Card[] = [];
-    for (const session of await ports.store.list('data/sessions')) {
-      const text = await ports.store.read(`data/sessions/${session}`);
-      const card = text === null ? null : cardOf(session, text);
-      if (card) all.push(card);
-    }
-    return all;
-  }
+  const cards = () => cardsIn(ports.store);
 
   /** A service that starts again knows what was written down of programs that show no mark, so they keep their conversation. */
   let recalled = false;
@@ -244,8 +251,7 @@ export function measuring(ports: Measuring) {
       const containers = await ports.containers.running();
       const late = ports.clock.now() - look.at;
       names = new Map((containers ?? []).map((c) => [c.id, c.name]));
-      // asking the queue starts a program, and it can add something only for a run it has not named yet
-      if (runsSeen(look, containers).some((run) => !jobs.has(run))) for (const job of await ports.queue.jobs() ?? []) jobs.set(job.run, job);
+      await askQueue(runsSeen(look, containers));
       const previous = before;
       before = { clocks: clocksOf(look, containers, previous?.clocks ?? null), at: look.at, late };
       const used = tally.used;

@@ -89,12 +89,47 @@ test('files in memory are of the memory of whoever wrote them, and a sleep is in
   assert.ok(written.every((line) => line.seconds <= 60));
 });
 
+test('a card that is another one now counts from the next look on, and one that is gone no more', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  await world.move({ to: '08:30' });
+  const mine = async (conversation: string) => taking((await minute(world)).takers, { kind: 'conversation', conversation }).length;
+  const listed = async () => (await store.read('data/guard/conversations'))!.split('\n').map((line) => line.split('\t')[0]);
+  assert.deepEqual([await mine('s-notes'), await mine('thread-notes')], [1, 0]);
+  // the same session goes on under a thread, in the same program
+  const [agent, number, started] = (await store.read('data/sessions/s-notes'))!.split('\t');
+  const card = (conversation: string) => `${[agent, number, started, Date.parse('2031-03-10T08:30:00Z') / 1000, conversation].join('\t')}\n`;
+  await store.write('data/sessions/s-notes', card('thread-notes'));
+  await store.write('data/sessions/s-ended', card('thread-ended').replace(`\t${number}\t`, '\t77\t'));
+  await world.move({ to: '08:32' });
+  assert.equal(await mine('thread-notes'), 1);
+  assert.ok((await listed()).includes('thread-ended'));
+  await store.remove('data/sessions/s-ended');
+  await world.move({ to: '08:34' });
+  assert.ok(!(await listed()).includes('thread-ended'));
+});
+
 test('a job of the queue has its own line, under the conversation that handed it in', async () => {
   const world = await open();
   await world.move({ to: '14:15' });
   const { takers } = await minute(world);
   assert.deepEqual(taking(takers, { kind: 'job', conversation: 'thread-films', title: 'Films in order', project: 'alice/films', most: 'cargo' }), [[7.8, 3]]);
   assert.equal(taking(takers, { kind: 'conversation', conversation: 'thread-films' })[0]![0], 0);
+});
+
+test('the queue is asked twice at most about a run that it does not name', async () => {
+  const world = await open();
+  const asked = () => world.queue.done.filter((one) => one === 'jobs').length;
+  // an answer that did not come has left nothing out
+  await world.move({ silent: 'queue' });
+  await world.move({ to: '14:05' });
+  const before = asked();
+  assert.ok(before >= 5);
+  await world.move({ answers: 'queue' });
+  Object.defineProperty(world.queue, 'running', { get: () => [] });
+  await world.move({ to: '14:15' });
+  assert.equal(asked() - before, 2);
+  assert.deepEqual(taking((await minute(world)).takers, { kind: 'job', conversation: null, most: 'cargo' }), [[7.8, 3]]);
 });
 
 test('a free space that falls under 40 GB has the disk read at once', async () => {
@@ -174,7 +209,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.5\.2 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.5\.3 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');

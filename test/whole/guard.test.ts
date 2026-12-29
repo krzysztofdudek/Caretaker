@@ -97,14 +97,14 @@ test('a child conversation\'s program is its parent\'s, and not the other way ab
 test('a program that nothing tells of is refused, and one the service wrote down is that conversation\'s', async (t) => {
   const c = computer(t);
   const number = await c.waits();
+  // when it started, as a file written right after it says; the shells below can take longer than the guard allows between the two
+  c.record('programs', '');
+  const started = Math.round(statSync(join(c.data, 'programs')).mtimeMs / 1000);
   const ran = await c.run(`kill ${number}`);
   assert.equal(ran.stderr, `Caretaker: nothing was ended. Nothing says who started ${number} node. If it has to go, give your person this command, for a terminal on Attic: kill ${number}\n`);
   // before the service has written a name, the computer's own
   rmSync(join(c.data, 'name'));
   assert.ok((await c.run(`kill ${number}`)).stderr.endsWith(`for a terminal on ${hostname().split('.')[0]}: kill ${number}\n`));
-  // when it started, as a file written right after it says
-  c.record('programs', '');
-  const started = Math.round(statSync(join(c.data, 'programs')).mtimeMs / 1000);
   c.record('programs', `${number}\t${started - 3600}\t${ME}\n`);
   assert.equal((await c.run(`kill ${number}`)).code, 1, 'a number that was used again has another start');
   c.record('programs', `${number}\t${started}\t${ME}\n`);

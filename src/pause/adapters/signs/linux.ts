@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statfsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Reading } from '../../../shared/domain/forms.ts';
+import { PROGRAMS_LOW } from '../../domain/decide.ts';
 import type { Signs } from '../../ports/signs.ts';
 
 export type SignsAt = { proc: string; btrfs: string; home: string; size: (path: string) => number };
@@ -24,6 +25,8 @@ function known<T>(read: () => T): T | null {
 export function linuxSigns(at: Partial<SignsAt> = {}): Signs {
   const { proc, btrfs, home, size } = { ...real, ...at };
   let before: { idle: number; total: number } | null = null;
+  /** The last count of the programs, and how many had ever been started just before it. */
+  let counted: { programs: number; started: number } | null = null;
   const text = (path: string) => known(() => readFileSync(path, 'utf8'));
   const number = (path: string) => {
     const found = text(path)?.trim();
@@ -56,8 +59,17 @@ export function linuxSigns(at: Partial<SignsAt> = {}): Signs {
     return { percent: (100 * (used + promised)) / set, unallocated: Math.max(0, whole - given.reduce<number>((sum, one) => sum + one!, 0)) };
   }
 
-  function idle(): number | null {
-    const line = /^cpu +(.+)$/m.exec(text(`${proc}/stat`) ?? '')?.[1];
+  /** Listing them each second is dear, and there cannot be more than were counted and what was started since. */
+  function programs(stat: string): number | null {
+    const started = Number(/^processes (\d+)$/m.exec(stat)?.[1] ?? Number.NaN);
+    if (counted && counted.programs + started - counted.started <= PROGRAMS_LOW) return counted.programs;
+    const found = known(() => readdirSync(proc))?.filter((name) => /^\d+$/.test(name)).length;
+    counted = found ? { programs: found, started } : null;
+    return found || null;
+  }
+
+  function idle(stat: string): number | null {
+    const line = /^cpu +(.+)$/m.exec(stat)?.[1];
     if (!line) return null;
     // what a guest used is counted in user and nice already
     const all = line.split(' ').slice(0, 8).map(Number);
@@ -69,8 +81,8 @@ export function linuxSigns(at: Partial<SignsAt> = {}): Signs {
 
   return {
     async read() {
-      const programs = known(() => readdirSync(proc))?.filter((name) => /^\d+$/.test(name)).length;
-      return { room: room(), idle: idle(), programs: programs || null, memory_level: null };
+      const stat = text(`${proc}/stat`) ?? '';
+      return { room: room(), idle: idle(stat), programs: programs(stat), memory_level: null };
     },
   };
 }

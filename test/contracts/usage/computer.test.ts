@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { after } from 'node:test';
+import test, { after, type TestContext } from 'node:test';
 import { simulatedComputer } from '../../../sim/ports/usage/computer.ts';
 import { systemClock } from '../../../src/shared/adapters/clock/system.ts';
 import { linuxComputer } from '../../../src/usage/adapters/computer/linux.ts';
@@ -119,3 +120,72 @@ async function real(): Promise<Rig> {
 }
 
 contract('real', 'computer', () => rig ??= real(), suite);
+
+/** What an invented /proc says of a program. `at`: where its arguments and environment lie, which is never twice the same. */
+type Said = { start: number; at: number; name?: string; argv: string[]; environ: string[]; folder: string; group: string; mb: number; ticks: number };
+
+function invented(t: TestContext) {
+  const proc = mkdtempSync(join(tmpdir(), 'caretaker-proc-'));
+  t.after(() => rmSync(proc, { recursive: true, force: true }));
+  writeFileSync(join(proc, 'stat'), 'btime 1930000000\n');
+  const program = (number: number, said: Said) => {
+    const at = join(proc, String(number));
+    rmSync(at, { recursive: true, force: true });
+    mkdirSync(at);
+    const fields = Array<string | number>(50).fill(0);
+    Object.assign(fields, { 0: 'S', 1: 1, 11: said.ticks, 19: said.start }, Object.fromEntries([23, 24, 25, 42, 43, 44, 45, 46, 47, 48].map((i) => [i, said.at && said.at + i])));
+    writeFileSync(join(at, 'stat'), `${number} (${said.name ?? 'node'}) ${fields.join(' ')}\n`);
+    writeFileSync(join(at, 'cmdline'), said.argv.map((word) => `${word}\0`).join(''));
+    writeFileSync(join(at, 'environ'), said.environ.join('\0'));
+    writeFileSync(join(at, 'status'), `RssAnon: ${said.mb * 1024} kB\n`);
+    writeFileSync(join(at, 'cgroup'), `0::/${said.group}\n`);
+    symlinkSync(said.folder, join(at, 'cwd'));
+  };
+  const films: Said = { start: 500, at: 7000, argv: ['node', 'films.mjs'], environ: ['T3CODE_THREAD_ID=thread-films'], folder: '/code/films', group: 'films.scope', mb: 1, ticks: 100 };
+  // a look without the program that looks is none
+  program(process.pid, { ...films, start: 1 });
+  program(42, films);
+  const computer = linuxComputer({ clock: systemClock() }, { proc });
+  return {
+    films,
+    program,
+    seen: async (groups = false) => {
+      const { name, script, marks, folder, group, memory, cpu } = (await look(computer, groups)).programs.find((p) => p.number === 42)!;
+      return { name, script, marks, folder, group, memory, cpu };
+    },
+  };
+}
+const FILMS = { name: 'node', script: 'films.mjs', marks: { T3CODE_THREAD_ID: 'thread-films' }, folder: '/code/films', group: 'films.scope', memory: 1024 ** 2, cpu: 1 };
+const GARDEN = { name: 'node', script: 'garden.mjs', marks: { T3CODE_THREAD_ID: 'thread-garden' }, folder: '/code/garden', group: 'garden.scope', memory: 2 * 1024 ** 2, cpu: 0 };
+const garden = { argv: ['node', 'garden.mjs'], environ: ['T3CODE_THREAD_ID=thread-garden'], folder: '/code/garden', group: 'garden.scope', mb: 2, ticks: 0 };
+
+test('real computer: nothing is kept of a program whose number belongs to another one now', async (t) => {
+  const { films, program, seen } = invented(t);
+  assert.deepEqual(await seen(), FILMS);
+  // even where the new one lies exactly where the old one lay
+  program(42, { ...films, ...garden, start: 900 });
+  assert.deepEqual(await seen(), GARDEN);
+});
+
+test('real computer: nor of one that became another program under its number and start', async (t) => {
+  const { films, program, seen } = invented(t);
+  assert.deepEqual(await seen(), FILMS);
+  program(42, { ...films, ...garden, at: 8000 });
+  assert.deepEqual(await seen(), GARDEN);
+  // the system hides where another person's program lies, so that one is read at each look
+  program(42, { ...films, at: 0 });
+  assert.deepEqual(await seen(), FILMS);
+  program(42, { ...films, ...garden, at: 0 });
+  assert.deepEqual(await seen(), GARDEN);
+});
+
+test('real computer: a look with groups reads all of a program anew, and one between them its processor time and group', async (t) => {
+  const { films, program, seen } = invented(t);
+  assert.deepEqual(await seen(true), FILMS);
+  const later = { ...films, argv: ['node', 'renamed.mjs'], folder: '/code/garden', group: 'garden.scope', mb: 3, ticks: 250 };
+  program(42, later);
+  assert.deepEqual(await seen(), { ...FILMS, group: 'garden.scope', cpu: 2.5 });
+  const now = { ...FILMS, script: 'renamed.mjs', folder: '/code/garden', group: 'garden.scope', memory: 3 * 1024 ** 2, cpu: 2.5 };
+  assert.deepEqual(await seen(true), now);
+  assert.deepEqual(await seen(), now);
+});

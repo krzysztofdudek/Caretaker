@@ -142,7 +142,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.5.2 works on Attic. Last minute 14:32, disk 14:05. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.3 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -161,7 +161,7 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 | jobs | systemd has not answered since 13:20. What runs by itself is not looked after. |
 | elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
 
-It also says, and still ends with 0: what is switched off; what Caretaker itself took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask."
+It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask."
 
 ## 5. Writing to the agent
 
@@ -293,8 +293,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.5.2 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.5.2 works on Attic. Last minute 14:02, disk 14:03. It takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.3 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.5.3 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -314,7 +314,7 @@ While a timer, an agent of launchd or the person's cron starts a job through `ca
 | Caretaker falls | The system starts it again, and it knows what it told whom. If it fell while telling, `then.command` may get a word twice and a notification may show twice; a T3 thread is asked first whether it has it. |
 | Its own record of matters is damaged | The file is put aside and it begins anew. A conversation may get one note again. |
 
-**What it costs:** under 2 % of one core and under 150 MB with 20 conversations. The short programs it starts, such as git and python3, come on top while they run.
+**What it costs:** Caretaker's own program stays under 2 % of one core and under 150 MB with 20 conversations. The short programs it starts, such as git and python3, come on top while they run: they are in neither the limit nor the figure of `check`.
 
 ## 11. How one sees that it works
 

@@ -1,4 +1,4 @@
-import type { Minute, Now, NextAnswer, Went } from './shared/domain/forms.ts';
+import type { Card, Minute, Now, NextAnswer, Went } from './shared/domain/forms.ts';
 import { admits, GB, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
@@ -39,7 +39,7 @@ import { seenBefore } from './tidy/acts/list.ts';
 import { looking as lookAtAgents, troubles as agentTroubles, typed as agents } from './agents/acts/looking.ts';
 import type { Sessions } from './agents/ports/sessions.ts';
 import { check } from './usage/acts/check.ts';
-import { cardOf } from './usage/domain/cards.ts';
+import { cardsIn } from './usage/acts/cards.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
 import { measuring } from './usage/acts/measure.ts';
 import { damagedSince, serviceSettings } from './usage/acts/settings.ts';
@@ -76,6 +76,8 @@ export type App = {
   typed(words: string[]): Promise<Answer>;
   /** How a round of tidying went: its line in the log of jobs. */
   tidied(went: Went): Promise<void>;
+  /** The cards of the sessions, for the port that reads the agents' records. */
+  cards(): Promise<Card[]>;
   /** What the door answers to /now and /next. */
   now(): Promise<Now>;
   next(): Promise<NextAnswer>;
@@ -103,14 +105,7 @@ export function makeApp(given: Ports, zone: string): App {
     return held;
   };
 
-  const allCards = async () => {
-    const cards = [];
-    for (const session of await ports.store.list('data/sessions')) {
-      const card = cardOf(session, await ports.store.read(`data/sessions/${session}`) ?? '');
-      if (card) cards.push(card);
-    }
-    return cards;
-  };
+  const allCards = () => cardsIn(ports.store);
 
   const computerName = async () => (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer';
 
@@ -146,12 +141,7 @@ export function makeApp(given: Ports, zone: string): App {
   /** Which conversation a session is, by its card, and what the newest minute calls it. */
   const sessionNames = async (minute: Minute | null) => {
     const names: Record<string, { conversation: string; title: string | null; project: string | null }> = {};
-    const cards = [];
-    for (const session of await ports.store.list('data/sessions')) {
-      const text = await ports.store.read(`data/sessions/${session}`);
-      const card = text === null ? null : cardOf(session, text);
-      if (card) cards.push(card);
-    }
+    const cards = await allCards();
     // one that rests stands in no minute, and T3 knows its title
     const titles = cards.length ? await ports.t3.titles(cards.map((card) => card.conversation)) : null;
     for (const card of cards) {
@@ -337,6 +327,7 @@ export function makeApp(given: Ports, zone: string): App {
       : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
       : words[0] === 'check' && typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await guardTroubles(ports, await allCards(), await computerName(), zone), zone, words[1] === '--installed') : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
+    cards: allCards,
     now,
     next,
     async door(path, forwardedFor) {

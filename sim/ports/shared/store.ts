@@ -44,6 +44,12 @@ export function simulatedStore(pace?: Pace): SimulatedStore {
       const start = inside(folder);
       return [...new Set([...files.keys()].filter((key) => key.startsWith(start)).map((key) => key.slice(start.length).split('/')[0]!))].sort();
     },
+    async stamp(name) {
+      const key = storeName(name);
+      if (files.has(key)) return files.get(key)!;
+      const within = [...files].filter(([one]) => one.startsWith(`${key}/`));
+      return within.length ? JSON.stringify(within) : null;
+    },
     async move(from, to) {
       const [source, target] = [storeName(from), storeName(to)];
       await pace?.take('store.move');

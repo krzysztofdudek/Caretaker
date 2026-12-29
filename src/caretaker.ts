@@ -4,7 +4,6 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localSessions } from './agents/adapters/sessions/local.ts';
 import { makeApp, type Ports } from './app.ts';
-import { cardOf } from './usage/domain/cards.ts';
 import { typed } from './doors/command.ts';
 import { openDoor, type Door } from './doors/http.ts';
 import { dockerEngine } from './guard/adapters/engine/docker.ts';
@@ -52,7 +51,7 @@ const ports: Ports = {
   person: realPerson(),
   sessions: localSessions({
     home, now: clock.now,
-    cards: async () => (await Promise.all((await store.list('data/sessions')).map(async (session) => cardOf(session, await store.read(`data/sessions/${session}`) ?? '')))).flatMap((card) => card ?? []),
+    cards: () => app.cards(),
   }),
   timers: realTimers(),
   folders: localFolders(),

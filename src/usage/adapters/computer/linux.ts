@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, readlinkSync, statfsSync } from 'node:fs';
 import { availableParallelism, homedir, hostname } from 'node:os';
 import { promisify } from 'node:util';
@@ -62,9 +62,19 @@ function groupsBelow(root: string, path = ''): Group[] {
   });
 }
 
-export function linuxComputer({ clock }: { clock: Clock }): Computer {
-  /** The marks of a program are read once, and again when it became another program. */
-  let known = new Map<string, { command: string; marks: Program['marks'] }>();
+type Kept = Pick<Program, 'name' | 'script' | 'run' | 'folder' | 'marks' | 'memory'> & { image: string | null; command: string };
+
+/** What a program is now, by where its code, arguments and environment lie: another one begun under the same number lies elsewhere. null: hidden. */
+function imageOf(name: string, fields: string[]): string | null {
+  // the flag of a thread of the kernel, which has none of these and begins nothing else
+  if (Number(fields[6]) & 0x200000) return name;
+  const places = [23, 24, 25, 42, 43, 44, 45, 46, 47, 48].map((i) => fields[i]);
+  return places[2] === '0' || places[2] === undefined ? null : `${name} ${places.join(' ')}`;
+}
+
+export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { proc?: string } = {}): Computer {
+  /** By number and start. What is dear to read is read again when it became another program, and at each look with groups. */
+  let known = new Map<string, Kept>();
   let virtual: boolean | null = null;
 
   async function isVirtual(): Promise<boolean | null> {
@@ -79,59 +89,68 @@ export function linuxComputer({ clock }: { clock: Clock }): Computer {
     }
   }
 
-  function programAt(number: number, boot: number, seen: typeof known, runs: string[]): Program | null {
-    const at = `${PROC}/${number}`;
+  function readAt(at: string, name: string, image: string | null, before: Kept | undefined, runs: string[]): Kept {
+    const line = textOf(`${at}/cmdline`) ?? '';
+    const argv = line ? line.replace(/\0$/, '').split('\0') : [name];
+    const command = hash('sha256', line);
+    let marks = before?.marks;
+    if (before?.command !== command || before.image !== image) {
+      const environment = textOf(`${at}/environ`);
+      marks = environment === null ? null : Object.fromEntries(environment.split('\0').map((one) => {
+        const equals = one.indexOf('=');
+        return [one.slice(0, equals), one.slice(equals + 1)];
+      }).filter(([mark]) => MARKS.includes(mark!)));
+    }
+    const status = textOf(`${at}/status`);
+    return {
+      image,
+      command,
+      ...commandOf(argv, ask(() => readlinkSync(`${at}/exe`)), runs),
+      folder: ask(() => readlinkSync(`${at}/cwd`)),
+      marks: marks ?? null,
+      // a thread of the kernel has none of these lines and holds nothing
+      memory: status === null ? null : kilo((figure(status, 'RssAnon') ?? 0) + (figure(status, 'RssShmem') ?? 0) + (figure(status, 'VmSwap') ?? 0)),
+    };
+  }
+
+  function programAt(number: number, boot: number, seen: typeof known, { groups, runs }: { groups: boolean; runs: string[] }): Program | null {
+    const at = `${proc}/${number}`;
     const stat = textOf(`${at}/stat`);
     if (stat === null) return null;
     // the name in brackets may hold spaces and brackets of its own
-    const open = stat.indexOf('(');
     const close = stat.lastIndexOf(')');
+    const name = stat.slice(stat.indexOf('(') + 1, close);
     const fields = stat.slice(close + 2).split(' ');
     const [parent, utime, stime, cutime, cstime, starttime] = [1, 11, 12, 13, 14, 19].map((i) => Number(fields[i]));
 
-    const line = textOf(`${at}/cmdline`) ?? '';
-    const argv = line ? line.replace(/\0$/, '').split('\0') : [stat.slice(open + 1, close)];
     const key = `${number}:${starttime}`;
-    const command = createHash('sha256').update(line).digest('hex');
-    let marks = known.get(key);
-    if (marks?.command !== command) {
-      const environment = textOf(`${at}/environ`);
-      marks = {
-        command,
-        marks: environment === null ? null : Object.fromEntries(environment.split('\0').map((one) => {
-          const equals = one.indexOf('=');
-          return [one.slice(0, equals), one.slice(equals + 1)];
-        }).filter(([name]) => MARKS.includes(name!))),
-      };
-    }
-    seen.set(key, marks);
+    const image = imageOf(name, fields);
+    let kept = known.get(key);
+    if (groups || !kept || image === null || kept.image !== image) kept = readAt(at, name, image, kept, runs);
+    seen.set(key, kept);
 
-    const status = textOf(`${at}/status`);
-    const group = /^0::\/(.*)$/m.exec(textOf(`${at}/cgroup`) ?? '')?.[1];
+    const { image: _, command: __, ...told } = kept;
     return {
       number,
       parent: parent!,
       responsible: null,
       started: boot + starttime! / HZ,
-      ...commandOf(argv, ask(() => readlinkSync(`${at}/exe`)), runs),
-      folder: ask(() => readlinkSync(`${at}/cwd`)),
-      group: group ?? null,
-      marks: marks.marks,
+      ...told,
+      // it can be moved at any time, and a new group has to have its ceiling at once
+      group: /^0::\/(.*)$/m.exec(textOf(`${at}/cgroup`) ?? '')?.[1] ?? null,
       cpu: (utime! + stime!) / HZ,
       ended: (cutime! + cstime!) / HZ,
-      // a thread of the kernel has none of these lines and holds nothing
-      memory: status === null ? null : kilo((figure(status, 'RssAnon') ?? 0) + (figure(status, 'RssShmem') ?? 0) + (figure(status, 'VmSwap') ?? 0)),
     };
   }
 
   return {
     about: async () => ({ system: 'linux', lacks: null }),
     async look({ groups, runs = [] }) {
-      const listed = ask(() => readdirSync(PROC));
-      const boot = figure(textOf(`${PROC}/stat`), 'btime');
+      const listed = ask(() => readdirSync(proc));
+      const boot = figure(textOf(`${proc}/stat`), 'btime');
       if (listed === null || boot === null) return null;
       const seen: typeof known = new Map();
-      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen, runs)).filter((p) => p !== null);
+      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen, { groups, runs })).filter((p) => p !== null);
       if (!programs.some((p) => p.number === process.pid)) return null;
       known = seen;
 

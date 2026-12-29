@@ -13,6 +13,11 @@ export type Store = {
   readFrom(name: string, from: number): Promise<{ text: string; next: number } | null>;
   /** The names in a folder, sorted; none when there is no such folder. */
   list(folder: string): Promise<string[]>;
+  /**
+   * Of a file: another one as soon as it was written anew. Of a folder: as soon as one of its files came, went or was written whole; a line
+   * more in one does not count. null: there is none.
+   */
+  stamp(name: string): Promise<string | null>;
   /** false: it was gone already. */
   move(from: string, to: string): Promise<boolean>;
   remove(name: string): Promise<void>;

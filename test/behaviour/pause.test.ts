@@ -271,6 +271,48 @@ test('with the programs switched off they are not all looked at each second', as
   assert.ok(looks < 30, `${looks} looks in 2 minutes`);
 });
 
+test('where all that stands is on "log" the programs are looked at every 5 seconds, and with one on "on" beside it each second', async () => {
+  const minutes = async (pause: Partial<Settings['pause']>, ...readings: Partial<Reading>[]) => {
+    const { world, signs, to } = await open(pause);
+    let looks = 0;
+    const look = world.ports.computer.look;
+    world.ports.computer.look = async (what) => (looks++, look(what));
+    const found: string[] = [];
+    for (const [i, reading] of readings.entries()) {
+      Object.assign(signs.state, { ...full, room: null }, reading);
+      // the processor is a sign after 3 minutes
+      await to(`09:${35 + 5 * i}`);
+      looks = 0;
+      await to(`09:${36 + 5 * i}`);
+      // 12 of them are those of the measuring, every 5 seconds
+      found.push(looks >= 20 && looks <= 25 ? 'every 5 seconds' : looks >= 65 && looks <= 75 ? 'each second' : `${looks} looks in a minute`);
+    }
+    return found;
+  };
+  const both = { room: full.room, idle: 2 };
+  assert.deepEqual(await minutes({ disk_room: 'log', processor: 'log', programs: 'log' }, both, { programs: 3000 }), ['every 5 seconds', 'every 5 seconds']);
+  // first the one that is on does not stand
+  assert.deepEqual(await minutes({ disk_room: 'on', processor: 'log' }, { idle: 2 }, both), ['every 5 seconds', 'each second']);
+  assert.deepEqual(await minutes({ disk_room: 'log', programs: 'on' }, { programs: 3000 }), ['each second']);
+});
+
+test('a sign on "on" that begins beside one on "log" has a look of its own second', async () => {
+  const { world, signs, brake, to } = await open({ disk_room: 'on', processor: 'log' });
+  Object.assign(signs.state, { ...full, room: null, idle: 2 });
+  await to('09:35');
+  assert.deepEqual(brake.state.done, []);
+  const looks: number[] = [];
+  const look = world.ports.computer.look;
+  world.ports.computer.look = async (what) => (looks.push(world.ports.clock.now()), look(what));
+  const began = world.ports.clock.now();
+  signs.state.room = full.room;
+  await to('09:36');
+  const first = (JSON.parse((await typed(world.app, ['pauses', '--json'])).text) as { pauses: { only: string; at: number | string }[] }).pauses
+    .filter((one) => one.only === 'paused').map((one) => new Date(one.at).getTime()).sort((a, b) => a - b)[0]!;
+  assert.ok(first - began <= 2000, `stopped after ${first - began} ms`);
+  assert.ok(looks.some((at) => first - at < 1000));
+});
+
 test('the queue is asked once a minute whether it lets a job stand, and the newest minute is not read each second', async () => {
   const { world, to } = await with_([{ ...span, name: 'node', run: 'node --test', conversation: 'Films in order', as: 'job', cores: 5 }], 'on');
   const { signs } = world;

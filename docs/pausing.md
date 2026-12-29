@@ -171,7 +171,7 @@ It is sent before the pause, and anew while the shortage lasts, but no pause wai
 
 ## 9. When it looks, and what that costs
 
-Each second the room of btrfs, which went from 78 to 104 % within seconds, the clocks of the processor and the number of programs: under 0.1 ms. While a sign stands, each second all programs too: about 35 ms with 390.
+Each second the room of btrfs, which went from 78 to 104 % within seconds, the clocks of the processor and the number of programs. They are listed only when there could be over 2,000: those counted last and all that was started since. Together under 1 ms. While a sign with `"on"` stands, each second all programs too: about 7 ms with 220, which is 0.7 % of a core for as long as it stands. The same while there are over 2,000 programs and `programs` is `"on"`. Where all that stands is on `"log"`, nothing can be paused, so they are looked at every 5 seconds, and what is written down names the busiest of the last such look.
 
 ## 10. How one sees that it works
 

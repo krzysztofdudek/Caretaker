@@ -438,6 +438,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     read: (name) => under.read(name),
     readFrom: (name, from) => under.readFrom(name, from),
     list: (folder) => under.list(folder),
+    stamp: (name) => under.stamp(name),
     write: (name, text) => noting(under.write(name, text).then(dated(name))),
     append: (name, line) => noting(under.append(name, line).then(dated(name))),
     move: (from, to) => noting(under.move(from, to).then((moved) => {

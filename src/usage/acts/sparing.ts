@@ -26,6 +26,7 @@ export function sparing(store: Store): Store {
     },
     append: async (name, line) => void await unlessFull(store.append(name, line)),
     list: (folder) => store.list(folder),
+    stamp: (name) => store.stamp(name),
     async move(from, to) {
       let moved = false;
       await unlessFull(store.move(from, to).then((done) => { moved = done; }));

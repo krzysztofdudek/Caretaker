@@ -47,6 +47,24 @@ const suite = (it: Case<Rig>) => {
     assert.deepEqual(await store.list('data/notes'), ['a', 'b']);
     assert.deepEqual(await store.list('data'), ['notes']);
   }));
+  test(...it('a stamp is another one once a file says something else, and its folder has another one too', async ({ store }) => {
+    const stamps = async () => [await store.stamp('data/sessions'), await store.stamp('data/sessions/a'), await store.stamp('data/sessions/b')];
+    assert.deepEqual(await stamps(), [null, null, null]);
+    await store.write('data/sessions/a', 'one');
+    const one = await stamps();
+    assert.ok(one[0] !== null && one[1] !== null && one[2] === null);
+    assert.deepEqual(await stamps(), one);
+    await store.write('data/sessions/b', 'one');
+    const two = await stamps();
+    assert.ok(two[0] !== one[0] && two[1] === one[1] && two[2] !== null);
+    // as long as before, so that no size tells it
+    await store.write('data/sessions/a', 'two');
+    const three = await stamps();
+    assert.ok(three[0] !== two[0] && three[1] !== two[1] && three[2] === two[2]);
+    await store.remove('data/sessions/b');
+    const four = await stamps();
+    assert.ok(four[0] !== three[0] && four[1] === three[1] && four[2] === null);
+  }));
   test(...it('a move says whether it was still there', async ({ store }) => {
     await store.write('data/notes/a', 'note');
     assert.equal(await store.move('data/notes/a', 'data/heard/a'), true);

@@ -53,6 +53,8 @@ const ASK_QUEUE_MS = 60_000;
 const KEPT_MS = 60 * 86_400_000;
 /** A second that took this much more may have a sleep behind it. */
 const LATE_MS = 15_000;
+/** How old a look at the programs may be where nothing can be paused by it. */
+const LOG_LOOK_MS = 5000;
 const UNKNOWN: Reading = { room: null, idle: null, programs: null, memory_level: null };
 
 const month = (at: number) => new Date(at).toISOString().slice(0, 7);
@@ -73,6 +75,8 @@ export function braking(ports: BrakingPorts, from: BrakingFrom) {
   let swept = '';
   let state = '';
   let last: number | null = null;
+  /** The last look at the programs, for as long as one is needed. */
+  let looked: { at: number; runs: Run[] | null } | null = null;
   let ended = false;
   let started = false;
   /** Since when the processor is known to be free. */
@@ -216,7 +220,12 @@ export function braking(ports: BrakingPorts, from: BrakingFrom) {
     // the programs are looked at only while a sign stands or may begin, as that costs the most
     let decided = decide(memory, { ...seen, runs: null });
     // no runs for a sign that only the word about a container needs
-    if ((Object.keys(decided.memory.signs) as Sign[]).some((sign) => settings.pause[sign] !== 'off') || crowded) decided = decide(memory, { ...seen, runs: await from.runs() });
+    const modes = (Object.keys(decided.memory.signs) as Sign[]).map((sign) => settings.pause[sign]).concat(crowded ? settings.pause.programs : []);
+    if (modes.every((mode) => mode === 'off')) looked = null;
+    else {
+      if (!looked?.runs || modes.includes('on') || now - looked.at >= LOG_LOOK_MS) looked = { at: now, runs: await from.runs() };
+      decided = decide(memory, { ...seen, runs: looked.runs });
+    }
     memory = decided.memory;
     for (const one of decided.release) await letGo(one.hold, one.run.most);
     if (decided.queue === 'in') back ??= { sent: null, heard: false };

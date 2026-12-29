@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,3 +95,22 @@ contract<Rig>('real', 'signs', process.platform === 'darwin' ? mac : async (t: T
     },
   };
 }, suite);
+
+test('real signs: the programs are listed again as soon as there could be over 2,000 of them', async (t) => {
+  const proc = mkdtempSync(join(tmpdir(), 'caretaker-signs-'));
+  t.after(() => rmSync(proc, { recursive: true, force: true }));
+  const signs = linuxSigns({ proc, btrfs: join(proc, 'btrfs'), home: '/home/alice', size: () => 100 * GB });
+  let made = 0;
+  const programs = async (there: number, started: number | null) => {
+    while (made < there) mkdirSync(join(proc, String(++made)));
+    writeFileSync(join(proc, 'stat'), `cpu  1 0 0 1 0 0 0 0 0 0\n${started === null ? '' : `processes ${started}\n`}`);
+    return (await signs.read()).programs;
+  };
+  assert.equal(await programs(10, 5000), 10);
+  // 1,990 more were started since: 2,000 at most
+  assert.equal(await programs(20, 6990), 10);
+  assert.equal(await programs(2001, 6991), 2001);
+  // over the limit each second counts, and so does it where the system does not say what was started
+  assert.equal(await programs(2002, 6991), 2002);
+  assert.equal(await programs(2003, null), 2003);
+});

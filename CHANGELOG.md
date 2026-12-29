@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.3 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Changed
+
+- While Caretaker only writes down what it would pause (every reason under `pause` that holds just then is on `"log"`), it looks for the busiest program every 5 seconds, no longer each second. What it writes down can be up to 5 seconds old. A reason on `"on"` is answered as fast as before.
+- `caretaker check` now says "Its own program takes 0.7 % of a core and 66 MB", because the short programs that Caretaker starts are not in that figure or in its limit.
+
+### Fixed
+
+- On a Linux computer with some hundreds of programs, Caretaker took more than the 2 % of a processor core that it promises to stay under, most of all while the processor was full. It now takes about half as much as before.
+
 ## 0.5.2 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
