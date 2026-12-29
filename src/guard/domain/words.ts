@@ -65,6 +65,9 @@ export function folderList(folders: Shared[]): string {
 
 export const unreached = (agent: Agent) => `The guard does not reach ${agent}: its newest conversation ran commands without it.`;
 
+export const unknown = (agent: Agent) =>
+  `Whether the guard reaches ${agent} is not known: its newest conversation left no mark, and a command in a sandbox cannot leave one.`;
+
 export const broke = (faults: Stopped[], zone: string): string => {
   const last = faults.at(-1)!;
   return `The guard did not work ${faults.length === 1 ? 'once' : `${faults.length} times`} in the last day, last at ${stamp(last.at * 1000, zone)} for ${clean(last.command)}: ${clean(last.why)}. Such a command runs without it.`;

@@ -3,7 +3,7 @@ import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Asked, Box, Copy, Entry, Heap, Kind, Pack, Thing, Use } from './forms.ts';
 import { HOUR_MS, type Seen } from './seen.ts';
 
-const DAY_MS = 24 * HOUR_MS;
+export const DAY_MS = 24 * HOUR_MS;
 
 /** T3's open threads, with the real paths of their folders; null for one that could not be followed. */
 export type Open = { folders: (string | null)[]; sessions: string[] } | null | 'no T3';
@@ -84,7 +84,7 @@ function copy(one: Copy, use: Use, open: Open, here: Here, now: number): Said {
 }
 
 /** Names that the system or a tool keeps among the temporary files, or that have checks of their own. */
-const KEPT = [/^claude-\d+$/, /^systemd-/, /^tmux-/, /^ssh-/, /^snap/, /^\.(X11|ICE|XIM|font|Test)-/, /^\.X\d+-lock$/, /^\.s\.PGSQL/, /^tailscale/, /^devcontainercli-/, /\.lock$/, /\.pid$/];
+export const KEPT = [/^claude-\d+$/, /^systemd-/, /^tmux-/, /^ssh-/, /^snap/, /^\.(X11|ICE|XIM|font|Test)-/, /^\.X\d+-lock$/, /^\.s\.PGSQL/, /^tailscale/, /^devcontainercli-/, /\.lock$/, /\.pid$/];
 /** A made-up end of a name, as `mktemp` and its like make it: a name that a person gave has none. */
 const MADE_UP = `(?:${[6, 8, 10].map((length) => `(?=[a-z]{0,${length - 1}}[A-Z0-9_])\\w{${length}}`).join('|')})`;
 /** What automated browsers leave. */
@@ -98,6 +98,9 @@ function heap(one: Heap, use: Use, open: Open, settings: Settings, here: Here, n
   const name = one.folder.slice(one.folder.lastIndexOf('/') + 1);
   if (one.from === 'temporary' && KEPT.some((kept) => kept.test(name))) return stays('a name that the system or a tool keeps there');
   if (one.mounted !== false) return stays(one.mounted ? 'another file system is mounted in it' : 'what is mounted in it cannot be told');
+  const aged = one.from !== 'server' && one.from !== 'package';
+  // one that changed lately is not walked to its end, so nothing else is known of it
+  if (aged && one.changed !== null && now - one.changed < DAY_MS) return stays('changed within a day');
   if (one.special === null) return stays('what it is cannot be told');
   if (one.special) return stays('a socket, a pipe or a device, or one is in it');
   if (one.link) return stays('a link');
@@ -109,7 +112,6 @@ function heap(one: Heap, use: Use, open: Open, settings: Settings, here: Here, n
     if (!one.newer) return stays('the newest one');
   } else {
     if (one.changed === null) return stays('how old it is cannot be told');
-    if (now - one.changed < DAY_MS) return stays('changed within a day');
   }
   if (one.from === 'session') {
     if (one.session === null) return stays('which session it is of cannot be told');

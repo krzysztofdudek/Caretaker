@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -34,7 +36,8 @@ function real(t: TestContext): Fixture {
   put(`${group}/cpu.stat`, 'usage_usec 2500000\n');
   put(`${group}/memory.stat`, 'anon 400\nfile 9000\nshmem 100\n');
   put(`${group}/memory.swap.current`, '200\n');
-  const where = { proc: path.join(top, 'proc'), cgroups: path.join(top, 'cgroups') };
+  // a Docker elsewhere has no socket here, so docker's own program is asked
+  const where = { proc: path.join(top, 'proc'), cgroups: path.join(top, 'cgroups'), env: { DOCKER_HOST: 'tcp://docker.example.invalid' } };
   return {
     running: dockerContainers({ ...where, docker: docker('one', ID, line) }),
     none: dockerContainers({ ...where, docker: docker('empty', '', '') }),
@@ -60,6 +63,29 @@ function suite(it: Case<Fixture>) {
 
 contract('simulated', 'containers', simulated, suite);
 contract('real', 'containers', real, suite);
+
+test('real containers: a Docker on this computer is asked by its socket, the one the context names', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-socket-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const socket = path.join(top, 'docker.sock');
+  const inspected = { Id: ID, Name: '/garden-db', State: { Pid: 0 }, Config: { Labels: ONE.labels }, Mounts: [{ Type: 'bind', Source: '/home/alice/garden' }, { Type: 'volume', Source: '/var/lib/volumes/data' }] };
+  let broken = false;
+  const server = createServer((request, answer) => {
+    const said = request.url === '/containers/json' ? [{ Id: ID }, { Id: 'gone' }] : request.url === `/containers/${ID}/json` ? inspected : null;
+    answer.writeHead(broken ? 500 : said ? 200 : 404).end(JSON.stringify(said));
+  });
+  await new Promise<void>((done) => server.listen(socket, done));
+  t.after(() => server.close());
+  const meta = path.join(top, 'contexts', 'meta', createHash('sha256').update('mine').digest('hex'));
+  fs.mkdirSync(meta, { recursive: true });
+  fs.writeFileSync(path.join(meta, 'meta.json'), JSON.stringify({ Endpoints: { docker: { Host: `unix://${socket}` } } }));
+  fs.writeFileSync(path.join(top, 'config.json'), JSON.stringify({ currentContext: 'mine' }));
+  // any program that is there says that docker is installed; it is not started
+  const docker = dockerContainers({ docker: process.execPath, env: { DOCKER_CONFIG: top } });
+  assert.deepEqual(await docker.running(), [{ ...ONE, cpu: null, memory: null }]);
+  broken = true;
+  assert.equal(await docker.running(), null);
+});
 
 test('real containers: the Docker of this computer answers in the form, or not at all', async (t) => {
   const list = await dockerContainers().running();

@@ -16,6 +16,8 @@ export type Walked = {
   repositories: string[];
   /** A socket, a pipe or a device is in it, or it is one. */
   special: boolean;
+  /** It stopped at something changed lately: only `changed` is to be gone by. */
+  young?: true;
 };
 
 /** One value on one line: the reader of lines ends one also at these two, which JSON leaves as they are. */
@@ -72,11 +74,11 @@ export async function walking<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** null when a part of it cannot be read: then nothing is known of the whole. */
-export function walk(folder: string): Promise<Walked | null> {
+export function walk(folder: string, young?: number): Promise<Walked | null> {
   const to = walker ??= start();
   return new Promise((done) => {
     to.waiting.push(done);
-    to.child.stdin.write(line(folder));
+    to.child.stdin.write(line([folder, young ?? null]));
   });
 }
 

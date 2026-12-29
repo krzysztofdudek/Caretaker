@@ -2,7 +2,7 @@
 import type { Agent, Standing } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 
-export type Answered = { asked: number; at: number; model: string | null; refused: null | { kind: string | null; back: number | null } };
+export type Answered = { asked: number; at: number; model: string | null; provider?: string; refused: null | { kind: string | null; back: number | null } };
 export type SessionSeen = { agent: Agent; session: string; folder: string | null; lives: boolean | null; says: 'works' | 'rests' | null; asks: boolean; since: number | null; answers: Answered[]; unread: boolean };
 export type TurnSeen = { conversation: string; title: string; agent: Agent | null; state: 'queued' | 'preparing' | 'starting' | 'running' | 'waiting'; ended: number | null; asks: boolean; behind: number };
 export type RefusedSeen = { conversation: string; title: string; agent: Agent | null; model: string | null; at: number; back: number | null; wakes: boolean | null; put_off: boolean };
@@ -67,6 +67,9 @@ export const newMemory = (): Memory => ({ limits: {}, answered: {}, starts: {}, 
 
 /** Claude's kinds that count for the whole account; every other names one model. */
 const WHOLE = ['five_hour', 'seven_day'];
+/** Codex's own; any other name is one of a person's configuration, with a limit of its own or none. */
+const OWN_PROVIDER = 'openai';
+const ofTheAccount = ({ provider }: Answered) => provider === undefined || provider === OWN_PROVIDER;
 const HOUR_MS = 3_600_000;
 const WITHOUT_HOUR_MS = 24 * HOUR_MS;
 
@@ -93,7 +96,7 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; rows: Row[]
   if (settings.agents.limit) {
     for (const one of sessions) {
       for (const answer of one.answers) {
-        if (answer.refused !== null) continue;
+        if (answer.refused !== null || !ofTheAccount(answer)) continue;
         for (const key of [agentKey(one.agent, null), agentKey(one.agent, answer.model)]) memory.answered[key] = Math.max(memory.answered[key] ?? 0, answer.asked);
       }
     }
@@ -125,9 +128,10 @@ export function judge(before: Memory, seen: Seen): { memory: Memory; rows: Row[]
     // nobody wakes anything where there is no T3; a T3 that was not read may
     const unwoken = t3 || seen.turns === 'no T3' ? false : null;
     for (const one of sessions) {
-      for (const { refused: said, at, model } of one.answers) {
+      for (const answer of one.answers) {
+        const { refused: said, at, model } = answer;
         const { conversation } = named(one);
-        if (said === null || aside(conversation)) continue;
+        if (said === null || !ofTheAccount(answer) || aside(conversation)) continue;
         const known = Object.values(memory.limits).map((limit) => limit.who[conversation]).find(Boolean);
         refused(one.agent, said.kind, model, at, said.back, { ...named(one), wakes: known ? known.wakes : unwoken });
       }

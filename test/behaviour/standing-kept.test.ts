@@ -128,3 +128,19 @@ test('a limit that is weeks away is said with its day, its month and its year', 
   assert.match(heard(), /It is back on 2 April 2031 at 11:15\./);
   assert.match(await listed(world), /It is back on 2 April 2031 at 11:15\./);
 });
+
+test('an answer of another provider of Codex does not end the limit, and a limit there is not that of Codex', async () => {
+  const of = (provider: string, stand: Stand): Stand => ({ at: stand.at, set: (s) => {
+    stand.set(s);
+    session(s, 's-import', 'codex').answers.at(-1)!.provider = provider;
+  } });
+  const answer = (at: string): Stand => ({ at, set: (s) => session(s, 's-import', 'codex').answers.push({ asked: hour(at) - 30_000, at: hour(at), model: 'films-model', refused: null }) });
+  const { heard, at } = await open([of('openai', refusal('08:05', 's-import', '12:00', 'codex')), of('stand-in', answer('08:20')),
+    of('stand-in', refusal('08:30', 's-import', '15:00', 'codex')), of('openai', answer('09:00'))]);
+  await at('08:50');
+  assert.equal(times(heard(), /answers again/), 0, heard());
+  assert.equal(times(heard(), /15:00/), 0, heard());
+  assert.equal(times(heard(), /limit of codex/), 1, heard());
+  await at('09:20');
+  assert.equal(times(heard(), /answers again/), 1, heard());
+});

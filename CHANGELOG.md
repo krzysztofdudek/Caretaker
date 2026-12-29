@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 (2026-12-29)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- With Codex's commands in its sandbox, `caretaker check` kept saying that the guard does not reach codex, and ended with 1, although it did. A command in a sandbox cannot leave the note that says so. `check` now says that it is not known, and does not count it as a fault.
+- In Codex's read-only sandbox an agent could not end its own program: the guard said that the list of programs did not come. On Linux it now can. Where there is no folder to write to at all, nothing is ended and the guard says that this is why.
+- Caretaker said that codex answers again while its account was still at the limit. It took an answer of a stand-in model, as tests run it, for the end of the limit. Now only answers and refusals of Codex's own service, `openai`, count.
+- The guard told an agent to give you a command without saying for which computer. With an agent on a virtual machine you could have typed it on your laptop, where that number is another program. Each such sentence now names the computer, as in "for a terminal on Attic".
+- `install/up` could end with "The new version has not shown that it works." although it did, because `caretaker check` had something to say that no installation mends, such as a job in trouble. It now waits only until the service has written its first line, prints what `check` says, and ends with 0.
+- Caretaker itself takes much less processor time, most of all in its hourly look at what could be tidied. In that list, something that stays may now have no size.
+
 ## 0.5.1 (2026-12-29)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

@@ -5,6 +5,8 @@ export type Answer = {
   asked: number;
   at: number;
   model: string | null;
+  /** Whose service it came from, where the record tells. */
+  provider?: string;
   /** The account's limit; `kind` as the agent names it, `back` the hour at which it comes back. */
   refused: null | { kind: string | null; back: number | null };
 };

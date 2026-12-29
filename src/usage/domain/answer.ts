@@ -4,7 +4,7 @@ import { GB } from '../../shared/domain/settings.ts';
 
 /** A question about the figures. */
 export type Asked = { what: 'now' | 'disk' | 'by project'; last: { ms: number; said: string } | null; on: string | null; json: boolean };
-export type Typed = { what: 'refused'; said: string } | { what: 'help' } | { what: 'check' } | Asked;
+export type Typed = { what: 'refused'; said: string } | { what: 'help' } | { what: 'check'; installed?: true } | Asked;
 
 export type About = {
   /** Milliseconds since 1970. */
@@ -32,6 +32,8 @@ const FOLDED_UNDER = 0.5 * GB;
 export function typedOf(words: string[]): Typed {
   const refused = (said: string): Typed => ({ what: 'refused', said });
   if (words.length === 1 && words[0] === 'check') return { what: 'check' };
+  // what install/up asks: whether the service it started has looked
+  if (words.length === 2 && words[0] === 'check' && words[1] === '--installed') return { what: 'check', installed: true };
   if (words.length === 1 && words[0] === '--help') return { what: 'help' };
   let last: { ms: number; said: string } | null = null, on: string | null = null, json = false, disk = false, byProject = false;
   for (let i = 0; i < words.length; i++) {

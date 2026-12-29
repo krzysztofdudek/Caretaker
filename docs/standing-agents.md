@@ -16,6 +16,8 @@ Minutes are measured ones, so sleep makes nothing older. An end waits 5 minutes 
 
 **Why 3 minutes:** of 24,867 turns none was shown as running over 15 seconds after its attempt had ended. One that was cost 40 minutes, with 53 messages behind it.
 
+**Only the account's own provider counts.** Codex's record names whose service a session asked (`model_provider`). An answer or a refusal of any but `openai`, such as a stand-in model that a test runs, neither ends the limit of codex nor is told as it. A record without the name counts. Claude Code's records name no provider.
+
 **One word for one cause.** A limit is one matter for each agent's program, however many stand at it, and so are its starts.
 
 **A limit counts also when nobody stands at it,** because the next agent will. **One without an hour** ends silently after a day.

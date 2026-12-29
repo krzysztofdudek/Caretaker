@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
@@ -23,6 +23,7 @@ function computer(t: TestContext, rules = ['programs', 'folders']) {
   mkdirSync(data, { recursive: true });
   cpSync(join(import.meta.dirname, '..', '..', 'guard'), guard, { recursive: true });
   writeFileSync(join(data, 'rules'), rules.map((rule) => `${rule}\n`).join(''));
+  writeFileSync(join(data, 'name'), 'Attic\n');
   const started: number[] = [];
   t.after(() => {
     for (const number of started) if (alive(number)) process.kill(number, 'SIGKILL');
@@ -97,7 +98,10 @@ test('a program that nothing tells of is refused, and one the service wrote down
   const c = computer(t);
   const number = await c.waits();
   const ran = await c.run(`kill ${number}`);
-  assert.equal(ran.stderr, `Caretaker: nothing was ended. Nothing says who started ${number} node. If it has to go, give your person this command: kill ${number}\n`);
+  assert.equal(ran.stderr, `Caretaker: nothing was ended. Nothing says who started ${number} node. If it has to go, give your person this command, for a terminal on Attic: kill ${number}\n`);
+  // before the service has written a name, the computer's own
+  rmSync(join(c.data, 'name'));
+  assert.ok((await c.run(`kill ${number}`)).stderr.endsWith(`for a terminal on ${hostname().split('.')[0]}: kill ${number}\n`));
   // when it started, as a file written right after it says
   c.record('programs', '');
   const started = Math.round(statSync(join(c.data, 'programs')).mtimeMs / 1000);
@@ -240,7 +244,7 @@ esac
   const run = (command: string) => c.run(command, { more: { PATH: `${stand}:/usr/bin:/bin` } });
   assert.equal((await run('docker stop mine gone')).stdout, 'did: stop mine gone\n');
   assert.equal((await run('docker rm -f mine theirs')).stderr, 'Caretaker: nothing was removed. The container theirs is another conversation\'s. Leave it, or tell your person.\n');
-  assert.equal((await run('docker container stop loose')).stderr, 'Caretaker: nothing was stopped. Nothing says who started the container loose, of /srv/garden. If it has to go, give your person this command: docker container stop loose\n');
+  assert.equal((await run('docker container stop loose')).stderr, 'Caretaker: nothing was stopped. Nothing says who started the container loose, of /srv/garden. If it has to go, give your person this command, for a terminal on Attic: docker container stop loose\n');
   assert.equal((await run('docker run --rm image')).stdout, `did: run --label caretaker.conversation=${ME} --rm image\n`);
   await run('docker compose up -d');
   assert.equal(readFileSync(join(c.data, 'containers'), 'utf8'), `ddd\t${ME}\tdefault\n`);
@@ -291,7 +295,7 @@ test('on a Mac what opens no window goes on', async (t) => {
   }
   assert.equal((await c.run('sudo ls /')).stdout, 'did: -n ls /\n');
   assert.equal((await c.run('sudo -S ls')).stdout, 'did: -S ls\n');
-  assert.match((await c.run('sudo fails')).stderr, /sudo needs a password/);
+  assert.match((await c.run('sudo fails')).stderr, /sudo needs a password, which an agent is not asked for\. Give your person the command, for a terminal on Attic\./);
 });
 
 /** `judge.sh` asked alone: nothing is done, only its answer is seen. */
@@ -308,7 +312,7 @@ test('an offered command can be pasted, and none is offered for the home folder 
   mkdirSync(films, { recursive: true });
   c.record('folders', `${films}\tworking copies hang on it\n`);
   const said = (await answer(c, `rm -rf "${films}"`)).said;
-  assert.ok(said.endsWith(`give your person this command: rm -rf '${films.replace('\'', '\'\\\'\'')}'\n`), said);
+  assert.ok(said.endsWith(`give your person this command, for a terminal on Attic: rm -rf '${films.replace('\'', '\'\\\'\'')}'\n`), said);
   for (const path of ['/', c.home, c.top]) {
     const one = await answer(c, `rm -rf '${path}'`);
     assert.deepEqual([one.code, /give your person|rm -rf/.test(one.said)], ['3', false], path);
@@ -371,7 +375,9 @@ test('without room for its own files the guard works without them or refuses', a
     }
     const ran = await c.run(`${full}/bin/sh '${c.guard}/judge.sh' kill ${other}; echo $?`);
     assert.match(ran.stdout, /3\n$/, full);
-    assert.match(ran.stderr, /The list of programs did not come/, full);
+    // without a temporary folder Linux still has /dev/shm, and then the answer is the judged one
+    assert.match(ran.stderr, process.platform === 'darwin' && full.includes('TMPDIR') ? /There is no folder this command may write to/
+      : full.includes('TMPDIR') ? /another conversation/ : /The list of programs did not come/, full);
   }
 });
 
@@ -576,7 +582,7 @@ test('the command offered for a refused `mv` is the whole one, so that it can be
   c.record('folders', `${join(c.home, 'films')}\tyou named it\n`);
   const said = (await answer(c, `mv -n '${join(c.home, 'films')}' 'new place'`)).said;
   // the words may be relative, so the folder they were typed in comes first
-  assert.ok(said.endsWith(`give your person this command: cd ${c.top} && mv -n ${join(c.home, 'films')} 'new place'\n`), said);
+  assert.ok(said.endsWith(`give your person this command, for a terminal on Attic: cd ${c.top} && mv -n ${join(c.home, 'films')} 'new place'\n`), said);
 });
 
 test('the command offered for a refused `docker compose down` begins in the folder of the project', async (t) => {
@@ -585,7 +591,7 @@ test('the command offered for a refused `docker compose down` begins in the fold
   writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`*' ps '*)`, `*' ps '*) echo loose ;;\n  *' inspect '*' loose ') printf 'ccc\\t/loose\\t\\t\\t\\n' ;;\n  *' never '*)`));
   writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`  *' inspect '*) exit 1 ;;\n`, ''));
   const ran = await c.run('docker compose down');
-  assert.ok(ran.stderr.endsWith(`give your person this command: cd ${c.top} && docker compose down\n`), ran.stderr);
+  assert.ok(ran.stderr.endsWith(`give your person this command, for a terminal on Attic: cd ${c.top} && docker compose down\n`), ran.stderr);
 });
 
 test('two wrappers that call each other are stopped after a few rounds, and nothing is started', async (t) => {
@@ -640,4 +646,46 @@ test('on a Mac the guard holds in the shells of macOS, typed and in a script, af
       assert.ok(alive(other) && existsSync(join(c.home, '.claude')), at);
     }
   }
+});
+
+// as inside codex's sandbox: nothing of ~/.oma can be written, and in a read-only one no temporary folder either
+test('where nothing can be written, one\'s own programs are still told from others, or the true reason is said', async (t) => {
+  if (process.getuid!() === 0) return;
+  const c = computer(t);
+  const own = await c.waits(mine), other = await c.waits(theirs);
+  chmodSync(c.data, 0o500);
+  const more = { TMPDIR: '/nonexistent' };
+  const [refused, ended] = await (async () => [await c.run(`kill ${other}; echo $?`, { more }), await c.run(`kill ${own}; echo $?`, { more })] as const)()
+    // before the folder of this test goes away
+    .finally(() => chmodSync(c.data, 0o700));
+  assert.equal(refused.stdout, '1\n', refused.stderr);
+  assert.ok(alive(other));
+  // a Mac has no folder in memory that a sandbox leaves open
+  if (process.platform === 'darwin') {
+    for (const ran of [refused, ended]) assert.equal(ran.stderr, 'Caretaker: nothing was ended. There is no folder this command may write to, as in a read-only sandbox, so the guard cannot find out whose these programs are. Leave them, or tell your person.\n');
+    assert.equal(ended.stdout, '1\n');
+    assert.ok(alive(own));
+  } else {
+    assert.match(refused.stderr, /another conversation/);
+    assert.deepEqual([ended.stdout, ended.stderr], ['0\n', '']);
+  }
+});
+
+test('a terminal that T3 opens beside a conversation is the person\'s: nothing in it is guarded', async (t) => {
+  const c = computer(t);
+  const lines = `[ ! -r ~/.oma/caretaker/guard/shell.sh ] || . ~/.oma/caretaker/guard/shell.sh\n`;
+  for (const file of ['.bashrc', '.profile', '.zshenv', '.zprofile']) writeFileSync(join(c.home, file), lines);
+  const terminal = { CLAUDE_CODE_SESSION_ID: '', COPILOT_AGENT_SESSION_ID: '', T3CODE_PROJECT_ROOT: c.top, CLAUDE_AGENT_SDK_VERSION: '0.1.0', TERM_PROGRAM: 'T3' };
+  const shells = process.platform === 'darwin' ? ['bash', 'zsh'] : ['bash'];
+  for (const shell of shells) {
+    for (const how of ['-i', '-l']) {
+      const other = await c.waits(theirs);
+      const asked = `type kill pkill rm mv docker; echo "PATH=$PATH"; kill ${other} && echo ended`;
+      const ran = await program(SHELL, [shell, c.top, `exec ${shell} ${how} -c '${asked}'`], { env: { ...c.env, ...terminal } });
+      assert.match(ran.stdout, /^ended$/m, `${shell} ${how}: ${ran.stderr}`);
+      assert.doesNotMatch(ran.stdout, /function|\.oma/, `${shell} ${how}`);
+      assert.doesNotMatch(ran.stderr, /Caretaker/, `${shell} ${how}`);
+    }
+  }
+  assert.equal(c.refused(), '');
 });

@@ -66,6 +66,8 @@ An entry goes only when **every** line of its kind is true. "In use" is part 3.
 | | the image of a dev container (`vsc-…`) | no container uses it · its name was given over an hour ago |
 | | any other image | no container used it at any round, for 2 days in all. A gap of over 100 minutes between two rounds adds nothing to them and does not begin them anew |
 
+**The size** of what stays may be "not known": a look goes no further into a folder than it takes to see that it stays.
+
 **Changed** means the later of two times: when the content changed, and when the entry was put there. An archive that was just unpacked has old dates inside, and is new.
 
 **Only here.** Git calls a copy clean, and removes it without force, while it still holds work. So a copy stays while one of these holds:

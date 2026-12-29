@@ -27,6 +27,7 @@ type Record_ = {
   /** When the last request began. */
   asked: number | null;
   model: string | null;
+  provider: string | null;
   /** The question that has no answer yet, or the turn that is open. */
   asks: boolean;
   says: 'works' | 'rests' | null;
@@ -34,7 +35,7 @@ type Record_ = {
   figures: { resets_at?: number }[];
 };
 
-const fresh = (): Record_ => ({ read: 0, folder: null, asked: null, model: null, asks: false, says: null, since: null, figures: [] });
+const fresh = (): Record_ => ({ read: 0, folder: null, asked: null, model: null, provider: null, asks: false, says: null, since: null, figures: [] });
 const moment = (text: unknown): number | null => (typeof text === 'string' && !Number.isNaN(Date.parse(text)) ? Date.parse(text) : null);
 const gone = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
 
@@ -95,7 +96,10 @@ function claudeLine(state: Record_, line: Line, answers: Answer[]): void {
 function codexLine(state: Record_, line: Line, answers: Answer[]): void {
   const said = line.payload ?? {};
   const at = moment(line.timestamp);
-  if (line.type === 'session_meta') state.folder = said.cwd ?? state.folder;
+  if (line.type === 'session_meta') {
+    state.folder = said.cwd ?? state.folder;
+    state.provider = said.model_provider ?? state.provider;
+  }
   if (line.type === 'turn_context') state.model = said.model ?? state.model;
   if (line.type !== 'event_msg') return;
   if (said.type === 'token_count') {
@@ -108,11 +112,12 @@ function codexLine(state: Record_, line: Line, answers: Answer[]): void {
   const ended = typeof said.completed_at === 'number' ? said.completed_at * 1000 : at;
   const asked = typeof said.started_at === 'number' ? said.started_at * 1000 : null;
   if (said.type === 'turn_aborted' || ended === null || asked === null) return;
-  if (!said.error) answers.push({ asked, at: ended, model: state.model, refused: null });
+  const from = state.provider === null ? {} : { provider: state.provider };
+  if (!said.error) answers.push({ asked, at: ended, model: state.model, ...from, refused: null });
   else if (said.error.codex_error_info === 'usage_limit_exceeded') {
     const figure = state.figures.length === 1 && state.figures[0]!.resets_at! * 1000 > ended ? state.figures[0]!.resets_at! * 1000 : null;
     const back = sentenced(said.error.message, ended) ?? figure;
-    answers.push({ asked, at: ended, model: state.model, refused: { kind: null, back } });
+    answers.push({ asked, at: ended, model: state.model, ...from, refused: { kind: null, back } });
   }
 }
 

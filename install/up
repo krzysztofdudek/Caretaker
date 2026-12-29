@@ -149,12 +149,13 @@ say "Caretaker $version is in $program, and its command is $launcher."
 tries=0
 while [ "$tries" -lt "${CARETAKER_WAIT:-90}" ]; do
   now=$(cat "$oma/data/began" 2>/dev/null || true)
-  [ -n "$now" ] && [ "$now" != "$began" ] && "$launcher" check >/dev/null 2>&1 && break
+  [ -n "$now" ] && [ "$now" != "$began" ] && "$launcher" check --installed >/dev/null 2>&1 && break
   tries=$((tries + 1))
   sleep 1
 done
 if [ "$tries" -ge "${CARETAKER_WAIT:-90}" ]; then
-  "$launcher" check || true
+  "$launcher" check --installed || true
   refuse 'The new version has not shown that it works.'
 fi
-exec "$launcher" check
+# `check` alone also ends with 1 for what no installation mends, which is said here all the same
+exec "$launcher" check --installed

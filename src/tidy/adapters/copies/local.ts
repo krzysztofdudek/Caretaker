@@ -79,7 +79,7 @@ async function commitsOnlyHere(git: Git, folders: Folders, branch: string | null
 const DAY_MS = 86_400_000;
 
 /** The newest of when the copy's git folder and what git ignores there last changed; null when one of them cannot be read. */
-async function lastTouched(git: Git, folder: string, gitDir: string): Promise<number | null> {
+async function lastTouched(git: Git, folder: string, gitDir: string, young?: number): Promise<number | null> {
   const own = touched(gitDir);
   const names = await ignored(git);
   if (own === null || names === null) return null;
@@ -87,9 +87,11 @@ async function lastTouched(git: Git, folder: string, gitDir: string): Promise<nu
   for (const name of names) {
     const path = join(folder, name);
     try {
-      const found = name.endsWith('/') ? await walk(path) : await lstat(path).then((s) => ({ changed: Math.max(s.mtimeMs, s.ctimeMs) }));
+      const found = name.endsWith('/') ? await walk(path, young) : await lstat(path).then((s) => ({ changed: Math.max(s.mtimeMs, s.ctimeMs) }));
       if (!found) return null;
       newest = Math.max(newest, found.changed);
+      // nothing older can make it young no more
+      if (young !== undefined && newest > young) return newest;
     } catch {
       // a file whose age cannot be read makes the age of the copy unknown
       return null;
@@ -105,11 +107,11 @@ async function look(folder: string, known: Mounts, now?: () => number): Promise<
   const mounted = known.below(folder);
   // whatever changed lately stays for its age: nothing more is asked of it, which is most of what a look costs
   const age = folders ? touched(folders.gitDir) : null;
-  const young = now !== undefined && age !== null && now() - age < 2 * DAY_MS;
+  const since = now === undefined ? undefined : now() - 2 * DAY_MS;
+  const young = since !== undefined && age !== null && age > since;
   // nothing enters a disk that is mounted: a network folder that is dead would hold the look for good
-  const walked = young || mounted ? null : await walk(folder);
   const unread: Copy = {
-    kind: 'copies', id: folder, name: folder, bytes: walked?.bytes ?? null, folder, repository: folder, head: null, branch: null, detached: null,
+    kind: 'copies', id: folder, name: folder, bytes: null, folder, repository: folder, head: null, branch: null, detached: null,
     main: null, inMain: null, branchGone: null, inAnotherBranch: null, changed: null, hidden: null, underway: null, onlyHere: null,
     locked: null, submodules: null, mounted, special: null, touched: null, inside: null,
   };
@@ -123,7 +125,7 @@ async function look(folder: string, known: Mounts, now?: () => number): Promise<
   const head = await headOf(git, branchGone, folders);
   const main = await mainOf(git);
   const others = head === null ? null : await out(git, 'for-each-ref', '--count=1', `--contains=${head}`, 'refs/heads', 'refs/remotes');
-  return {
+  const said = {
     ...unread,
     repository: dirname(folders.common),
     head, branch, detached, main, branchGone,
@@ -135,7 +137,18 @@ async function look(folder: string, known: Mounts, now?: () => number): Promise<
     onlyHere: await commitsOnlyHere(git, folders, branch),
     locked: existsSync(join(folders.gitDir, 'locked')),
     submodules: await submodules(git, folders.gitDir),
-    touched: mounted ? age : await lastTouched(git, folder, folders.gitDir),
+  };
+  // what git says keeps it anyway: walking it would only tell its size, which no list of what goes needs
+  const kept = since !== undefined && (said.branchGone !== false || said.inMain !== true || said.changed !== false || said.hidden !== false
+    || said.underway !== false || said.locked !== false || said.submodules !== false || said.onlyHere !== 0);
+  if (kept) return { ...said, touched: age };
+  const last = mounted ? age : await lastTouched(git, folder, folders.gitDir, since);
+  if (mounted || (since !== undefined && last !== null && last > since)) return { ...said, touched: last };
+  const walked = await walk(folder);
+  return {
+    ...said,
+    bytes: walked?.bytes ?? null,
+    touched: last,
     special: walked?.special ?? null,
     inside: walked ? await inside(walked.repositories.filter((at) => at !== folder)) : null,
   };

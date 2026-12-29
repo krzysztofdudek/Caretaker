@@ -55,6 +55,13 @@ function suite(it: Case<Fixture>) {
 contract('simulated', 'repositories', simulated, suite);
 contract('real', 'repositories', real, suite);
 
+test('real repositories: a remote that changed is named anew', async (t) => {
+  const { port, home } = real(t);
+  assert.equal((await port.of(`${home}/.trees/order`))?.project, 'alice/films');
+  execFileSync('git', ['-C', `${home}/films`, 'remote', 'set-url', 'origin', 'git@example.invalid:alice/pictures.git']);
+  assert.equal((await port.of(`${home}/.trees/order`))?.project, 'alice/pictures');
+});
+
 test('real repositories: a remote on this computer says nothing of an owner', () => {
   assert.equal(projectOf('ssh://git@example.invalid:22/group/alice/films'), 'alice/films');
   assert.equal(projectOf('/srv/mirrors/films.git'), null);

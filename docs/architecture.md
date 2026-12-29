@@ -211,7 +211,7 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 
 The service removes a card 30 days after its program ended, and until then keeps finding the scratch folder of that session.
 
-**The rhythm.** Programs every 5 seconds, the environment of each new one once. Groups, containers and the queue once a minute, before the line is written. On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
+**The rhythm.** Programs every 5 seconds, the environment of each new one once. Groups and containers once a minute, before the line is written; the queue then too, when the look or a container shows a run that it has not named yet. Containers are asked by the socket that docker's own program would use, and by that program only where the socket is on no computer of this one. A repository's project is kept until its file `config` changes. On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
 
 `test/whole/mac-facts.ts` prints what a Mac answers to the questions of design part 12, with no names of programs or folders.
 
@@ -343,6 +343,7 @@ type Unit   = { name: string; always: boolean; on: boolean; wrapped: { job: stri
 - **Docker:** `docker inspect` as JSON, for labels too, never a list split into fields. Only when the endpoint is `unix://`, and every command gets it as `--host`. `ENOENT` and `ECONNREFUSED` at the socket mean that no container runs: `[]`. Any other failure is `null`.
 - **git:** without hooks and `fsmonitor`, and with `GIT_OPTIONAL_LOCKS=0`. Words on its error output make the fact `null`. Hidden files: `git ls-files -v`, a small letter or `S`. The reflog: `git rev-list <its commits> --not --branches --tags --remotes <the reflog of its branch>`. Never `prune`.
 - **Sessions:** a running one stands in a command line or in `~/.claude/sessions/<program>.json`. A record is `~/.claude/projects/<folder>/<session>.jsonl`, the folder with `-` for all but letters and digits.
+- **Walks:** a folder that changed within a day is walked only as far as the first such thing, and a copy that changed within 2 days or that git keeps is not walked.
 - **The queue:** `lease status --json`. It is an answer when `form` is 1 and `own` is a list; each entry has `command` and `folder`. A command that is `null` or ends in `…` or `...` was hidden or cut: missing. The queue was here once when `~/.oma/engine-room` is there or `seen.json` says so. Its jobs lie in `~/.oma/engine-room/cache/jobs`, which the brake spares for the group of a job ([pausing.md](pausing.md), part 3).
 - **systemd:** `systemctl show --timestamp=unix`.
 - **File systems:** ext, xfs, btrfs, zfs, f2fs, overlay, tmpfs, apfs and hfs count as this computer's own.

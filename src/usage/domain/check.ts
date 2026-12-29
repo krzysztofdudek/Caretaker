@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.5.2';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -27,6 +27,8 @@ export type Seen = {
   telling: string[];
   /** What is only said, and makes nothing wrong. */
   notes: string[];
+  /** When the service started, for an installer: the code then says only whether that service has looked. */
+  started?: number | null;
 };
 
 const OLD_MS = 3 * 60_000;
@@ -45,6 +47,8 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   else if (seen.lacks) wrong.push(`How much memory the programs hold is not known: ${seen.lacks} is not there.`);
   else if (!minute) wrong.push('The service runs, but has written no line yet.');
   else if (at - Date.parse(minute.at) > OLD_MS) wrong.push(`The service runs, but has written no line since ${clock(Date.parse(minute.at))}.`);
+  const looked = runs && minute !== null && Date.parse(minute.at) >= (seen.started ?? 0);
+  if (seen.started && runs && minute && !looked) wrong.push('The service has written no line since it started.');
   if (damaged) wrong.push(`settings.json: ${damaged.wrong}. The settings from before ${clock(damaged.since)} hold.`);
   if (!seen.lacks && minute && minute.computer.memory_used === null) wrong.push('How much memory the programs hold is not known.');
   if (minute && minute.computer.cpu === null) wrong.push('How much processor the programs take is not known.');
@@ -74,8 +78,9 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
 
   also.push(...seen.notes);
 
-  if (wrong.length) return { text: [...wrong, ...also].join('\n'), code: 1 };
+  const code = seen.started !== undefined ? (looked ? 0 : 1) : wrong.length ? 1 : 0;
+  if (wrong.length) return { text: [...wrong, ...also].join('\n'), code };
   const last = `Last minute ${clock(Date.parse(minute!.at))}${disk ? `, disk ${clock(Date.parse(disk.at))}` : ''}.`;
   const works = `Caretaker ${VERSION} works on ${minute!.computer.name}. ${last}${own ? ` It takes ${own}.` : ''}`;
-  return { text: [works, ...also].join('\n'), code: 0 };
+  return { text: [works, ...also].join('\n'), code };
 }

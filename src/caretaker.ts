@@ -63,7 +63,7 @@ const ports: Ports = {
   // a Mac allows no ceiling for one conversation
   ceilings: mac ? { set: async () => null, refused: async () => null, read: async () => null } : systemdCeilings(),
   copies: localCopies({ now: clock.now }),
-  files: localFiles(home),
+  files: localFiles(home, undefined, clock.now),
   docker: engine(),
   packages: npmPackages({ cache: join(home, '.npm') }),
   uses: localUses({ home, now: clock.now, queueWasHere: async () => JSON.parse(await store.read('data/tidy/seen.json') ?? '{}').queueWasHere === true }),

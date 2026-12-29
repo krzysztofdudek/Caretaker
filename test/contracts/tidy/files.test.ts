@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -136,4 +136,23 @@ test('real files: what listens inside, a live link, a damaged repository inside,
   assert.deepEqual([of('pipe').special, of('live').link, of('dead').link, of('outer').inside], [true, true, true, null]);
   assert.equal(typeof of('two\u2028lines\u2029').bytes, 'number');
   assert.deepEqual([of('mounted').mounted, of('mounted').bytes, of('mounted').changed], [true, null, null]);
+});
+
+test('real files: what changed within a day is told by its age alone, and a name that stays is not walked', async (t) => {
+  const box = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-young-')));
+  t.after(() => rmSync(box, { recursive: true, force: true }));
+  for (const name of ['fresh', 'claude-1']) {
+    mkdirSync(join(box, 'tmp', name), { recursive: true });
+    writeFileSync(join(box, 'tmp', name, 'file'), 'x');
+  }
+  // the moment the newest of them was written: the test asks no clock
+  const made = statSync(join(box, 'tmp', 'claude-1', 'file')).ctimeMs;
+  const ask = { home: join(box, 'home'), temporary: [join(box, 'tmp')] };
+  const of = async (now: number) => Object.fromEntries((await localFiles(ask.home, undefined, () => now).look(ask))!.map((one) => [one.name.slice(one.name.lastIndexOf('/') + 1), one]));
+  const young = await of(made);
+  assert.equal(young.fresh!.bytes, null);
+  assert.ok(young.fresh!.changed! > 0);
+  assert.equal(young['claude-1']!.bytes, null);
+  const later = await of(made + 2 * 86_400_000);
+  assert.ok(later.fresh!.bytes! > 0);
 });

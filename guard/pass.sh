@@ -76,6 +76,14 @@ case $_caretaker_name in
     _caretaker_mac=1 ;;
 esac
 
+# as in judge.sh
+_caretaker_computer() {
+  _caretaker_computer_=
+  [ ! -r "$_caretaker_data/name" ] || IFS= read -r _caretaker_computer_ <"$_caretaker_data/name"
+  [ -n "$_caretaker_computer_" ] || { _caretaker_computer_=$(uname -n); _caretaker_computer_=${_caretaker_computer_%%.*}; }
+  printf '%s' "$_caretaker_computer_"
+}
+
 # `sudo` fails instead of asking. `-S` reads the password from the command, so it stays as typed, joined with others too.
 if [ $_caretaker_name = sudo ]; then
   _caretaker_value=0
@@ -96,7 +104,7 @@ if [ $_caretaker_name = sudo ]; then
       _caretaker_letter=${_caretaker_rest%"${_caretaker_rest#?}"}
       _caretaker_rest=${_caretaker_rest#?}
       case $_caretaker_letter in
-        A) echo 'Caretaker: nothing was run. sudo -A would open a password window. Give your person the command.' >&2; exit 1 ;;
+        A) echo "Caretaker: nothing was run. sudo -A would open a password window. Give your person the command, for a terminal on $(_caretaker_computer)." >&2; exit 1 ;;
         S) _caretaker_start "$@" ;;
         [ughpCTrtRDU]) [ -n "$_caretaker_rest" ] || _caretaker_value=1; break ;;
       esac
@@ -108,7 +116,7 @@ if [ $_caretaker_name = sudo ]; then
   _caretaker_mark sudo "$_caretaker_found"
   "$_caretaker_found" -n "$@"
   _caretaker_code=$?
-  [ $_caretaker_code = 0 ] || "$_caretaker_found" -n true 2>/dev/null || echo 'Caretaker: sudo needs a password, which an agent is not asked for. Give your person the command.' >&2
+  [ $_caretaker_code = 0 ] || "$_caretaker_found" -n true 2>/dev/null || echo "Caretaker: sudo needs a password, which an agent is not asked for. Give your person the command, for a terminal on $(_caretaker_computer)." >&2
   exit $_caretaker_code
 fi
 

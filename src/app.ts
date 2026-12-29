@@ -5,6 +5,7 @@ import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
 import type { T3 } from './shared/ports/t3.ts';
 import { listing, listPrograms } from './guard/acts/listing.ts';
+import { NAME } from './guard/domain/record.ts';
 import { troubles as guardTroubles } from './guard/acts/troubles.ts';
 import { typed as guarded } from './guard/acts/typed.ts';
 import type { StartFiles } from './guard/ports/start-files.ts';
@@ -117,6 +118,8 @@ export function makeApp(given: Ports, zone: string): App {
   const listGuarded = async (programs: Parameters<typeof listPrograms>[1], running: string[], settings: Settings): Promise<void> => {
     const conversations = [...new Set([...(await allCards()).map((card) => card.conversation), ...running])];
     await listing(ports, { programs, conversations, disk: await lastDisk(ports.store), settings });
+    const name = settings.name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name;
+    if (name && await ports.store.read(NAME) !== `${name}\n`) await ports.store.write(NAME, `${name}\n`);
   };
 
   /** Writes about the minute and passes on what waits on the computers in `look_at`. */
@@ -332,7 +335,7 @@ export function makeApp(given: Ports, zone: string): App {
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
       : words[0] === 'guard' ? guarded({ ...ports, store: given.store }, words.slice(1), await computerName(), zone)
       : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
-      : typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await guardTroubles(ports, await allCards(), await computerName(), zone), zone) : ask(ports, words, zone)),
+      : words[0] === 'check' && typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await guardTroubles(ports, await allCards(), await computerName(), zone), zone, words[1] === '--installed') : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
     now,
     next,

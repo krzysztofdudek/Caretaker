@@ -52,6 +52,14 @@ circle() {
   exit 4
 }
 
+# The computer as Caretaker calls it, since whoever reads a command may sit at another one. The service writes the name.
+computer() {
+  _caretaker_computer_=
+  [ ! -r "$_caretaker_data/name" ] || IFS= read -r _caretaker_computer_ <"$_caretaker_data/name"
+  [ -n "$_caretaker_computer_" ] || { _caretaker_computer_=$(uname -n); _caretaker_computer_=${_caretaker_computer_%%.*}; }
+  printf '%s' "$_caretaker_computer_"
+}
+
 # Kept for 7 days, without the command line: many commands hide their error output.
 refuse() {
   printf 'Caretaker: %s\n' "$2" >&2
@@ -60,10 +68,11 @@ refuse() {
 }
 
 _caretaker_work=
-# without room for a file of its own the caller refuses
+# without room for a file of its own the caller refuses. A read-only sandbox of Codex leaves no temporary folder, and on
+# Linux /dev/shm alone
 start_work() {
   [ -n "$_caretaker_work" ] && return 0
-  _caretaker_work=$(mktemp -d "${TMPDIR:-/tmp}/caretaker-judge.XXXXXX" 2>/dev/null) || { _caretaker_work=; return 1; }
+  _caretaker_work=$(mktemp -d "${TMPDIR:-/tmp}/caretaker-judge.XXXXXX" 2>/dev/null || mktemp -d /dev/shm/caretaker-judge.XXXXXX 2>/dev/null) || { _caretaker_work=; return 1; }
   trap '/bin/rm -rf "$_caretaker_work"' EXIT
   trap 'exit 2' HUP INT TERM
 }
@@ -159,6 +168,7 @@ mine() {
 # ---- programs: docs/guards.md, part 3 ----
 
 _caretaker_not_listed='nothing was ended. The list of programs did not come, so nobody knows whose they are. Try again.'
+_caretaker_no_folder='nothing was ended. There is no folder this command may write to, as in a read-only sandbox, so the guard cannot find out whose these programs are. Leave them, or tell your person.'
 
 # Every program: number, parent, group, user, terminal, how long it runs, command; then the marks of those that show any.
 list_programs() {
@@ -332,7 +342,7 @@ judge_programs() {
   if [ "$_caretaker_unknown" = "$_caretaker_total" ]; then
     _caretaker_said=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $3 }')
     _caretaker_numbers=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '{ printf " %s", $1 }')
-    refuse 'nobody knows who started it' "nothing was ended. Nothing says who started $_caretaker_said. If it has to go, give your person this command: kill${2:+ $2}$_caretaker_numbers"
+    refuse 'nobody knows who started it' "nothing was ended. Nothing says who started $_caretaker_said. If it has to go, give your person this command, for a terminal on $(computer): kill${2:+ $2}$_caretaker_numbers"
   fi
   _caretaker_said=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '$2 != "own" { if (++n <= 8) printf "%s%s %s (%s)", (n > 1 ? ", " : ""), $1, $3, $4 } END { if (n > 8) printf " and %d more", n - 8 }')
   _caretaker_are=is
@@ -387,7 +397,7 @@ do_kill() {
     shift
   done
   [ -n "$_caretaker_numbers$_caretaker_groups" ] || return 0
-  start_work || refuse 'the list of programs did not come' "$_caretaker_not_listed"
+  start_work || refuse 'no folder to write to' "$_caretaker_no_folder"
   if [ -n "$_caretaker_groups" ]; then
     within "$_caretaker_work/groups" ps -A -o pid= -o pgid= -o args= || refuse 'the list of programs did not come' "$_caretaker_not_listed"
     for _caretaker_group in $_caretaker_groups; do
@@ -494,7 +504,8 @@ do_killall() {
 
 # Of what pgrep found, the shells that run this very command are left out: their words hold the pattern.
 judge_found() {
-  start_work && list_programs || refuse 'the list of programs did not come' "$_caretaker_not_listed"
+  start_work || refuse 'no folder to write to' "$_caretaker_no_folder"
+  list_programs || refuse 'the list of programs did not come' "$_caretaker_not_listed"
   _caretaker_numbers=$(printf '%s\n' "$1" | awk -v self=$$ '
     function base(p) { sub(/.*\//, "", p); return p }
     NR == FNR { if ($1 == "A") { up[$2] = $3; first[$2] = base($8); second[$2] = base($9) } next }
@@ -580,8 +591,8 @@ refuse_folder() {
   [ -z "${HOME:-}" ] || case $_caretaker_shown in "$HOME") _caretaker_shown='~ (your home folder)' ;; "$HOME"/*) _caretaker_shown="~${_caretaker_shown#"$HOME"}" ;; esac
   _caretaker_again="$_caretaker_command -r"
   [ "$_caretaker_command" = rm ] && _caretaker_again='rm -rf'
-    _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command: $_caretaker_again $(quote "$1")"
-  [ "$_caretaker_command" != mv ] || _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command: cd $(quote "$(pwd -P)") && mv $_caretaker_typed"
+    _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command, for a terminal on $(computer): $_caretaker_again $(quote "$1")"
+  [ "$_caretaker_command" != mv ] || _caretaker_offer=" If all of it is yours, such as a clone you made, give your person this command, for a terminal on $(computer): cd $(quote "$(pwd -P)") && mv $_caretaker_typed"
   # nothing is offered that would take the home folder along
   _caretaker_home=$(real "${HOME:-/nowhere}") || _caretaker_home=
   for _caretaker_folder in "${HOME:-}" "$_caretaker_home"; do
@@ -729,7 +740,7 @@ judge_containers() {
     circle) circle ;;
     silent) _caretaker_said="Docker did not answer, so nobody knows whose $_caretaker_name is. Try again." ;;
     another) _caretaker_said="The container $_caretaker_name is another conversation's. Leave it, or tell your person." ;;
-    *) _caretaker_said="Nothing says who started the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. If it has to go, give your person this command: $_caretaker_told" ;;
+    *) _caretaker_said="Nothing says who started the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. If it has to go, give your person this command, for a terminal on $(computer): $_caretaker_told" ;;
   esac
   refuse "$_caretaker_whose container" "nothing was $_caretaker_done_. $_caretaker_said"
 }
@@ -884,7 +895,7 @@ judge_security() {
   case $_caretaker_verb in
     help | error | leaks | list-smartcards | find-certificate | find-identity | verify-cert | dump-trust-settings | requirement-evaluate | translocate-*) return 0 ;;
     list-keychains | default-keychain | login-keychain)
-      ! has -s "$@" || window "\`security $_caretaker_verb -s\` changes the keychains of all programs. Name your own keychain at the end of each call; anything else your person runs."
+      ! has -s "$@" || window "\`security $_caretaker_verb -s\` changes the keychains of all programs. Name your own keychain at the end of each call; anything else your person runs, in a terminal on $(computer)."
       return 0 ;;
     find-generic-password | find-internet-password)
       _caretaker_secret=0
@@ -892,7 +903,7 @@ judge_security() {
       [ $_caretaker_secret = 1 ] || return 0 ;;
     dump-keychain) has -d "$@" || return 0 ;;
     create-keychain | unlock-keychain | lock-keychain | delete-keychain | set-keychain-settings | show-keychain-info | set-keychain-password | add-generic-password | add-internet-password | delete-generic-password | delete-internet-password | set-generic-password-partition-list | set-internet-password-partition-list | set-key-partition-list | find-key | create-keypair | add-certificates | delete-certificate | delete-identity | import | export) ;;
-    *) window "\`security $_caretaker_verb\` asks for a password, or is not known to the guard. If it is needed, your person runs it." ;;
+    *) window "\`security $_caretaker_verb\` asks for a password, or is not known to the guard. If it is needed, your person runs it, in a terminal on $(computer)." ;;
   esac
   # the keychain is what -k names for these, else the last word
   _caretaker_keychain=
@@ -944,7 +955,7 @@ passphrase() {
 debugger() {
   start_work || window "There is no room to ask whether developer mode is on."
   within "$_caretaker_work/mode" "$(PATH=$_caretaker_given; find_next DevToolsSecurity || echo DevToolsSecurity)" -status && grep -q 'is currently enabled' "$_caretaker_work/mode" && return 0
-  window "\`$1\` would open a password window: developer mode is off. Print and log instead, or your person switches it on once with: sudo DevToolsSecurity -enable"
+  window "\`$1\` would open a password window: developer mode is off. Print and log instead, or your person switches it on once, in a terminal on $(computer): sudo DevToolsSecurity -enable"
 }
 
 judge_windows() {
@@ -959,7 +970,7 @@ judge_windows() {
     xctrace) [ "${1:-}" != record ] || debugger 'xctrace record' ;;
     swift) [ "${1:-repl}" != repl ] || debugger 'swift repl' ;;
     osascript)
-      case " $* " in *'administrator privileges'*) window 'With administrator privileges osascript opens a password window. Your person runs it.' ;; esac ;;
+      case " $* " in *'administrator privileges'*) window "With administrator privileges osascript opens a password window. Your person runs it, in a terminal on $(computer)." ;; esac ;;
   esac
 }
 

@@ -7,6 +7,8 @@ export const REFUSED = 'data/guard/refused';
 export const RULES = 'data/guard/rules';
 export const YES = 'config/guard.json';
 export const SCRIPT = 'guard/shell.sh';
+/** What a refusal calls this computer. */
+export const NAME = 'data/guard/name';
 
 export type Rule = 'programs' | 'folders' | 'windows';
 export const RULE_NAMES: Rule[] = ['programs', 'folders', 'windows'];

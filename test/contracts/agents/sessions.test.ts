@@ -17,6 +17,8 @@ type Fixture = {
   /** A request a minute in, and its answer or its refusal. */
   answer(agent: Agent, session: string): void;
   refuse(agent: Agent, session: string): void;
+  /** An answer of Codex whose record names the provider. */
+  from(provider: string, session: string): void;
   question(session: string): void;
   reply(session: string): void;
   /** A program of Claude that runs, or one that ended. */
@@ -44,6 +46,10 @@ function suite(it: Case<Fixture>): void {
       assert.deepEqual(byId(await port.look(agent))[FILMS]!.answers, []);
     }));
   }
+  test(...it('codex: an answer says which provider it came from', async ({ port, from }) => {
+    from('stand-in', FILMS);
+    assert.equal(byId(await port.look('codex'))[FILMS]!.answers[0]!.provider, 'stand-in');
+  }));
   test(...it('a question stands until it is answered', async ({ port, question, reply }) => {
     question(FILMS);
     assert.equal(byId(await port.look('claude'))[FILMS]!.asks, true);
@@ -85,6 +91,10 @@ function simulated(): Fixture {
     port: sim.port,
     answer: (agent, session) => answered(agent, session, false),
     refuse: (agent, session) => answered(agent, session, true),
+    from: (provider, session) => {
+      answered('codex', session, false);
+      one('codex', session).answers.at(-1)!.provider = provider;
+    },
     question: (session) => { one('claude', session).asks = true; },
     reply: (session) => { one('claude', session).asks = false; },
     program: (session, lives) => { Object.assign(one('claude', session), { lives, says: 'works' }); },
@@ -108,8 +118,8 @@ function invented(t: TestContext) {
   const user = (seconds: number) => ({ type: 'user', isSidechain: false, cwd: '/home/alice/films', timestamp: at(seconds), message: { role: 'user', content: 'words' } });
   const said = (more: object) => ({ type: 'assistant', isSidechain: false, timestamp: at(90), message: { model: 'films-model', content: [] }, ...more });
   const event = (payload: object, seconds: number) => ({ type: 'event_msg', timestamp: at(seconds), payload });
-  const turn = (session: string, error: object | undefined) => write('codex', session,
-    { type: 'session_meta', timestamp: at(0), payload: { id: session, cwd: '/home/alice/films' } },
+  const turn = (session: string, error: object | undefined, more: object = {}) => write('codex', session,
+    { type: 'session_meta', timestamp: at(0), payload: { id: session, cwd: '/home/alice/films', ...more } },
     { type: 'turn_context', timestamp: at(60), payload: { model: 'films-model' } },
     event({ type: 'task_started', started_at: BEGAN / 1000 + 60 }, 60),
     event({ type: 'token_count', rate_limits: { primary: { used_percent: 100, resets_at: BACK / 1000 }, secondary: null } }, 61),
@@ -122,6 +132,7 @@ function invented(t: TestContext) {
       ? write(agent, session, user(60), { type: 'api-request', params: { model: 'films-model' } },
         said({ message: { model: '<synthetic>', content: [] }, apiError: 'usage_limit_reached', quotaLimits: { rateLimitType: 'seven_day', resetsAt: BACK / 1000 } }))
       : turn(session, { message: 'words', codex_error_info: 'usage_limit_exceeded' })),
+    from: (provider, session) => turn(session, undefined, { model_provider: provider }),
     question: (session) => write('claude', session, user(60), said({ message: { model: 'films-model', content: [{ type: 'tool_use', name: 'AskUserQuestion' }] } })),
     reply: (session) => write('claude', session, user(120)),
     program: (session, lives) => {
@@ -163,12 +174,14 @@ test('real sessions: of a long record only the end is read at first, and a Codex
   const { home, path, write, user, said } = invented(t);
   const filler = { type: 'x', text: 'a'.repeat(300 * 1024) };
   write('claude', FILMS, user(30), said({}), filler, user(60), said({}));
-  write('codex', DESK, { type: 'session_meta', payload: { cwd: '/home/alice/desk' } }, filler,
+  write('codex', DESK, { type: 'session_meta', payload: { cwd: '/home/alice/desk', model_provider: 'stand-in' } }, filler,
+    { type: 'event_msg', timestamp: at(30), payload: { type: 'task_complete', started_at: BEGAN / 1000, completed_at: BEGAN / 1000 + 30 } },
     { type: 'event_msg', timestamp: at(60), payload: { type: 'task_started' } });
   const port = localSessions({ home, now: () => BEGAN, began: async () => 12, cards: async () => [{ session: DESK, program: 7, started: 12 }] });
   assert.equal(byId(await port.look('claude'))[FILMS]!.answers.length, 1);
   const [codex] = (await port.look('codex'))!;
   assert.deepEqual([codex!.folder, codex!.says, codex!.lives], ['/home/alice/desk', 'works', true]);
+  assert.deepEqual(codex!.answers.map((one) => one.provider), ['stand-in']);
   assert.ok(path('codex', DESK));
 });
 

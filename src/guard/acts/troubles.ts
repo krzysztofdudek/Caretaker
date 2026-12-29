@@ -4,7 +4,7 @@ import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import { FAULTS, RULES, SCRIPT, SINCE, stoppedIn } from '../domain/record.ts';
 import { folderLines, FOLDERS } from '../domain/shared.ts';
-import { broke, SSH, stamp, unreached } from '../domain/words.ts';
+import { broke, SSH, stamp, unknown, unreached } from '../domain/words.ts';
 
 /** `wrong` makes `check` end with 1; `also` is only said. */
 export type Troubles = { wrong: string[]; also: string[] };
@@ -13,6 +13,8 @@ const DAY_S = 86_400;
 const OLD_MS = 3 * 60_000;
 /** Those that the guard can reach. */
 const REACHED: Agent[] = ['claude', 'codex', 'copilot'];
+/** Whose commands may run where nothing can be written, so that no mark says nothing. */
+const SANDBOXED: Agent[] = ['codex'];
 
 /** `cards`: every card there is. */
 export async function troubles({ clock, store }: { clock: Clock; store: Store }, cards: Card[], computer: string, zone: string): Promise<Troubles> {
@@ -40,7 +42,11 @@ export async function troubles({ clock, store }: { clock: Clock; store: Store },
     if (card.at >= (newest.get(card.agent)?.at ?? 0)) newest.set(card.agent, card);
   }
   const seen = await store.list('data/guard/seen');
-  for (const [agent, card] of newest) if (!seen.includes(card.session)) out.wrong.push(unreached(agent));
+  for (const [agent, card] of newest) {
+    if (seen.includes(card.session)) continue;
+    if (SANDBOXED.includes(agent)) out.also.push(unknown(agent));
+    else out.wrong.push(unreached(agent));
+  }
   if (rules.split('\n').includes('programs') && !seen.includes('ssh')) out.also.push(SSH(computer));
   return out;
 }

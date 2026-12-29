@@ -8,7 +8,7 @@ import type { T3 } from '../../shared/ports/t3.ts';
 import { cardOf } from '../domain/cards.ts';
 import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
-import { clocksOf, minuteOf, named, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
+import { clocksOf, minuteOf, named, runsSeen, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
 import { count, newTally } from '../domain/tally.ts';
 import { CONVERSATION_MARKS } from '../domain/minute.ts';
 import { busiestIn, runsIn, wholesIn, type Looked, type Whole } from '../domain/runs.ts';
@@ -244,7 +244,8 @@ export function measuring(ports: Measuring) {
       const containers = await ports.containers.running();
       const late = ports.clock.now() - look.at;
       names = new Map((containers ?? []).map((c) => [c.id, c.name]));
-      for (const job of await ports.queue.jobs() ?? []) jobs.set(job.run, job);
+      // asking the queue starts a program, and it can add something only for a run it has not named yet
+      if (runsSeen(look, containers).some((run) => !jobs.has(run))) for (const job of await ports.queue.jobs() ?? []) jobs.set(job.run, job);
       const previous = before;
       before = { clocks: clocksOf(look, containers, previous?.clocks ?? null), at: look.at, late };
       const used = tally.used;

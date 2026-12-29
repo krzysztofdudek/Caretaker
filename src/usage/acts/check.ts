@@ -10,7 +10,7 @@ import { checked, type Alive } from '../domain/check.ts';
 import { lastDisk, lastMinute, lines } from './lines.ts';
 import { damagedSince } from './settings.ts';
 
-export async function check({ clock, store, others, computer }: { clock: Clock; store: Store; others: Others; computer: Computer }, telling: string[], guard: { wrong: string[]; also: string[] }, zone: string): Promise<{ text: string; code: number }> {
+export async function check({ clock, store, others, computer }: { clock: Clock; store: Store; others: Others; computer: Computer }, telling: string[], guard: { wrong: string[]; also: string[] }, zone: string, installed = false): Promise<{ text: string; code: number }> {
   const found = checkSettings(await store.read('config/settings.json'));
   const settings = 'settings' in found ? found.settings : DEFAULTS;
   const at = clock.now();
@@ -32,5 +32,6 @@ export async function check({ clock, store, others, computer }: { clock: Clock; 
     alive: lines<Alive>(await store.read('data/alive.json'))[0] ?? null,
     minute: await lastMinute(store, at),
     disk: await lastDisk(store),
+    ...(installed ? { started: Number(await store.read('data/began')) || null } : {}),
   });
 }

@@ -69,11 +69,18 @@ test('check says that the guard broke, that it does not reach an agent, and that
   await store.write('data/sessions/s-codex', card('codex', now - 3_600_000, now + 30_000));
   await store.write('data/sessions/s-old', card('claude', now - 3_600_000, now + 30_000));
   let said = await check();
-  assert.equal(said.code, 1);
-  assert.match(said.text, /The guard does not reach codex: its newest conversation ran commands without it\./);
+  // codex may run its commands in a sandbox that lets no mark be left, so this is said and nothing is wrong
+  assert.equal(said.code, 0);
+  assert.match(said.text, /Whether the guard reaches codex is not known: its newest conversation left no mark, and a command in a sandbox cannot leave one\./);
+  assert.doesNotMatch(said.text, /does not reach/);
   // a claude that began before the yes has no guard, and that is no fault
   assert.doesNotMatch(said.text, /reach claude/);
   assert.match(said.text, /Whether the guard stands over ssh is not known/);
+  await store.write('data/sessions/s-new', card('claude', now + 1000, now + 30_000));
+  said = await check();
+  assert.equal(said.code, 1);
+  assert.match(said.text, /The guard does not reach claude: its newest conversation ran commands without it\./);
+  await store.write(FILE('seen/s-new'), '');
   await store.write(FILE('seen/s-codex'), '');
   await store.write(FILE('seen/ssh'), '');
   said = await check();
@@ -167,4 +174,13 @@ test('a start file that cannot be written is named with the lines, to be put in 
   assert.match((await typed('guard on')).text, /~\/\.bashrc could not be written\. These lines have to be put in at its top by hand:\n {2}# >>> caretaker guard >>>/);
   world.ports.startFiles.take = async () => [{ path: '/home/alice/.bashrc', state: 'failed' }];
   assert.match((await typed('guard off')).text, /~\/\.bashrc could not be written\. These lines have to be taken out of it by hand:\n {2}# >>> caretaker guard >>>/);
+});
+
+test('the service writes down what a refusal calls this computer, and follows the settings', async () => {
+  const { world, store } = await open();
+  await world.move({ to: '08:04' });
+  assert.equal(await store.read(FILE('name')), 'Attic\n');
+  await store.write('config/settings.json', '{"name":"Cellar"}');
+  await world.move({ to: '08:06' });
+  assert.equal(await store.read(FILE('name')), 'Cellar\n');
 });

@@ -12,7 +12,8 @@ data="$HOME/.oma/caretaker/data"
 now=$(($(date +%s) * 1000))
 at=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 mkdir -p "$data/minutes"
-echo "$now$$" >"$data/began"
+# a number of its own at each start, not after the line below
+echo "$((now - 1000 + $$ % 1000))" >"$data/began"
 echo "{\\"at\\":$now,\\"cores\\":0.004,\\"memory\\":68157440}" >"$data/alive.json"
 echo "{\\"at\\":\\"$at\\",\\"seconds\\":10,\\"computer\\":{\\"name\\":\\"Attic\\",\\"cpu\\":1,\\"memory_used\\":1,\\"machine\\":false},\\"takers\\":[]}" >"$data/minutes/\${at%T*}.jsonl"
 echo "{\\"at\\":\\"$at\\",\\"total\\":1,\\"free\\":1,\\"places\\":[]}" >"$data/disk.json"
@@ -67,14 +68,14 @@ const SERVICE = HERE === 'Darwin' ? {
   start: 'systemctl --user restart',
 };
 
-test('up installs it for the user and ends like check, a second time brings it anew, and off takes it away', async (t) => {
+test('up installs it for the user and says that it works, a second time brings it anew, and off takes it away', async (t) => {
   const c = computer(t);
   for (const name of ['docker', 't3', 'lease']) c.standIn(name, 'exit 0');
   const up = await c.run('install/up');
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.5\.1 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.5\.1 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.5\.2 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.5\.2 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -93,6 +94,28 @@ test('up installs it for the user and ends like check, a second time brings it a
   assert.deepEqual([c.has(SERVICE.unit), c.has('.local/bin/caretaker'), c.has('.oma/caretaker/program'), c.has('.oma/caretaker/data/notes')], [false, false, false, false]);
   assert.ok(c.has('.oma/caretaker/config/settings.json') && c.has('.oma/caretaker/data/minutes'));
   assert.equal((await c.run('install/check')).code, 1);
+});
+
+test('an update ends with 0 once the service has looked, whatever else `check` finds, and with 1 when it does not come up', async (t) => {
+  const c = computer(t);
+  assert.equal((await c.run('install/up')).code, 0);
+  // what no installation mends
+  c.write('.oma/caretaker/config/settings.json', '{');
+  const up = await c.run('install/up');
+  assert.equal(up.code, 0, up.stderr + up.stdout);
+  assert.match(up.stdout, /^settings\.json: /m);
+  assert.equal((await c.run('install/check')).code, 1);
+
+  c.standIn(HERE === 'Darwin' ? 'launchctl' : 'systemctl', 'exit 0');
+  const down = await c.run('install/up');
+  assert.equal(down.code, 1, down.stdout);
+  assert.match(down.stderr, /The new version has not shown that it works\./);
+
+  // it starts, but writes no line of its own: the one from before is not enough
+  c.standIn(HERE === 'Darwin' ? 'launchctl' : 'systemctl', 'case "$*" in *restart* | bootstrap*) echo "$(($(date +%s) * 1000 + 60000))" >"$HOME/.oma/caretaker/data/began" ;; esac');
+  const mute = await c.run('install/up');
+  assert.equal(mute.code, 1, mute.stdout);
+  assert.match(mute.stdout, /The service has written no line since it started\./);
 });
 
 test('a command whose Node is gone says so and ends with 1', async (t) => {

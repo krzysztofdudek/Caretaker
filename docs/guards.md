@@ -51,7 +51,7 @@ In claude it holds for conversations that begin or are resumed after the yes. An
 | cursor, antigravity; fish, a shell with `ZDOTDIR`, one that reads no start files | not at all |
 | over ssh | the 3 lines on the other computer. The conversation comes along in `LC_CARETAKER`, which ssh usually hands on. **bash reads `.bashrc` there only when it is told that ssh started it, and some virtual machines do not tell it** |
 
-**Only for an agent:** the shell has the mark of a session, `LC_CARETAKER` or a job's `LEASE_RUN`. `T3CODE_THREAD_ID` alone is a person in a terminal of T3.
+**Only for an agent:** the shell has the mark of a session, `LC_CARETAKER` or a job's `LEASE_RUN`. `T3CODE_THREAD_ID` alone is a person in a terminal of T3: the terminal that T3 opens beside a conversation is theirs, and nothing is guarded there.
 
 | How it is called | Seen? |
 |---|---|
@@ -67,7 +67,7 @@ In claude it holds for conversations that begin or are resumed after the yes. An
 
 It needs neither the service nor Node. Without the plugin, new conversations of claude have no guard. **Without the service** it refuses more programs, but its list of shared folders grows old and may let one go. `check` says: "The guard's list of shared folders is from 11:07."
 
-**It shows that it is there.** Its shell leaves a mark for the session, the plugin's hook a card. For a card without a mark `check` says: "The guard does not reach codex: its newest conversation ran commands without it." When no ssh has reached it yet: "Whether the guard stands over ssh is not known. From another computer, `LC_CARETAKER=check ssh attic 'type kill'` must answer with a function."
+**It shows that it is there.** Its shell leaves a mark for the session, the plugin's hook a card. For a card without a mark `check` says: "The guard does not reach claude: its newest conversation ran commands without it.", and ends with 1. Codex may run its commands in a sandbox that lets nothing be written in `~/.oma`, so of it a missing mark tells nothing: "Whether the guard reaches codex is not known: its newest conversation left no mark, and a command in a sandbox cannot leave one." That is only said. When no ssh has reached it yet: "Whether the guard stands over ssh is not known. From another computer, `LC_CARETAKER=check ssh attic 'type kill'` must answer with a function."
 
 ## 3. Whose a program is
 
@@ -150,17 +150,21 @@ On the error output, with code 1. When none is the agent's, the first ends: "Lea
 
 > Caretaker: nothing was ended. 2 of these are not yours: 48213 node (another conversation), 48377 postgres (the service garden-db). End yours alone: kill 48190 48202
 
-> Caretaker: nothing was ended. Nothing says who started 48213 python3. If it has to go, give your person this command: kill 48213
+> Caretaker: nothing was ended. Nothing says who started 48213 python3. If it has to go, give your person this command, for a terminal on Attic: kill 48213
 
 > Caretaker: nothing was ended. The list of programs did not come, so nobody knows whose they are. Try again.
 
-> Caretaker: nothing was stopped. Nothing says who started the container garden-db, of ~/code/garden. If it has to go, give your person this command: docker stop garden-db
+> Caretaker: nothing was ended. There is no folder this command may write to, as in a read-only sandbox, so the guard cannot find out whose these programs are. Leave them, or tell your person.
 
-> Caretaker: nothing was removed. ~/code/films is shared: working copies hang on it. Remove what is yours by its own full path; if this path came out of a variable, the variable was empty or wrong. If all of it is yours, such as a clone you made, give your person this command: rm -rf ~/code/films
+> Caretaker: nothing was stopped. Nothing says who started the container garden-db, of ~/code/garden. If it has to go, give your person this command, for a terminal on Attic: docker stop garden-db
+
+> Caretaker: nothing was removed. ~/code/films is shared: working copies hang on it. Remove what is yours by its own full path; if this path came out of a variable, the variable was empty or wrong. If all of it is yours, such as a clone you made, give your person this command, for a terminal on Attic: rm -rf ~/code/films
 
 > Caretaker: nothing was run. `security add-generic-password` would open a password window. Use a keychain of your own, named at the end of each call: security create-keychain -p test "$k"
 
-> Caretaker: nothing was run. sudo needs a password. Give your person the command.
+> Caretaker: sudo needs a password, which an agent is not asked for. Give your person the command, for a terminal on Attic.
+
+Whoever reads a command may sit at another computer, so each sentence that hands one over names this one: the name Caretaker uses for it, which the service writes down for the shell, and before that the computer's own, without what follows its first dot. A window refusal ends the same way: "your person runs it, in a terminal on Attic."
 
 Many commands hide their error output, so each refusal is also kept for 7 days, without the command line.
 
@@ -175,6 +179,7 @@ A program that decides by itself what is dead, such as one that tidies, sets `CA
 - **Shortened long options,** such as `mv --target-dir`, are not read as the whole word.
 - **Another guard's function `kill` in the same shell** is replaced by this one and is no longer asked. Use one of the two.
 - **What a person's own `~/.zprofile` puts in front of `PATH` after the 3 lines,** as Homebrew does, comes before the guard for the scripts of a login shell of zsh: a command of that name there, such as `docker`, is not asked about. What is typed in the shell itself is guarded by its functions, outside Claude Code.
+- **In a sandbox of Codex** the guard judges, but writes nothing in `~/.oma`: no mark that it was there, nothing in `refused` or `faults`, so `caretaker guard` and `caretaker check` do not tell what was refused or what broke there, and no note of a child conversation or a container. The read-only sandbox leaves no temporary folder; on Linux the guard works in `/dev/shm`, on a Mac it may have no folder at all, and then it ends nothing and says so.
 - **A new session in the same program,** as after `/clear` without T3, does not own what the old one left running.
 - **What a person types through an agent,** as with `!` in Claude Code, is guarded.
 - **"Never a shared folder"** holds for `rm` and `mv` alone, **"no window"** for the commands of part 5. An `osascript` that reads its words from a file or its input is not looked at. `codesign` with a key of the login keychain, git's helper for passwords, or `/usr/bin/security` by its full path can open one; perhaps also `sudo -S` where Touch ID is set up for sudo.

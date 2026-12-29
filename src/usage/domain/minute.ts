@@ -114,6 +114,15 @@ export function jobAbove(p: Program, above: Map<number, Program>): string | unde
   return undefined;
 }
 
+/** The runs of the queue that a look and the containers show. */
+export function runsSeen(look: Look, containers: Container[] | null): string[] {
+  return [
+    ...look.programs.flatMap((p) => p.marks?.LEASE_RUN ?? []),
+    ...look.groups.flatMap((group) => JOB.exec(group.path)?.[1] ?? []),
+    ...(containers ?? []).flatMap((c) => c.labels['engine-room.run'] ?? []),
+  ];
+}
+
 export function minuteOf(counted: Counted): Minute {
   const { look, seconds, containerSeconds = seconds, before, containers, used } = counted;
   const lines = new Map<string, Line>();

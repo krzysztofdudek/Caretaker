@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { line, read, type Walked } from './walk.ts';
 
-async function walked(folder: string): Promise<Walked | null> {
+const STOP = new Error('young');
+
+/** With `young` it stops at the first thing changed since then: the bytes and the rest are then not all. */
+async function walked(folder: string, young: number): Promise<Walked | null> {
   const found: Walked = { bytes: 0, changed: 0, repositories: [], special: false };
   const counted = new Set<string>();
   const left = [folder];
@@ -17,6 +20,7 @@ async function walked(folder: string): Promise<Walked | null> {
     const key = `${s.dev}:${s.ino}`;
     if (!counted.has(key)) found.bytes += s.blocks * 512;
     if (s.nlink > 1) counted.add(key);
+    if (found.changed > young) throw STOP;
     return s;
   };
   try {
@@ -33,13 +37,13 @@ async function walked(folder: string): Promise<Walked | null> {
       }
     }
     return found;
-  } catch {
+  } catch (error) {
     // whatever could not be read may hold anything
-    return null;
+    return error === STOP ? { ...found, young: true } : null;
   }
 }
 
 for await (const asked of createInterface({ input: process.stdin })) {
-  const folder = read(asked);
-  process.stdout.write(line(typeof folder === 'string' ? await walked(folder) : null));
+  const said = read(asked) as [unknown, unknown] | null;
+  process.stdout.write(line(typeof said?.[0] === 'string' ? await walked(said[0], typeof said[1] === 'number' ? said[1] : Infinity) : null));
 }

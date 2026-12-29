@@ -63,16 +63,36 @@ export async function repository(root: string, git: string, signal: AbortSignal)
   return { project, copies: folders.map((folder, i) => ({ folder, main: i === 0 })) };
 }
 
+/** What a project's name is read from: the settings file of the repository. null: it cannot be seen. */
+function stampOf(root: string): string | null {
+  const own = gitDirectory(root) ?? path.join(root, '.git');
+  const common = linked(root) ? path.dirname(path.dirname(own)) : own;
+  try {
+    const seen = fs.statSync(path.join(common, 'config'));
+    return `${common} ${seen.ino} ${seen.size} ${seen.mtimeMs}`;
+  } catch {
+    // no such file to watch, so git is asked every time
+    return null;
+  }
+}
+
 export function gitRepositories({ home }: { home: string }): Repositories {
+  /** By root: git is asked again only when the file it answers from has changed. */
+  const known = new Map<string, { stamp: string; project: string }>();
   return {
     async of(folder) {
       const seen = look(folder, home);
       if (!seen || !('real' in seen)) return null;
       const root = rootOf(seen.real, home);
       if (!root || !namesProject(root, home)) return null;
+      // taken before git is asked, so that a change meanwhile is seen the next time
+      const stamp = stampOf(root);
+      const before = known.get(root);
+      if (before && before.stamp === stamp) return { root, project: before.project };
       const signal = AbortSignal.timeout(10_000);
       const { git } = await programs(signal);
       const project = git ? (await repository(root, git, signal))?.project : null;
+      if (project && stamp !== null) known.set(root, { stamp, project });
       return project ? { root, project } : null;
     },
   };
