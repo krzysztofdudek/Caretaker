@@ -5,6 +5,7 @@ import test, { type TestContext } from 'node:test';
 import { simulatedCeilings } from '../../../sim/ports/pause/ceilings.ts';
 import { systemdCeilings } from '../../../src/pause/adapters/ceilings/systemd.ts';
 import type { Ceilings } from '../../../src/pause/ports/ceilings.ts';
+import { notHere } from '../../driver/absent.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 type Fixture = {
@@ -87,6 +88,7 @@ contract<Fixture>('simulated', 'ceilings', () => {
 
 /** Where there is no systemd of the person's own, the real side cannot be tried. */
 const apart = process.platform === 'linux' && spawnSync('systemd-run', ['--user', '--scope', '--collect', '--quiet', 'true']).status === 0;
+if (!apart) notHere('real ceilings', 'systemd-run cannot begin a unit');
 let count = 0;
 
 /** A scope of the test's own: a shell that waits for a word, then starts a shell that starts one more program. */

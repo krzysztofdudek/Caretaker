@@ -14,6 +14,9 @@ export type Owner = {
 
 export const programKey = (p: { number: number; started: number }) => `${p.number}:${p.started}`;
 
+/** The program whose doing this one is. */
+export const startedBy = (p: Program) => p.client ?? p.parent;
+
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const SCRIPTS: Record<string, Agent> = { codex: 'codex', 'codex.js': 'codex', copilot: 'copilot', 'npm-loader.js': 'copilot' };
@@ -43,7 +46,7 @@ export function owners(programs: Program[], cards: Card[], remembered: Remembere
 
   const chain = (p: Program): Program[] => {
     const up = [p];
-    for (let q = byNumber.get(p.parent); q && !up.includes(q); q = byNumber.get(q.parent)) up.push(q);
+    for (let q = byNumber.get(startedBy(p)); q && !up.includes(q); q = byNumber.get(startedBy(q))) up.push(q);
     return up;
   };
   const cardsOf = (p: Program) => newest.filter((c) => c.program === p.number && Math.abs(c.started - p.started) <= 2);

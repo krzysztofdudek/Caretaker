@@ -12,6 +12,7 @@ import { npmPackages } from '../../../src/tidy/adapters/packages/npm.ts';
 import { remover } from '../../../src/tidy/adapters/remover/remove.ts';
 import type { Box, Thing } from '../../../src/tidy/domain/forms.ts';
 import type { Remover } from '../../../src/tidy/ports/remover.ts';
+import { notHere } from '../../driver/absent.ts';
 import { cacacheOfNpm } from '../../driver/npm.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
@@ -79,6 +80,7 @@ contract<Fixture>('simulated', 'remover', () => {
 
 /** A removal runs apart from this program; where the system cannot start such a thing, the real side cannot be tried. */
 const apart = process.platform !== 'linux' || spawnSync('systemd-run', ['--user', '--wait', '--collect', '--quiet', 'true']).status === 0;
+if (!apart) notHere('real remover', 'systemd-run cannot begin a unit');
 
 function world(t: TestContext) {
   const box = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-remover-')));
@@ -158,7 +160,10 @@ function answering(): boolean {
   }
 }
 
-if (apart && answering()) test('real remover: containers and images go by Docker, a running one by force', async (t) => {
+const byDocker = apart && answering();
+if (apart && !byDocker) notHere('real remover by Docker', 'no Docker answers');
+
+if (byDocker) test('real remover: containers and images go by Docker, a running one by force', async (t) => {
   const box = world(t);
   const prefix = basename(box).toLowerCase().replace(/[^a-z0-9-]/g, 'x');
   const docker = (args: string[], input?: Buffer) => execFileSync('docker', args, { input, stdio: 'pipe' }).toString();

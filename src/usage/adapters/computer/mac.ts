@@ -15,12 +15,17 @@ type Found = Omit<Program, 'name' | 'script' | 'group'> & { path: string | null;
 type Answer = { programs: Found[]; computer: { cpu: number | null; memory: number | null; memory_used: number | null; memory_left: number | null; machine: boolean | null } };
 
 const HELPER = path.join(import.meta.dirname, 'mac.py');
+// Apple's framework runs a virtual machine, and what belongs to one, as such services
+const MACHINES = '/com\\.apple\\.Virtualization\\.VirtualMachine\\.xpc/|\\.vzplugin/';
+// one question takes some thousandths of a second, and there is a look every few seconds
+const QUESTIONS = 50;
 
 /** `close` ends the helper; the next look would start another. */
 export type MacComputer = Computer & { close(): Promise<void> };
 
 /** One helper in Python stays and answers each look. macOS has no groups of programs, so there are none. */
-export function macComputer({ clock }: { clock: Clock }): MacComputer {
+/** `services` and `questions`: whose asker is looked for and how many programs a look asks, for a test to set. */
+export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, questions = QUESTIONS } = {}): MacComputer {
   let helper: { child: ChildProcessWithoutNullStreams; line: ((text: string | null) => void) | null } | null = null;
   let known = new Map<string, Told>();
 
@@ -33,7 +38,7 @@ export function macComputer({ clock }: { clock: Clock }): MacComputer {
   };
 
   function start(python: string) {
-    const child = spawn(python, ['-I', HELPER, ...MARKS], { stdio: 'pipe' });
+    const child = spawn(python, ['-I', HELPER, services, String(questions), ...MARKS], { stdio: 'pipe' });
     const own: NonNullable<typeof helper> = { child, line: null };
     const gone = () => {
       if (helper === own) helper = null;

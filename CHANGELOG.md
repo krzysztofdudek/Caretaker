@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- On a Mac, a virtual machine that an agent's program starts with Apple's framework now counts to that agent's conversation or job, not to the application the agents run in; where the Mac cannot tell who started it, it has a line of its own.
+
 ## 0.5.7 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

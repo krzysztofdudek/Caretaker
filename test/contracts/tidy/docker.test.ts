@@ -9,6 +9,7 @@ import { simulatedDocker } from '../../../sim/ports/tidy/docker.ts';
 import { engine } from '../../../src/tidy/adapters/docker/engine.ts';
 import type { Box } from '../../../src/tidy/domain/forms.ts';
 import type { Docker } from '../../../src/tidy/ports/docker.ts';
+import { notHere } from '../../driver/absent.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 type Container = Extract<Box, { what: 'container' }>;
@@ -140,7 +141,10 @@ function build(): World {
   };
 }
 
-if (answering()) contract<Fixture>('real', 'docker', () => {
+const there = answering();
+if (!there) notHere('real docker', 'no Docker answers');
+
+if (there) contract<Fixture>('real', 'docker', () => {
   world ??= build();
   const { box } = world;
   return {

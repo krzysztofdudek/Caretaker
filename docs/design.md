@@ -50,6 +50,7 @@ An agent's program that nothing names is a conversation of its own, known by its
 - **A container** counts to the project whose repository is mounted in it, or whose folder the label `devcontainer.local_folder` names. It counts to a conversation only by the label that `container_label` in the settings names. A folder does not say who started it, and neither does its name.
 - **A project** is the repository of the folder. A working copy counts to its repository.
 - **Everything else** stands under the name of its program: "Browser". Often the person's own takes most.
+- **What a Mac runs for another program,** such as a virtual machine made with Apple's framework, counts to the one that asked for it, where the Mac tells which. A machine that nothing says who asked for is not counted with an application below which agents work: it has its own line, "a virtual machine, begun from T3 Code". An application with no agent below it, such as VM Host, keeps its machine in its line.
 
 **A virtual machine and its host are one computer.** The host sees the machine as one program. When the machine runs Caretaker too and is named under `machines`, the host asks it and shows its conversations in place of that total. What is left stays in one line for that program, also when it runs several machines. The machine asks its `host` how much memory and disk is left there, and goes by the smaller share. Without a `host` it says that what the host has left is not known.
 
@@ -157,7 +158,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.5.7 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.8 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -308,8 +309,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.5.7 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.5.7 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.8 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.5.8 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

@@ -121,6 +121,50 @@ async function real(): Promise<Rig> {
 
 contract('real', 'computer', () => rig ??= real(), suite);
 
+/** Asks macOS for a service that it runs for this program alone: the compiler of the graphics card, given new words. */
+const ASKS = `
+import ctypes, sys, uuid
+o = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
+ctypes.CDLL('/System/Library/Frameworks/Foundation.framework/Foundation')
+metal = ctypes.CDLL('/System/Library/Frameworks/Metal.framework/Metal')
+o.objc_getClass.restype = o.sel_registerName.restype = metal.MTLCreateSystemDefaultDevice.restype = ctypes.c_void_p
+def send(to, word, *more):
+    shape = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, *[ctypes.c_void_p] * len(more))
+    return shape(('objc_msgSend', o))(to, o.sel_registerName(word), *more)
+sys.stdin.readline()
+words = ctypes.create_string_buffer(('kernel void k%s() {}' % uuid.uuid4().hex).encode())
+source = send(o.objc_getClass(b'NSString'), b'stringWithUTF8String:', ctypes.addressof(words))
+assert send(metal.MTLCreateSystemDefaultDevice(), b'newLibraryWithSource:options:error:', source, None, None)
+print('ready', flush=True)
+sys.stdin.read()
+`;
+
+test('real computer: a Mac finds which program asked for a service, a few questions at each look', async (t) => {
+  // only macOS runs a service for one program alone
+  if (process.platform !== 'darwin') return;
+  const env = { PATH: process.env.PATH, CLAUDE_CODE_SESSION_ID: 'invented-session' };
+  const child = spawn('python3', ['-c', ASKS], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  // newer than the one that will ask, so they are asked before it
+  const newer = [1, 2].map(() => spawn(process.execPath, ['-e', 'process.stdin.resume()'], { env, stdio: ['pipe', 'ignore', 'inherit'] }));
+  const all = [child, ...newer];
+  const ended = all.map((one) => once(one, 'close'));
+  // a test cannot start a virtual machine, so the compiler of the graphics card stands for one
+  const mac = macComputer({ clock: systemClock() }, { services: 'MTLCompilerService', questions: 1 });
+  t.after(async () => {
+    for (const one of all) one.kill();
+    await Promise.all(ended);
+    await mac.close();
+  });
+  await Promise.all(newer.map((one) => once(one, 'spawn')));
+  child.stdin!.write('\n');
+  await once(child.stdout!, 'data');
+  const asked = async () => (await look(mac)).programs.filter((p) => p.client === child.pid).map((p) => [p.parent, p.name]);
+  assert.deepEqual(await asked(), []);
+  let found: (string | number)[][] = [];
+  for (let left = (await look(mac)).programs.length; left && !found.length; left--) found = await asked();
+  assert.deepEqual(found, [[1, 'MTLCompilerService']]);
+});
+
 /** What an invented /proc says of a program. `at`: where its arguments and environment lie, which is never twice the same. */
 type Said = { start: number; at: number; name?: string; argv: string[]; environ: string[]; folder: string; group: string; mb: number; ticks: number };
 

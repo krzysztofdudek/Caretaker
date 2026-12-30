@@ -4,7 +4,8 @@
 //   node test/run.mjs --all           once for a batch of finished changes: also the real sides, test/whole and the law
 //   … --jobs <n>                      on fewer cores, when others need the machine
 //   … --on                            the rest too, when what failed the last time fails again
-// What failed the last time runs first. The last line, REPORT, says what was real.
+// What failed the last time runs first. The last line, REPORT, says what was real. NOT HERE names the real sides that this
+// computer could not try; it turns nothing red.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -129,7 +130,7 @@ function runShare(share) {
   return new Promise((resolve) => { child.once('close', (code, signal) => {
     running.delete(child);
     const lines = out.split('\n').flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } });
-    resolve({ files: share.files, code: code ?? signal, bad, tests: lines.filter((line) => 'name' in line), ...lines.find((line) => 'busy' in line) ?? { busy: 0, left: [] } });
+    resolve({ files: share.files, code: code ?? signal, bad, tests: lines.filter((line) => 'name' in line), absent: lines.filter((line) => 'absent' in line), ...lines.find((line) => 'busy' in line) ?? { busy: 0, left: [] } });
   }); });
 }
 
@@ -153,6 +154,10 @@ const tests = told.filter((one) => !one.skipped && !one.group);
 const skipped = told.filter((one) => one.skipped);
 const failed = tests.filter((one) => !one.ok);
 const broken = done.filter((share) => share.code !== 0 && share.tests.every((one) => one.ok || one.skipped));
+/** By why, what could not be tried here. A quick run leaves every real side out by itself. */
+const notHere = new Map();
+for (const { absent, why } of quick ? [] : done.flatMap((share) => share.absent)) notHere.set(why, [...notHere.get(why) ?? [], absent].sort());
+const absent = [...notHere.values()].flat().length;
 const busy = done.reduce((so, share) => so + share.busy, 0);
 const programs = existsSync(LOG) ? linesOf(readFileSync(LOG, 'utf8')).filter((line) => 'started' in line).length : 0;
 
@@ -174,6 +179,7 @@ for (const one of failed) console.log(`FAILED ${one.name}\n  ${one.file}\n  ${on
 for (const { code, files, bad } of broken) console.log(`FAILED to run ${files.join(', ')}: ended with ${code}\n${bad}`);
 if (law.status !== 0) console.log(`FAILED the law\n${law.error?.message ?? `${law.stdout}${law.stderr}`}`);
 for (const one of skipped) console.log(`SKIPPED ${one.name}\n  ${one.file}`);
+for (const [why, what] of notHere) console.log(`NOT HERE ${what.join(', ')}: ${why}`);
 if (notRun.length) console.log(`NOT RUN ${notRun.length} files: ${first.length} that failed the last time ran first, and what still fails is mended first; --on runs them all the same`);
 console.log(`parts: ${Object.entries(perPart).map(([part, ms]) => `${part} ${seconds(ms)}`).join(', ')}`);
 const most = (of) => told.filter((one) => one.top && one[of]).toSorted((a, b) => b[of] - a[of]).slice(0, 3);
@@ -196,5 +202,5 @@ const faults = [
   ...done.flatMap(({ left, files: those }) => left.map((one) => `a program was left running by ${those.join(', ')}: ${one}`)),
 ].filter(Boolean);
 for (const fault of faults) console.log(`FAULT ${fault}`);
-console.log(`REPORT Real: ${real.join(', ') || 'nothing'}. ${tests.length} tests, ${failed.length} failed, ${skipped.length} skipped${notRun.length ? `, ${notRun.length} files not run` : ''}, ${seconds(wall)}, ${seconds(busy)} of processor time${programs ? ' without the programs' : ''}`);
+console.log(`REPORT Real: ${real.join(', ') || 'nothing'}. ${tests.length} tests, ${failed.length} failed, ${skipped.length} skipped${absent ? `, ${absent} not here` : ''}${notRun.length ? `, ${notRun.length} files not run` : ''}, ${seconds(wall)}, ${seconds(busy)} of processor time${programs ? ' without the programs' : ''}`);
 process.exitCode = failed.length || broken.length || law.status !== 0 || faults.length ? 1 : 0;

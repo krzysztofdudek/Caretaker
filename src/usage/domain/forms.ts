@@ -15,6 +15,8 @@ export type Program = {
   parent: number;
   /** The program that macOS holds responsible for this one; null elsewhere. */
   responsible: number | null;
+  /** On a Mac, the program that asked macOS to run this one, where macOS tells it: the parent of such a one is the system's first. */
+  client?: number;
   started: number;
   name: string;
   /** The first word after an interpreter that is no option; null when an option brings the code itself. */

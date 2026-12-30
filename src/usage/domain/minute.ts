@@ -3,7 +3,7 @@ import type { Agent, Computer, Minute, Taker } from '../../shared/domain/forms.t
 import { GB } from '../../shared/domain/settings.ts';
 import type { Container, Group, Job, Look, Program } from './forms.ts';
 import type { Entry } from './tally.ts';
-import { agentOf, programKey, type Owner } from './whose.ts';
+import { agentOf, programKey, startedBy, type Owner } from './whose.ts';
 
 export type Counted = {
   /** The look with groups that ends the line. */
@@ -56,7 +56,10 @@ const gone = (now: number | null, before: number | null | undefined): number | n
 const plus = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
 const rounded = (value: number | null) => (value === null ? null : Math.round(value * 1000) / 1000);
 const whole = (value: number | null) => (value === null ? null : Math.round(value));
+// Apple's framework runs each virtual machine as a program of this name, begun by the system whoever asked for it
+const MACHINE = 'com.apple.Virtualization.VirtualMachine';
 const said = (p: Program) => {
+  if (p.name === MACHINE) return 'a virtual machine';
   // a whole path says where somebody's files are
   const script = p.script?.startsWith('/') ? p.script.slice(p.script.lastIndexOf('/') + 1) : p.script;
   return script === null ? p.name : `${p.name} ${script}`;
@@ -107,7 +110,7 @@ export function wholeGroup(path: string, { known, byNumber, above, ownerOf, whol
 /** The job that it, or what started it, belongs to by its marks. */
 export function jobAbove(p: Program, above: Map<number, Program>): string | undefined {
   const passed = new Set<number>();
-  for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(q.parent)) {
+  for (let q: Program | undefined = p; q && !passed.has(q.number); q = above.get(startedBy(q))) {
     passed.add(q.number);
     if (q.marks?.LEASE_RUN) return q.marks.LEASE_RUN;
   }
@@ -201,6 +204,8 @@ export function minuteOf(counted: Counted): Minute {
   }
 
   const alive = new Set(look.programs.map(programKey));
+  /** The applications, by what macOS holds responsible, below which a conversation's program stands. */
+  const withAgents = new Set([...used.values()].flatMap((e) => (e.owner && e.program.responsible !== null ? [e.program.responsible] : [])));
   for (const [key, { program, owner, cpu, reaped }] of used) {
     const here = alive.has(key);
     const container = containerOf(program.group);
@@ -222,7 +227,12 @@ export function minuteOf(counted: Counted): Minute {
       to = line(`${kind} ${owner.conversation}`, { kind, conversation: owner.conversation });
     } else {
       // the helpers of an application, its virtual machines included, stand in one line under its name
-      const name = (program.responsible === null ? undefined : byNumber.get(program.responsible))?.name ?? program.name;
+      const application = program.responsible === null ? undefined : byNumber.get(program.responsible);
+      let name = application?.name ?? program.name;
+      // where agents work, a machine that the application did not ask for itself may be anything they began
+      if (program.name === MACHINE && application && program.client !== application.number && withAgents.has(application.number)) {
+        name = `a virtual machine, begun from ${application.name}`;
+      }
       to = line(`program ${name}`, { kind: 'program', title: name, most: name });
     }
     if (counts) {
