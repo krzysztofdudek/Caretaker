@@ -1,4 +1,4 @@
-import type { Card, Minute, Now, NextAnswer, Went } from './shared/domain/forms.ts';
+import type { Card, Minute, Now, NextAnswer, State, Went } from './shared/domain/forms.ts';
 import { admits, GB, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
@@ -51,10 +51,15 @@ import type { Containers } from './usage/ports/containers.ts';
 import type { Disk } from './usage/ports/disk.ts';
 import type { Queue } from './usage/ports/queue.ts';
 import type { Repositories } from './usage/ports/repositories.ts';
+import { namesThis } from './state/domain/caller.ts';
+import { unanswered } from './state/acts/unanswered.ts';
+import { watching } from './state/acts/watching.ts';
+import type { Questions } from './state/ports/questions.ts';
 
 export type Ports = {
   clock: Clock; store: Store; t3: T3; others: Others;
   computer: Computer; containers: Containers; queue: Queue; repositories: Repositories; disk: Disk;
+  questions: Questions;
   person: Person; timers: Timers; sessions: Sessions;
   folders: Folders; engine: Engine; startFiles: StartFiles;
   signs: Signs; brake: Brake; ceilings: Ceilings;
@@ -65,6 +70,9 @@ export type Ports = {
 
 /** What typed words are answered with: the text to print and the exit code. */
 export type Answer = { text: string; code: number; error?: string };
+
+/** What else a call says of where it comes from: the computer it names, and the web page that makes it. */
+export type From = { host?: string | undefined; origin?: string | undefined };
 
 export type App = {
   /** The service. It ends only by a fault. */
@@ -82,7 +90,7 @@ export type App = {
   now(): Promise<Now>;
   next(): Promise<NextAnswer>;
   /** What the door answers to a path; null for a path it does not have and for a caller the settings do not name. */
-  door(path: string, forwardedFor: string | undefined): Promise<Now | NextAnswer | null>;
+  door(path: string, forwardedFor: string | undefined, from?: From): Promise<Now | NextAnswer | State | null>;
 };
 
 const RHYTHM_MS = 5000;
@@ -108,6 +116,12 @@ export function makeApp(given: Ports, zone: string): App {
   const allCards = () => cardsIn(ports.store);
 
   const computerName = async () => (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer';
+
+  /** What `check` hears of the guard, and what it only says of /state. */
+  const alsoSaid = async () => {
+    const guard = await guardTroubles(ports, await allCards(), await computerName(), zone);
+    return { ...guard, also: [...guard.also, ...await unanswered(ports, zone)] };
+  };
 
   /** What the guard's shell reads, once a minute. */
   const listGuarded = async (programs: Parameters<typeof listPrograms>[1], running: string[], settings: Settings): Promise<void> => {
@@ -173,6 +187,9 @@ export function makeApp(given: Ports, zone: string): App {
   };
   const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold(), zone) });
 
+  // read from memory at each question, so it asks the settings that the service holds
+  const watched = watching({ clock: ports.clock, store: ports.store, questions: ports.questions, person: () => ports.computer.person() }, () => (held?.door ? held.answers : null));
+
   let brakes: ReturnType<typeof braking> | null = null;
 
   const about = async (settings: Settings) => ({ settings, minute: await lastMinute(ports.store, ports.clock.now()) });
@@ -215,6 +232,7 @@ export function makeApp(given: Ports, zone: string): App {
       // the disk is read beside the looks, which go on; what fails there ends the service too
       let failed: { error: unknown } | null = null;
       const keep = (error: unknown) => { failed = { error }; };
+      watched.begin(keep);
       let reading = false;
       const read = () => { reading = false; };
       // a round of tidying runs beside the looks too, once an hour, one at a time
@@ -287,6 +305,8 @@ export function makeApp(given: Ports, zone: string): App {
           continue;
         }
         settings = await settingsNow();
+        watched.begin(keep);
+        await watched.note();
         if (watches(settings)) brake();
         const minute = await line(settings, slept ? { endedAt: measure.lastLook()! } : {});
         await capping(measure, settings);
@@ -326,12 +346,14 @@ export function makeApp(given: Ports, zone: string): App {
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
       : words[0] === 'guard' ? guarded({ ...ports, store: given.store }, words.slice(1), await computerName(), zone)
       : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
-      : words[0] === 'check' && typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await guardTroubles(ports, await allCards(), await computerName(), zone), zone, words[1] === '--installed') : ask(ports, words, zone)),
+      : words[0] === 'check' && typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await alsoSaid(), zone, words[1] === '--installed') : ask(ports, words, zone)),
     tidied: async (went) => tidied(went, await settingsNow()),
     cards: allCards,
     now,
     next,
-    async door(path, forwardedFor) {
+    async door(path, forwardedFor, from = {}) {
+      // whether somebody sits here is told to this computer alone, whoever `for` names
+      if (path === '/state') return forwardedFor === undefined && from.origin === undefined && namesThis(from.host, held?.door?.port) ? watched.told() : null;
       const route = path === '/now' ? now : path === '/next' ? next : null;
       return route && admits(await settingsNow(), forwardedFor) ? route() : null;
     },

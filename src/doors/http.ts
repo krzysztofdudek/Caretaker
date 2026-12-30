@@ -1,8 +1,8 @@
 import http from 'node:http';
-import type { NextAnswer, Now } from '../shared/domain/forms.ts';
+import type { NextAnswer, Now, State } from '../shared/domain/forms.ts';
 
 /** What the door asks the app. Who is answered, and with names or without, is settled there. */
-export type Answering = { door(path: string, forwardedFor: string | undefined): Promise<Now | NextAnswer | null> };
+export type Answering = { door(path: string, forwardedFor: string | undefined, from: { host: string | undefined; origin: string | undefined }): Promise<Now | NextAnswer | State | null> };
 
 export type Door = { (): Promise<void>; port: number };
 
@@ -11,7 +11,7 @@ export async function openDoor(port: number, app: Answering): Promise<Door> {
   const server = http.createServer(async (request, response) => {
     // Node joins several such headers into one, in their order
     const from = request.headers['x-forwarded-for'] as string | undefined;
-    const answer = request.method === 'GET' ? await app.door(request.url ?? '', from) : null;
+    const answer = request.method === 'GET' ? await app.door(request.url ?? '', from, { host: request.headers.host, origin: request.headers.origin }) : null;
     if (answer === null) {
       response.writeHead(404).end();
       return;

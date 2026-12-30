@@ -29,6 +29,7 @@ export function systemClock(): Clock {
   now();
   return {
     now,
+    steady: () => Number(process.hrtime.bigint() / 1_000_000n),
     async slept(since) {
       if (!linux) {
         // macOS says when it last woke: "{ sec = 1, usec = 0 } …"

@@ -20,7 +20,7 @@ export type SimulatedClock = Clock & {
 };
 
 export function simulatedClock(start: number): SimulatedClock {
-  let now = start, jumped = 0, asks = 0;
+  let now = start, jumped = 0, asleep = 0, asks = 0;
   let next = Promise.withResolvers<void>();
   const waiting: { at: number; done: () => void }[] = [];
   const woke: number[] = [];
@@ -33,6 +33,7 @@ export function simulatedClock(start: number): SimulatedClock {
   };
   return {
     now: () => now,
+    steady: () => now - start - jumped - asleep,
     slept: async (since) => woke.some((at) => at > since),
     passed: async () => ({ boot: 'start-1', seconds: (now - jumped - start) / 1000 }),
     jump(ms) {
@@ -55,6 +56,7 @@ export function simulatedClock(start: number): SimulatedClock {
     set,
     suspend(until) {
       woke.push(until);
+      asleep += until - now;
       set(until);
     },
   };

@@ -23,6 +23,7 @@ import { simulatedPackages } from './ports/tidy/packages.ts';
 import { simulatedUses } from './ports/tidy/uses.ts';
 import { simulatedRemover } from './ports/tidy/remover.ts';
 import { simulatedTimers, type SimulatedTimers } from './ports/jobs/timers.ts';
+import { simulatedQuestions } from './ports/state/questions.ts';
 import { simulatedPerson } from './ports/tell/person.ts';
 import { simulatedComputer } from './ports/usage/computer.ts';
 import { simulatedContainers } from './ports/usage/containers.ts';
@@ -159,6 +160,9 @@ export type World = {
   t3: Sides['t3'];
   sessions: Sides['sessions'];
   person: ReturnType<typeof simulatedPerson>;
+  /** What the person's programs answer, and what the computer says of the person. */
+  questions: ReturnType<typeof simulatedQuestions>;
+  computer: ReturnType<typeof simulatedComputer>;
   folders: ReturnType<typeof simulatedFolders>;
   engine: ReturnType<typeof simulatedEngine>;
   startFiles: ReturnType<typeof simulatedStartFiles>;
@@ -214,6 +218,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const t3 = simulatedT3(() => clock.now());
   const person = simulatedPerson();
   const computer = simulatedComputer();
+  const questions = simulatedQuestions({}, clock, pace);
   const queue = simulatedQueue();
   const timers: SimulatedTimers = { systemd: [], launchd: [], cron: [], runs: [] };
   const chance = chanceOf(seed);
@@ -427,7 +432,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const engine = simulatedEngine();
   const startFiles = simulatedStartFiles(['/home/alice/.bashrc', '/home/alice/.profile']);
   const stands = (description.stands ?? []).map((one) => ({ at: at(firstDay, one.at), set: one.set }));
-  const ports: Ports = { signs, brake, ceilings: ceilings.port, clock, store, t3: t3.port, others, computer, containers, queue, repositories, disk, person: person.port, sessions: sessions.port, folders: folders.port, engine: engine.port, startFiles: startFiles.port, timers: simulatedTimers(timers, pace),
+  const ports: Ports = { signs, brake, ceilings: ceilings.port, clock, store, t3: t3.port, others, questions, computer, containers, queue, repositories, disk, person: person.port, sessions: sessions.port, folders: folders.port, engine: engine.port, startFiles: startFiles.port, timers: simulatedTimers(timers, pace),
       ...tidy,
       here: { home: '/home/alice', mac: false, temporary: ['/tmp'], short: async () => false, free: async () => 100 * GB }, ...real };
   // a day has thousands of stops: the store is read again only after somebody wrote to it
@@ -619,6 +624,8 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     t3,
     sessions,
     person,
+    questions,
+    computer,
     folders,
     engine,
     startFiles,

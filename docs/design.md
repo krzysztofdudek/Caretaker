@@ -158,7 +158,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.5.9 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.6.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -171,13 +171,14 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 | settings | settings.json: `limits.core` is no setting. The settings from before 14:20 hold. |
 | memory or processor | How much memory the programs hold is not known: python3 is not there. |
 | disk | The disk was last read at 09:05. |
+| `/state` | Nobody can ask for /state: `answers` says what to ask, but there is no door. Set `door`, or empty `answers`. |
 | the next in line | Nobody can be told on this computer: set `then`, or switch `tell.next` off. |
 | a word on its way | "Desk" has not been reached since 14:40: no open T3 thread has that title. |
 | tidying | config/tidy.json cannot be read, so nothing is removed. · T3 has not answered since 13:20, so no working copy and no scratch goes. |
 | jobs | systemd has not answered since 13:20. What runs by itself is not looked after. |
 | elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
 
-It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask."
+It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask." And: "t3 on Builder has not answered once since 14:05 at https://builder.example.net: its certificate is not accepted."
 
 ## 5. Writing to the agent
 
@@ -267,7 +268,8 @@ Codex runs a new hook only after somebody allows it under `/hooks`. Only Claude 
   "machines": {},
   "host": null,
   "look_at": {},
-  "door": null
+  "door": null,
+  "answers": []
 }
 ```
 
@@ -277,11 +279,43 @@ Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as
 
 `look_at` holds names and addresses, `{"Studio": "https://studio.example.net"}`, and `host` one address. `machines` also names the program on this computer in which the machine runs: `{"Builder": {"address": "https://builder.example.net", "program": "VM Host"}}`.
 
-**The door** lets another computer ask. `"door": {"port": 4747, "names": false, "for": null}` answers on this computer's loopback address only: `GET /now` with the figures, and `GET /next` with the words for the next in line. Only a computer that names this one in `look_at` asks `/next`, so only that counts as asked for. What brings it to a private network is somebody else's program, such as `tailscale serve`. A private network often holds computers of other people too, so `for` names the ones that may ask, by their addresses: `"for": ["192.0.2.7", "2001:db8::7"]`. Everybody else gets 404, as for a door that is not there; without `for` that is everybody but this computer. The address is the last one in `X-Forwarded-For`, which that program writes; what stands before it came from the caller. A call without that header comes from this computer itself and is answered. So the program in front has to write it, as `tailscale serve` does for http and https; one that only passes bytes on, such as a tunnel, would let everybody in. A computer that has two addresses may come with either: name both. It answers with the numbers and without titles, projects, folders and names of programs until `names` is `true` and `for` says to whom; the words for the next in line then say "a conversation of claude". Every other request gets 404. Nothing but these questions is sent to another computer.
+**The door** lets another computer ask. `"door": {"port": 4747, "names": false, "for": null}` answers on this computer's loopback address only: `GET /now` with the figures, and `GET /next` with the words for the next in line. Only a computer that names this one in `look_at` asks `/next`, so only that counts as asked for. What brings it to a private network is somebody else's program, such as `tailscale serve`. A private network often holds computers of other people too, so `for` names the ones that may ask, by their addresses: `"for": ["192.0.2.7", "2001:db8::7"]`. Everybody else gets 404, as for a door that is not there; without `for` that is everybody but this computer. The address is the last one in `X-Forwarded-For`, which that program writes; what stands before it came from the caller. A call without that header comes from this computer itself and is answered. So the program in front has to write it, as `tailscale serve` does for http and https; one that only passes bytes on, such as a tunnel, would let everybody in. A computer that has two addresses may come with either: name both. It answers with the numbers and without titles, projects, folders and names of programs until `names` is `true` and `for` says to whom; the words for the next in line then say "a conversation of claude". Every other request gets 404. Nothing but these questions, and the ones that `answers` names, is sent to another computer.
+
+**Whether the person's programs still answer.** A queue for heavy commands on this computer slows itself down when they do not. Caretaker sees, the queue decides. For that the door also has `GET /state`, short and out of memory, which a program may ask every 10 seconds. What is asked stands in `answers`:
+
+```json
+"answers": [{"what": "t3", "address": "http://127.0.0.1:3773"},
+            {"what": "t3", "on": "Builder", "address": "https://builder.example.net"}]
+```
+
+`what` and `on` are only names that come back in the answer; `on` is the computer, left out for this one. An address begins with `http://` or `https://` and holds no name and password. No address stands twice, and neither does a `what` on the same `on`. As installed the list is empty and nothing is asked, and without a door neither.
+
+- **The question** is one `GET` every 10 seconds, over a new connection, with a limit of 5 seconds. Any answer of HTTP counts, a 401 or a 404 too, but for two kinds: 502, 503 and 504, which a program in front, such as `tailscale serve`, says at once when the one behind it is dead, and a redirect, which says only that something else is asked for. It is not followed. The connection is closed as soon as the head of the answer is there. All addresses are asked at once, each again only when its question before has ended.
+- **The address has to reach the program itself.** A sign-in page or a cached page in front of it answers for it, and would hide its silence.
+- **When none comes,** `since` is the hour of the first question without an answer, and `why` says what is known:
+
+| `why` | When |
+|---|---|
+| `late` | Something took the question and gave no answer in 5 seconds. Said only when the question was handed over within the first second, so that it really had the time; with https that is after both sides agreed on the key. On this computer (`localhost`, `127.…`, `[::1]`) also when no connection was made in time, because no way can be lost there. |
+| `refused` | Nobody listens there. |
+| `gone` | There is no such name, or no way there. |
+| `null` | It cannot be told: the connection was not made in time, or it broke, or the certificate is not accepted, or what came was no HTTP, a redirect, or 502, 503 or 504. A machine that is off and one that is choked look the same then. |
+
+- **`late` lasts while nothing better is known.** A program that hangs soon takes no new connection either. So when an address was `late` and now no connection is made in time, it stays `late`, for 10 minutes at most after it was last seen to be; then it is `null`, because a machine that was switched off must not brake anybody for hours. An answer, `refused` or `gone` ends it at once.
+- **Two beginnings.** `since` answers "how long has it given no answer?", whatever the reason was. `why_since` answers "how long has it been like this?": since when the present `why` holds. A program that was off for two hours and now hangs has a `since` of two hours ago and a `why_since` of now. Whoever brakes on `late` goes by `why_since`. A `late` that is kept runs on.
+
+- **A sleep of the computer** is nobody's silence. After one, all that was known is forgotten and a question that was on its way does not count. The next one is asked 10 seconds later, when programs and network are there again, and a silence begins anew with it. The same holds when the time of day jumps by more than 5 seconds and the computer's own clock saw nothing of it, as when a machine stood still with its host or somebody set the time. When a Mac cannot say in time whether it slept, it did not: that happens on a choked one, and just then a silence must not be forgotten.
+- **What is old is not told.** An answer older than 60 seconds, as right after a sleep, comes with its `at` and `null` in the rest.
+- **The person.** On a Mac `person` holds the seconds since the last key or movement of the mouse, and whether the screen is locked, read every 5 seconds and never told when older than 10. What cannot be read is `null`, and while somebody else is signed in at the screen both are. Never which key, and never which program. On Linux `person` is `null`.
+- **What never answered** in the 10 minutes or more since the service began or the setting changed is named by `caretaker check`, with the reason where one is known.
+- **Who may ask:** this computer alone. A call with `X-Forwarded-For` gets 404, also from an address in `for`. So does one with an `Origin`, which a web page sends, and one whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the port of the door, as from a web page whose name was led to this computer. Who can still ask: other accounts of this computer, containers that reach its loopback address, and whoever comes through a plain tunnel and writes such a `Host`. `names` changes nothing. No title, project or program of a conversation is in it.
+- **Not in it,** on purpose: processor and memory. The queue measures those itself, and two that steer by different figures would work against each other.
+
+**What it costs,** measured with two addresses, one of them silent, over two minutes each: Caretaker's own program took 0.092 % of a core with it and 0.083 % without on Linux, 0.150 % and 0.125 % on a Mac. A question to an address takes about 0.2 ms of processor, both ends counted. Reading the person takes 0.04 ms of the helper that runs on a Mac anyway. No program is started for a question, and what was found is not written to the disk; only when the list of what never answered changes, one small file is. On a Mac `sysctl` is started when a wait or a question ends seconds late, to ask whether the computer slept.
 
 ## 8. The forms
 
-`data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, with `null` for what is not there yet; with `--last` the minute is the mean. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
+`data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, that of `/state` stands below, with `null` for what is not there yet; with `--last` the minute is the mean. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
 
 ```
 {"at":"2030-05-02T12:32:00.000Z","seconds":60,
@@ -303,14 +337,23 @@ A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. Th
 
 `born` of a place is when its folder was made, in seconds, or `null` where the disk does not tell; then it counts as not made since. The `folder` of a place is `null` for a container in which no repository is mounted, and for the one place that says that Docker does not answer. `machine` is `null` when that could not be found out. The `title` of a program, a container or a machine is its name, and `programs` of the smaller ones is how many lines were folded.
 
+`/state` lies in no file. `data/unanswered.json` holds what never answered, for `check`. `answers` has one entry for each of the settings, in their order; one that was not asked yet has `null` in `at` and in all that follows, and with nothing to ask the list is empty. `person` is `null` where the computer does not tell of it, and until it was first read. An example of each case is in `test/saved/state/`:
+
+```
+{"form":1,"at":"2030-05-02T12:32:05.000Z","answers":[
+   {"what":"t3","on":null,"at":"2030-05-02T12:32:01.000Z","ms":41,"since":null,"why":null,"why_since":null},
+   {"what":"t3","on":"Builder","at":"2030-05-02T12:32:01.000Z","ms":null,"since":"2030-05-02T12:31:21.000Z","why":"late","why_since":"2030-05-02T12:31:21.000Z"}],
+ "person":{"at":"2030-05-02T12:32:03.000Z","idle_seconds":12,"locked":false}}
+```
+
 No older data exists. Later versions only add fields. A line that cannot be read is left out and stays in its file.
 
 ## 9. Setting it up and taking it off
 
 ```
 $ install/up
-Caretaker 0.5.9 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.5.9 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.6.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.6.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -352,5 +395,6 @@ Found out on one Mac with macOS 27:
 - `sysctl` tells the share of memory left (`kern.memorystatus_level`).
 - All virtual machines of one program are one program in the list.
 - The reading of the disk counts a clone and a hard link once, where `du` counts the clone again.
+- The system's registry (`IOKit`) says how long nobody touched anything (`HIDIdleTime`), whose session is on the screen and whether it is locked. It answers in a quarter of a millisecond, also to a program that has no session of its own, and the log of the permission service (`tccd`) has no line about the program that asked. Tried on two Macs, both with a locked screen. The calls of the window server do not do: `CGSessionCopyCurrentDictionary` gave nothing to a program of the queue, and `CGEventSourceSecondsSinceLastEventType` made the window server ask the permission service.
 
-Believed, not tried: that the last sleep and wake stand in `kern.sleeptime` and `kern.waketime`; they were zero on a Mac that had not slept. That containers are inside the program of the virtual machines. That no window appears: nobody watched the screen.
+Believed, not tried: that an open screen is told as `IOConsoleLocked` with a no; anything else is `null`. That a Mac may ask the person about the local network when `answers` or `look_at` names an address there; this computer's own address and a private network such as a tailnet are none. That the last sleep and wake stand in `kern.sleeptime` and `kern.waketime`; they were zero on a Mac that had not slept. That containers are inside the program of the virtual machines. That no window appears: nobody watched the screen.

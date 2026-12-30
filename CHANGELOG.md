@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- A program on the same computer can ask Caretaker's door for `/state`: whether the programs you list under `answers` in the settings still answer and, on a Mac, how long nobody has touched the computer and whether its screen is locked. Nothing is asked until you list something and set `door`. It never says which key was pressed or which program is open. Another computer that asks through `tailscale serve` is refused; a plain tunnel to the door could let it in, so do not make one.
+
 ## 0.5.9 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

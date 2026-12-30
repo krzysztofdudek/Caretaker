@@ -26,6 +26,12 @@ const suite = (it: Case<Rig>) => {
   test(...it('a computer that stayed awake did not sleep', async ({ clock }) => {
     assert.equal(await clock.slept(clock.now()), false);
   }));
+  test(...it('the steady clock does not move with the time of day', async ({ clock, jump }) => {
+    const before = clock.steady();
+    jump(7 * 86_400_000);
+    const gone = clock.steady() - before;
+    assert.ok(gone >= 0 && gone < 3_600_000, String(gone));
+  }));
   test(...it('what has passed since the start of the computer does not move with the time of day', async ({ clock, jump }) => {
     const before = await clock.passed();
     jump(7 * 86_400_000);

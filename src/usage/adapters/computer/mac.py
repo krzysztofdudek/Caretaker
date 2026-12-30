@@ -1,4 +1,5 @@
-# What runs on a Mac, asked of the system itself. It stays, and answers each line "look" on stdin with one line of JSON.
+# What runs on a Mac, asked of the system itself. It stays, and answers each line on stdin with one line of JSON: "look"
+# with what runs, "person" with how long nobody has touched the computer and whether its screen is locked.
 # Its arguments are what `SERVICE` and `QUESTIONS` below take, then the names of the variables that say whose a program
 # is; no other variable leaves it.
 import ctypes, json, os, re, struct, subprocess, sys
@@ -216,7 +217,98 @@ def computer():
             'machine': None if virtual is None else virtual == 1}
 
 
+class Registry:
+    """The system's registry of devices, which also says whose session is on the screen. It asks nobody for a permission
+    and opens no window, where the calls of the window server ask for one; and it tells when something was touched, never
+    what."""
+    UTF8, WHOLE_64 = 0x08000100, 4
+
+    def __init__(self):
+        self.kit = ctypes.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit')
+        self.core = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        thing, port = ctypes.c_void_p, ctypes.c_uint32
+        for function, gives, takes in (
+                (self.kit.IORegistryGetRootEntry, port, [port]),
+                (self.kit.IOServiceMatching, thing, [ctypes.c_char_p]),
+                (self.kit.IOServiceGetMatchingService, port, [port, thing]),
+                (self.kit.IORegistryEntryCreateCFProperty, thing, [port, thing, thing, port]),
+                (self.core.CFStringCreateWithCString, thing, [thing, ctypes.c_char_p, port]),
+                (self.core.CFGetTypeID, ctypes.c_ulong, [thing]),
+                (self.core.CFArrayGetTypeID, ctypes.c_ulong, []),
+                (self.core.CFArrayGetCount, ctypes.c_long, [thing]),
+                (self.core.CFArrayGetValueAtIndex, thing, [thing, ctypes.c_long]),
+                (self.core.CFDictionaryGetValue, thing, [thing, thing]),
+                (self.core.CFBooleanGetTypeID, ctypes.c_ulong, []),
+                (self.core.CFBooleanGetValue, ctypes.c_bool, [thing]),
+                (self.core.CFNumberGetTypeID, ctypes.c_ulong, []),
+                (self.core.CFNumberGetValue, ctypes.c_bool, [thing, ctypes.c_long, thing]),
+                (self.core.CFRelease, None, [thing])):
+            function.restype, function.argtypes = gives, takes
+        self.names = {name: self.core.CFStringCreateWithCString(None, name.encode(), self.UTF8) for name in (
+            'HIDIdleTime', 'IOConsoleUsers', 'IOConsoleLocked', 'kCGSSessionUserIDKey', 'kCGSSessionOnConsoleKey', 'CGSSessionScreenIsLocked')}
+        self.root = self.kit.IORegistryGetRootEntry(0)
+        self.touched = self.kit.IOServiceGetMatchingService(0, self.kit.IOServiceMatching(b'IOHIDSystem'))
+
+    def plain(self, value):
+        """A yes, a no or a number; None for anything else."""
+        kind = self.core.CFGetTypeID(value) if value else None
+        if kind == self.core.CFBooleanGetTypeID():
+            return bool(self.core.CFBooleanGetValue(value))
+        found = ctypes.c_int64()
+        if kind == self.core.CFNumberGetTypeID() and self.core.CFNumberGetValue(value, self.WHOLE_64, ctypes.byref(found)):
+            return found.value
+        return None
+
+    def told(self, entry, name, read):
+        value = self.kit.IORegistryEntryCreateCFProperty(entry, self.names[name], None, 0) if entry else None
+        if not value:
+            return None
+        try:
+            return read(value)
+        finally:
+            self.core.CFRelease(value)
+
+    def own(self, sessions):
+        """Of the person's own session on the screen, whether it is named as locked; None when it is not on the screen."""
+        if self.core.CFGetTypeID(sessions) != self.core.CFArrayGetTypeID():
+            return None
+        for at in range(self.core.CFArrayGetCount(sessions)):
+            session = self.core.CFArrayGetValueAtIndex(sessions, at)
+            user, shown, locked = (self.plain(self.core.CFDictionaryGetValue(session, self.names[name])) for name in (
+                'kCGSSessionUserIDKey', 'kCGSSessionOnConsoleKey', 'CGSSessionScreenIsLocked'))
+            if user == os.getuid() and shown is True:
+                return {'locked': locked}
+        return None
+
+    def person(self):
+        own = self.told(self.root, 'IOConsoleUsers', self.own)
+        # what is touched while somebody else's session is on the screen is theirs
+        if own is None:
+            return NOBODY
+        idle = self.told(self.touched, 'HIDIdleTime', self.plain)
+        # the session names the lock only while it is on, so an open screen is told by the other sign
+        locked = True if own['locked'] is True else False if self.told(self.root, 'IOConsoleLocked', self.plain) is False else None
+        return {'idle_seconds': None if idle is None or idle < 0 else idle // 10**9, 'locked': locked}
+
+
+NOBODY = {'idle_seconds': None, 'locked': None}
+registry = None
+
+
+def person():
+    global registry
+    try:
+        registry = registry or Registry()
+        return registry.person()
+    except (OSError, AttributeError):
+        # a system without these calls
+        return NOBODY
+
+
 for asked in sys.stdin:
+    if asked == 'person\n':
+        print(json.dumps(person()), flush=True)
+        continue
     listed = everything()
     if listed is None:
         print('null', flush=True)

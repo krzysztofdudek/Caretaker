@@ -43,7 +43,7 @@ TypeScript that Node 24 runs directly, no build, no packages in what ships. For 
 
 `plugin/`, `install/`, `wrapper/` and `guard/` are shell for other programs and have no type.
 
-The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), `pause` (what stands for a moment, and ceilings), `agents` (which agents stand) and `guard` (what an agent may end, remove and open). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
+The areas: `shared`, `usage` (who takes what), `tell` (who is written to), `tidy` (what goes), `jobs` (what runs by itself), `pause` (what stands for a moment, and ceilings), `agents` (which agents stand), `guard` (what an agent may end, remove and open) and `state` (whether the person's programs answer, and whether the person is there). But for `shared` they do not know each other, so none has an `offers.ts`. They meet in the forms of `src/shared/domain/` and in `src/app.ts`.
 
 ## 2. The rules
 
@@ -132,7 +132,8 @@ A port that reads gives `null` when it could not ask; an empty list means that i
 
 ```ts
 // src/shared/ports
-type Clock  = { now(): number; slept(since: number): Promise<boolean>; wait(ms: number): Promise<void> };
+type Clock  = { now(): number; steady(): number;               // steady: a clock that nobody sets
+                slept(since: number): Promise<boolean>; wait(ms: number): Promise<void> };
 type Store  = { read(name: string): Promise<string | null>;      // null: there is none. Any other failure throws
                 readFrom(name: string, from: number): Promise<{ text: string; next: number } | null>;  // what came since
                 write(name: string, text: string): Promise<void>;  // whole or not at all
@@ -147,12 +148,16 @@ type T3     = { titles(ids: string[]): Promise<Record<string, string> | null>;
                 holds(id: string, text: string, since: number): Promise<boolean> };
 type Others = { now(address: string): Promise<Now | null>; next(address: string): Promise<Next[] | null> };
 // src/usage/ports
-type Computer     = { look(what: { groups: boolean }): Promise<Look | null> };
+type Computer     = { look(what: { groups: boolean }): Promise<Look | null>;
+                      person(): Promise<{ idle_seconds: number | null; locked: boolean | null } | null> };   // null: Linux
 type Containers   = { running(): Promise<Container[] | null> };
 type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null>;   // here: the command lease is there
                       out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null> };
 type Repositories = { of(folder: string): Promise<{ root: string; project: string } | null> };
 type Disk         = { read(ask: DiskAsk): Promise<DiskReading> };
+// src/state/ports
+type Questions = { ask(address: string): Promise<Reply> };       // within 5 seconds, and it never throws
+type Reply     = { ms: number } | { ms: null; why: 'late' | 'refused' | 'gone' | 'unmade' | 'certificate' | 'elsewhere' | 'in front' | null };   // shared/domain/forms.ts
 // src/tell/ports
 type Person = { notify(text: string): Promise<'told' | 'nobody'>; run(command: string, text: string): Promise<void> };
 ```
@@ -185,11 +190,14 @@ type DiskAsk = { conversations: { id: string; folder: string; sessions: string[]
 
 Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for the start of a program and both times of a card, which are seconds, as `ps` and the hook know them. In a `Look` the `cpu` of the computer is seconds so far; the minute makes cores of it. `responsible` is the program that macOS holds responsible for this one, `null` elsewhere: the helpers of an application, its virtual machines included, stand in one line under the name of that one, and `program` in the setting `machines` means that name. macOS holds an application responsible for all that began below it, so that does not say whose doing a program is. `client` is the program that asked for a service: `launchctl print pid/<number>` lists, without a password, the services that launchd runs for a program. The Mac looks only for who asked for a virtual machine of Apple's framework and for the machine's own `.vzplugin` services, where the parent is the system's first program, there are no marks and the responsible has a marked program below it; every other service stays with the application. It asks the programs of that responsible that began no later than the service, the newest first, at most 50 a look, and the next look goes on, until it is found or all were asked once. One question took 3.6 ms on a Mac with 718 programs of the person's, 2.2 ms of it processor time of `launchctl`, and a round over the 203 of the application with agents 0.74 s. Until it is found the machine is "begun from"; the lines from then on are the asker's, and what was written stays. For whose conversation and job it is, `client` stands in place of the parent. A virtual machine (`com.apple.Virtualization.VirtualMachine`) that no conversation or job gets, whose responsible has a conversation's program below it and did not ask for it itself, stands in the line "a virtual machine, begun from <responsible>". Which files it holds open says where its disk lies, not who started it, so that is not used. `marks` holds only the variables of part 3 and `LEASE_RUN`. `script` is the first word after an interpreter that is no option, and `null` when an option brings the code itself, such as `-c`, `-e` or the joined `-lc`. `T3.find` takes the newest thread of a title that is not settled.
 
+**How `Questions` asks.** `late` makes a queue brake, so the adapter says it only when it is sure. The system takes a connection for a program that hangs, so a made connection and a silence are what a choked program looks like. When the 5 seconds are over it looks once more, a tenth of a second later: when Caretaker itself stood still, the answer may lie there unread, and Node runs what waits for time first. `unmade` is a connection that did not come about in time; whether it ends a `late` is decided in `src/state/domain/state.ts`. The last four of `why` are `null` at `/state`, and `check` has words for three of them. A look-up of a name cannot be broken off, and Node runs two at once: reading files is not held up, but a third name would wait. So each name has one at most, `localhost` needs none, and while one takes over half a second the address that worked last is asked. For `localhost` Node's quarter of a second for each address of a name is lifted, because it would leave one that hangs for one that refuses.
+
 ## 5. How the parts meet
 
 | Name | Takes | Gives back | When it cannot |
 |---|---|---|---|
 | `makeApp(ports, zone)` | the ten ports and the time zone in which hours are printed; UTC in the simulator | `{ run(), typed(words), now(), next(), door(path, forwardedFor) }`: the service, which ends only by a fault; `{ text, code }` for typed words; what the door answers, without names while the settings say so; `door` answers a caller, or gives nothing when it may not ask | |
+| `watching(ports, wanted)` | the ports `clock`, `questions` and `person`, and what the settings of now ask | `{ begin(keep), note(), told() }`: `note` leaves for `check` what never answered; `begin` starts the two loops that do not run, once a minute; they run beside the looks and end when nothing is wanted. `told()` is the answer to `/state`, out of memory: no file is read for it, and `door` gives it before it looks at the settings | a fault goes to `keep` and ends the service |
 | `disk.read(ask)` | what is known of conversations, with all their sessions, also ended ones | a reading, always | the place has `bytes: null` and `why_not` |
 | `answer(now, typed, about)` | a `Now`, what was typed, and `{ at, began, dayAgo, computers, zone }`: the present time, the start of the service, the reading of a day ago, name to address of the computers in the settings, the time zone | the text to print | says that nothing is measured yet. `now` is `null` when the other computer did not answer, and it says that, with the address |
 | `openDoor(port, app)` | a port and the app. The door hands on the path and the whole `X-Forwarded-For`; `app` decides by the settings of that minute who is answered, and with names or without | a function that closes it. When `/next` is asked, `app.next()` writes the time into the store, and `troubles()` reads it there, because `check` is another process | throws; `check` says it |
@@ -201,6 +209,8 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 | `troubles()` | | sentences for `check` | |
 
 `tell` leaves out every taker that is not of the kind `conversation` or has an `on`, and every place `in` memory. `heard` holds the conversations whose note the hook has taken.
+
+**The sleep in `/state`.** Two clocks are compared: when the time of day moved over 5 seconds away from `steady`, all is forgotten. That finds a sleep on Linux, a machine that stood still and a time that was set. On a Mac `steady` goes on through a sleep (as Node's source has it; the Macs that were asked had not slept since their start, so it is not tried), and there `clock.slept` tells. It starts a program, so it is asked only when a wait came over 5 seconds late or a question took over 6.5 seconds. When it cannot say it, there was no sleep. `door(path, forwardedFor, from)` gets the `Host` and the `Origin` of the call in `from`, for `/state` alone.
 
 **The files between the service and the hook,** below `data/`. `<name>` is the first 24 hex digits of the SHA-256 of the conversation's id.
 

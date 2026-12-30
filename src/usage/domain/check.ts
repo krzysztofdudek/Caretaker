@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.5.9';
+export const VERSION = '0.6.0';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -54,6 +54,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
   if (minute && minute.computer.cpu === null) wrong.push('How much processor the programs take is not known.');
   const diskOld = runs && settings.measure.disk && (disk ? at - Date.parse(disk.at) > DISK_OLD_MS : minute !== null && at - Date.parse(minute.at) <= OLD_MS && minute.seconds >= START_MS / 1000);
   if (diskOld) wrong.push(disk ? `The disk was last read at ${clock(Date.parse(disk.at))}.` : 'The disk has not been read yet.');
+  if (settings.answers.length && !settings.door) wrong.push('Nobody can ask for /state: `answers` says what to ask, but there is no door. Set `door`, or empty `answers`.');
   wrong.push(...seen.telling);
 
   const also: string[] = [];

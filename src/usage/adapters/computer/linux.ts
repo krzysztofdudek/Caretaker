@@ -145,6 +145,7 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
 
   return {
     about: async () => ({ system: 'linux', lacks: null }),
+    person: async () => null,
     async look({ groups, runs = [] }) {
       const listed = ask(() => readdirSync(proc));
       const boot = figure(textOf(`${proc}/stat`), 'btime');

@@ -26,6 +26,7 @@ import { localFiles } from './tidy/adapters/files/local.ts';
 import { npmPackages } from './tidy/adapters/packages/npm.ts';
 import { remover } from './tidy/adapters/remover/remove.ts';
 import { localUses } from './tidy/adapters/uses/local.ts';
+import { httpQuestions } from './state/adapters/questions/http.ts';
 import { realPerson } from './tell/adapters/person/person.ts';
 import { linuxComputer } from './usage/adapters/computer/linux.ts';
 import { macComputer } from './usage/adapters/computer/mac.ts';
@@ -48,6 +49,7 @@ const ports: Ports = {
   queue: leaseQueue(),
   repositories: gitRepositories({ home }),
   disk: localDisk({ home, now: clock.now }),
+  questions: httpQuestions({ clock }),
   person: realPerson(),
   sessions: localSessions({
     home, now: clock.now,

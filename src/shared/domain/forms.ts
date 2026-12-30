@@ -161,3 +161,20 @@ export type Standing = {
     /** Of one without a title and a project: where it works, and since when it stands. */
     folder?: string; since?: number }[];
 };
+
+/** What came of a question to a program of the person's. `late`: something took the question and gave no answer. */
+export type Reply = { ms: number } | { ms: null; why: Exclude<Why, null> | Unsaid | null };
+/** Told as null at /state. `unmade`: no connection came about in time. `elsewhere`: a redirect. `in front`: a program in front does not reach the one asked for. */
+export type Unsaid = 'unmade' | 'certificate' | 'elsewhere' | 'in front';
+export type Why = 'late' | 'refused' | 'gone' | null;
+
+/** Seconds since the computer was last touched, and whether its screen is locked; never what was touched. */
+export type Sitting = { idle_seconds: number | null; locked: boolean | null };
+
+/** What the door answers to /state. */
+export type State = {
+  form: 1;
+  at: string;
+  answers: { what: string; on: string | null; at: string | null; ms: number | null; since: string | null; why: Why; why_since: string | null }[];
+  person: ({ at: string } & Sitting) | null;
+};

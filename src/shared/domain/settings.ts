@@ -17,6 +17,8 @@ export type Settings = {
   machines: Record<string, { address: string; program: string }>;
   host: string | null;
   look_at: Record<string, string>;
+  /** What of the person's the door tells of at /state; `on` is null for this computer. */
+  answers: Asked[];
   door: null | { port: number; names: boolean; for: string[] | null };
   tidy: { list: boolean; copies_in: string[]; temporary_names: string[]; leave: string[]; leave_labels: string[]; npm_gb: number; builds_gb: number | null };
   jobs: { watch: boolean; means: Record<string, Means> };
@@ -30,6 +32,8 @@ export type Settings = {
   /** `only_agents`: what nothing names is the asking agent's, in its repository. `shared`: folders the person names. */
   guard: { only_agents: boolean; shared: string[] };
 };
+
+export type Asked = { what: string; on: string | null; address: string };
 
 export type Mode = 'on' | 'off' | 'log';
 
@@ -47,6 +51,7 @@ export const DEFAULTS: Settings = {
   host: null,
   look_at: {},
   door: null,
+  answers: [],
   tidy: { list: true, copies_in: [], temporary_names: [], leave: [], leave_labels: ['engine-room.'], npm_gb: 3, builds_gb: null },
   jobs: { watch: true, means: {} },
   pause: { disk_room: 'log', processor: 'log', programs: 'log', runs: [], room_percent: 85 },
@@ -129,6 +134,29 @@ function named<T>(check: Check<T>): Check<Record<string, T>> {
   };
 }
 
+const asked = object<Asked>({
+  what: text, on: orNull(text),
+  address: must('an address that begins with http:// or https://, without a name and password', (v): v is string => {
+    const url = isText(v) && /^https?:\/\//i.test(v) ? URL.parse(v) : null;
+    return url !== null && !url.username && !url.password;
+  }),
+}, { on: null });
+
+const answers: Check<Asked[]> = (value, at) => {
+  if (!Array.isArray(value)) return { wrong: `\`${at}\` must be a list` };
+  const out: Asked[] = [];
+  for (const [index, one] of value.entries()) {
+    const found = asked(one, `${at}[${index}]`);
+    if ('wrong' in found) return found;
+    const { what, on, address } = found.value;
+    // two questions to one address would run at once
+    if (out.some((other) => URL.parse(other.address)!.href === URL.parse(address)!.href)) return { wrong: `\`${at}\` holds the address "${address}" twice` };
+    if (out.some((other) => other.what === what && other.on === on)) return { wrong: `\`${at}\` holds "${what}" twice on the same computer` };
+    out.push(found.value);
+  }
+  return { value: out };
+};
+
 const then: Check<Then> = (value, at) => {
   if (value === null || value === 'elsewhere') return { value };
   if (isObject(value) && Object.keys(value).length === 1) {
@@ -157,6 +185,7 @@ const all = object<Settings>({
   host: orNull(text),
   look_at: named(text),
   door: orNull(object<NonNullable<Settings['door']>>({ port, names: flag, for: orNull(addresses) }, { names: false, for: null })),
+  answers,
   tidy: object<Settings['tidy']>({ list: flag, copies_in: texts, temporary_names: patterns, leave: texts, leave_labels: texts, npm_gb: amount, builds_gb: orNull(amount) }, DEFAULTS.tidy),
   jobs: object<Settings['jobs']>({ watch: flag, means: named(object<Means>({ after_minutes: orNull(amount), failed: text, over: text }, { after_minutes: null })) }, DEFAULTS.jobs),
   pause: object<Settings['pause']>({ disk_room: mode, processor: unproven, programs: mode, runs: texts, room_percent: percent }, DEFAULTS.pause),

@@ -3,6 +3,7 @@ import { statfsSync } from 'node:fs';
 import { availableParallelism, homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Sitting } from '../../../shared/domain/forms.ts';
 import type { Clock } from '../../../shared/ports/clock.ts';
 import { commandOf } from '../../domain/command.ts';
 import type { Program } from '../../domain/forms.ts';
@@ -53,7 +54,7 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
     return own;
   }
 
-  async function ask(signal: AbortSignal): Promise<Answer | null> {
+  async function ask<T>(word: 'look' | 'person', signal: AbortSignal): Promise<T | null> {
     const { python } = await tools(signal);
     if (!python) return null;
     const own = helper ??= start(python);
@@ -66,18 +67,24 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
         signal.removeEventListener('abort', late);
         done(answer);
       };
-      own.child.stdin.write('look\n');
+      own.child.stdin.write(`${word}\n`);
     });
     hold(own.child, false);
     try {
-      return text === null ? null : (JSON.parse(text) as Answer | null);
+      return text === null ? null : (JSON.parse(text) as T | null);
     } catch {
       // half an answer says nothing of the computer
       return null;
     }
   }
 
-  let looking: Promise<unknown> = Promise.resolve();
+  let asking: Promise<unknown> = Promise.resolve();
+  /** One question at a time: the helper answers them in turn. */
+  const inTurn = <T>(word: 'look' | 'person'): Promise<T | null> => {
+    const answer = asking.then(() => ask<T>(word, AbortSignal.timeout(10_000)));
+    asking = answer;
+    return answer;
+  };
   return {
     async close() {
       const child = helper?.child;
@@ -88,11 +95,11 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
       await ended;
     },
     about: async () => ({ system: 'mac', lacks: (await tools(AbortSignal.timeout(10_000))).python ? null : 'python3' }),
+    async person() {
+      return await inTurn<Sitting>('person') ?? { idle_seconds: null, locked: null };
+    },
     async look({ runs = [] }) {
-      // one question at a time: the helper answers them in turn
-      const answer = looking.then(() => ask(AbortSignal.timeout(10_000)));
-      looking = answer;
-      const found = await answer;
+      const found = await inTurn<Answer>('look');
       if (!found) return null;
       const seen = new Map<string, Told>();
       const list = found.programs.map(({ path: file, comm, argv, ...one }): Program => {

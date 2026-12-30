@@ -59,6 +59,17 @@ const suite = (it: Case<Rig>) => {
     const { cpu, cores, memory, memory_left, disk, disk_free } = found.computer;
     assert.ok(cpu! > 0 && cores! > 0 && memory_left! > 0 && memory_left! < memory! && disk_free! < disk!);
   }));
+  test(...it('the person is told by two figures and nothing else, and a look after it works', async ({ computer }) => {
+    const about = await computer.about();
+    const person = await computer.person();
+    if (about.system === 'linux') assert.equal(person, null);
+    else {
+      assert.deepEqual(Object.keys(person!).sort(), ['idle_seconds', 'locked']);
+      assert.ok(person!.idle_seconds === null || (Number.isInteger(person!.idle_seconds) && person!.idle_seconds >= 0));
+      assert.ok(person!.locked === null || typeof person!.locked === 'boolean');
+    }
+    await look(computer);
+  }));
   test(...it('what the system hides is null, not empty', async ({ computer, hidden }) => {
     const other = (await look(computer)).programs.find((p) => p.number === hidden);
     assert.equal(other?.marks, null);
