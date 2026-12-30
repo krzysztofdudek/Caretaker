@@ -14,7 +14,7 @@ How it is put together: [architecture.md](architecture.md).
 
 It sees agents that stand: the account's limit is used up, a start does not end, a turn has ended and counts as running. The next in line hears once that it began and once that it is over. Those that work, rest or were put aside are no matter. Without T3 it sees only the limit. (Not built yet.) All of it: [standing-agents.md](standing-agents.md).
 
-It keeps an agent from three mistakes, once the person said yes: ending programs and containers of others, removing or moving a folder that many use, and opening a password window on a Mac. The guard stands in the agent's shell, never in the person's. When it breaks, commands go on; when it cannot tell whose something is, it refuses and says what to do instead. (Not built yet.) All of it: [guards.md](guards.md).
+It keeps an agent from four mistakes, once the person said yes: ending programs and containers of others, removing or moving a folder that many use, and, on a Mac, opening a password window or starting OrbStack while it is off. The guard stands in the agent's shell, never in the person's. When it breaks, commands go on; when it cannot tell whose something is, it refuses and says what to do instead. (Not built yet.) All of it: [guards.md](guards.md).
 
 In the examples Alice has a laptop, Attic. A virtual machine, Builder, runs on it.
 
@@ -122,6 +122,8 @@ In memory, not on the disk:
 
 "In a day" compares with the reading closest to a day ago; a folder that was made since then grew from nothing. One that is only read for the first time has a size and no growth: its cell stays empty, and it is in no matter and no word about the disk, until there are two readings of it. While no reading is at least 12 hours old, that column is left out. What takes under 0.5 GB and grew by less than that is folded into one line, "143 smaller ones"; a figure that is not known never is. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
 
+**Docker is asked only when it runs.** A program of Docker's is started only after the socket that it would use has taken a connection. Which socket that is, is read from Docker's own files and variables, never asked of its program, because on a Mac a program may wake the application that runs virtual machines. Where the socket is absent or refuses, no Docker runs here now: nothing is said of it and nothing fails. One that takes the connection and then gives no answer does not answer. A Docker by `tcp://` is measured when its address takes a connection, and counts as not running when it does not. On a Mac no program of Docker's is started for such an address, which may lead into the application that runs virtual machines: what runs there is not known. For another Docker's socket the program gets that address by `--host`. Whether the program that OrbStack brings wakes it even then is not known. The socket is asked again before each start of the program, and a Docker that has stopped meanwhile is away, not silent. On Linux a Docker whose unit is switched on and whose socket refuses has fallen over: that is a fault, which `caretaker check` names, and its figures are not known. Where the unit cannot be asked, and on a Mac, it is quiet. After a look with no Docker the processor clocks of containers are not known, never nought: what one used meanwhile is no minute's figure. One by `ssh://` is never asked, because ssh can start a machine. On a Mac the folder `~/OrbStack`, where such an application serves the disks of its machines, is never opened.
+
 **While the computer is short** of processor or memory, a reading leaves the folders out, and it is tried again after 10 minutes. `--disk` then shows of each the last size that was read, says that it is older, and names its hour, with the day when that is another one:
 
 ```
@@ -158,7 +160,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.6.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.7.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -178,7 +180,9 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 | jobs | systemd has not answered since 13:20. What runs by itself is not looked after. |
 | elsewhere | A word for the next in line has waited since 14:40, and no computer asked for it. |
 
-It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask." And: "t3 on Builder has not answered once since 14:05 at https://builder.example.net: its certificate is not accepted."
+A word that waits for another computer (`"elsewhere"`) is something that does not work only while no computer has ever asked. After that the one that asks is away, and it is only said.
+
+It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer, with since when; that a word waits since an hour while nobody has asked for it since another; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask." And: "t3 on Builder has not answered once since 14:05 at https://builder.example.net: its certificate is not accepted."
 
 ## 5. Writing to the agent
 
@@ -244,7 +248,7 @@ The hour is that of the figures, because a word may wait for a while; when it is
 
 What did not arrive is tried again every minute, and after 10 minutes a notification of the system says it instead. When the matter is over before that, nobody is told.
 
-**Elsewhere.** Nothing is sent there. The word waits here and stands in the answer of the door (part 7). The other computer names this one in `look_at`, asks once a minute, and passes on to its own `then` what it has not told yet: "Caretaker on Attic, a program, at 14:40: …". It remembers what it told. A matter that was over before it was told is not told. A word is taken away a day after its matter ended.
+**Elsewhere.** Nothing is sent there. The word waits here and stands in the answer of the door (part 7). The other computer names this one in `look_at`, asks once a minute, and passes on to its own `then` what it has not told yet: "Caretaker on Attic, a program, at 14:40: …". It remembers what it told. A matter that was over before it was told is not told. A word is taken away a day after its matter ended, and not before, however long nobody asks: a job in trouble, a disk under its limit or an agent that stands is kept as long as it lasts. What happened at one moment and lasts no longer is over when it is said. A computer that asks again hears all that is due in one message.
 
 ## 6. The plugin
 
@@ -313,6 +317,15 @@ Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as
 
 **What it costs,** measured with two addresses, one of them silent, over two minutes each: Caretaker's own program took 0.092 % of a core with it and 0.083 % without on Linux, 0.150 % and 0.125 % on a Mac. A question to an address takes about 0.2 ms of processor, both ends counted. Reading the person takes 0.04 ms of the helper that runs on a Mac anyway. No program is started for a question, and what was found is not written to the disk; only when the list of what never answered changes, one small file is. On a Mac `sysctl` is started when a wait or a question ends seconds late, to ask whether the computer slept.
 
+## Away
+
+A virtual machine, its Docker or another computer may be switched off for hours or weeks. That is a quiet state, however long it lasts: it is left alone and never woken, no agent and nobody next in line hears of it, no job fails for it, and `caretaker check` ends with 0 and only names it. When it is back, everything goes on by itself. What it has to say then is what still lasts, never a pile of what passed.
+
+- **Asked beside the looks.** A computer in `look_at`, `machines` or `host` that did not answer is asked again each minute, and no look waits for it. Its answer counts from the minute after the first one.
+- **An address belongs to its computer.** What stands in `look_at`, `machines` and `host` has to lead to that computer itself, not to a port or a proxy of the computer that carries it. A proxy that stays on while the computer behind it is off answers for it, and that reads as a computer that is on with its Caretaker down (part 10 of [the second page](tidying-and-jobs.md)).
+- **The same from the other side.** A computer that slept or was off for days has no late job when it wakes, because only the minutes that were measured count, and what it could not hear meanwhile is nobody's silence.
+- **One that is on and shuts the door is something else** (part 10 of [the second page](tidying-and-jobs.md)): its Caretaker is down.
+
 ## 8. The forms
 
 `data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, that of `/state` stands below, with `null` for what is not there yet; with `--last` the minute is the mean. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
@@ -352,8 +365,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.6.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.6.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.7.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.7.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -366,7 +379,7 @@ While a timer, an agent of launchd or the person's cron starts a job through `ca
 
 | What | What Caretaker does |
 |---|---|
-| Docker or the queue is not installed | It has nothing to say, and nobody hears of it. |
+| Docker or the queue is not installed, or Docker does not run | It has nothing to say, and nobody hears of it. |
 | Docker, the queue, T3 or another computer does not answer | Waits 10 seconds at most, once a minute. The minute goes on; what it would have said is "not known". |
 | The computer is overloaded | Looks come later, and each line says how many seconds it holds. The disk is not read while the load is over 4 for each core or under 10 % of memory is left; it is tried again after 10 minutes. |
 | The disk is full | The line is lost, not half written. Notes and what was told are written whole or not at all. |

@@ -34,6 +34,8 @@ export async function removedLines(store: Store): Promise<Line[]> {
 async function settle(ports: RoundPorts, seen: Seen): Promise<void> {
   for (const going of unfinished(await removedLines(ports.log))) {
     const gone = await ports.remover.gone(going.thing);
+    // looked at again once its Docker runs
+    if (gone === 'away') continue;
     const at = ports.clock.now();
     await append(ports, { at, what: gone ? 'gone' : 'half removed', id: going.id });
     if (!gone) seen.half[going.id] = going.at;
@@ -132,7 +134,7 @@ async function run(ports: RoundPorts, settings: Settings, about: About, awakeSin
     } else {
       await append(ports, { at, what: 'stayed', id: entry.id, why: done.why });
       stays(entry, done.why);
-      failed.push(done.why);
+      if (!done.away) failed.push(done.why);
     }
     // a rest as long as the removal: deleting much at once has made whole computers stand still
     if (took > 0) await ports.clock.wait(Math.min(took, REST_MOST_MS));

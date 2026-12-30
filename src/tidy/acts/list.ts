@@ -77,15 +77,18 @@ export async function lookAll(ports: TidyPorts, settings: Settings, { computer, 
   const places = [`${home}/.t3/worktrees`, ...repositories.map((folder) => `${folder}/.claude/worktrees`), ...settings.tidy.copies_in.map((path) => full(home, path))];
   take(await ports.copies.look(places), 'copies');
   take(await ports.files.look({ home, temporary: computer.temporary }), 'temporary', 'scratch', 'versions');
-  take(await ports.docker.look(), 'docker');
+  const boxes = await ports.docker.look();
+  take(boxes === 'away' ? [] : boxes, 'docker');
   take(await ports.packages.look(settings.tidy.npm_gb), 'caches');
 
   const now = ports.clock.now();
   const { open, here } = await around(ports, settings, computer);
-  const seen = remember(before, things, queueHere, now);
+  const seen = remember(before, things, queueHere, now, boxes === 'away');
   seen.t3Silent = open === null ? before.t3Silent ?? now : null;
   seen.t3Failed = open === null ? now : null;
-  seen.half = Object.fromEntries(Object.entries(before.half).filter(([id]) => things.some((thing) => thing.id === id)));
+  // what could not be looked at is not gone, so its mark stays
+  seen.half = boxes === 'away' || missed.length ? { ...before.half }
+    : Object.fromEntries(Object.entries(before.half).filter(([id]) => things.some((thing) => thing.id === id)));
   await ports.store.write(SEEN, JSON.stringify(seen));
 
   // what goes whatever the use of it is not asked about: every question costs a walk or a program

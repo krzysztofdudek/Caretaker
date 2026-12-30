@@ -15,9 +15,12 @@ type Said = { text: string; code: number };
 const WEEK_S = 7 * 86_400;
 const HINT = 'caretaker --help lists what I know.';
 
-const rulesHere = (mac: boolean): Rule[] => RULE_NAMES.filter((rule) => mac || rule !== 'windows');
-/** Whether the login keychain is open was never seen answered "open", and a wrong "closed" signs an agent out. */
-const BY_NAME: Rule[] = ['windows'];
+/**
+ * All of a Mac. Whether the login keychain is open was never seen answered "open", and a wrong "closed" signs an agent out.
+ * That a virtual machine comes up by itself is what many people want.
+ */
+const BY_NAME: Rule[] = ['windows', 'machines'];
+const rulesHere = (mac: boolean): Rule[] => RULE_NAMES.filter((rule) => mac || !BY_NAME.includes(rule));
 
 const NO_SCRIPT = 'The guard’s start-files.sh could not run: it is missing, or there is no temporary folder. Run install/up again.';
 
@@ -99,6 +102,7 @@ async function on(ports: GuardPorts, named: Rule[]): Promise<Said> {
   const files = said(put, ports.here.home);
   const out = [`Guarded now: ${rules.join(', ')}. In claude it holds for conversations that begin or are resumed from now.`];
   if (ports.here.mac && !rules.includes('windows')) out.push('Password windows are not guarded: that one is asked for by name, `caretaker guard on windows`.');
+  if (ports.here.mac && !rules.includes('machines')) out.push('OrbStack may still be started by agents: that rule is asked for by name, `caretaker guard on machines`.');
   const of = (state: StartFileSaid['state']) => files.filter((one) => one.state === state).map((one) => one.short);
   const there = [...of('put'), ...of('there')];
   if (there.length) out.push(`The 3 lines for codex, copilot and commands over ssh stand in ${there.join(' and ')}.`);

@@ -10,8 +10,8 @@ export const SCRIPT = 'guard/shell.sh';
 /** What a refusal calls this computer. */
 export const NAME = 'data/guard/name';
 
-export type Rule = 'programs' | 'folders' | 'windows';
-export const RULE_NAMES: Rule[] = ['programs', 'folders', 'windows'];
+export type Rule = 'programs' | 'folders' | 'windows' | 'machines';
+export const RULE_NAMES: Rule[] = ['programs', 'folders', 'windows', 'machines'];
 /** `files`: whether the lines are to stand in the person's start files. */
 export type Yes = { rules: Rule[]; files: boolean };
 

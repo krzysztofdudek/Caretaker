@@ -1,13 +1,12 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { request } from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import type { Container } from '../../domain/forms.ts';
 import type { Containers } from '../../ports/containers.ts';
+import { reach, type Knocking } from '../disk/knock.ts';
 import { installed, run } from '../disk/run.ts';
 
-interface Where { docker?: string; proc?: string; cgroups?: string; env?: NodeJS.ProcessEnv }
+interface Where extends Knocking { docker?: string; proc?: string; cgroups?: string; env?: NodeJS.ProcessEnv }
 
 const read = (file: string): string | null => {
   try {
@@ -35,29 +34,14 @@ function used(pid: number, id: string, proc: string, cgroups: string): { cpu: nu
   return { cpu: time === null ? null : time / 1e6, memory: parts.every((n) => n !== null && Number.isFinite(n)) ? parts.reduce<number>((a, b) => a + b!, 0) : null };
 }
 
-const parsed = (text: string | null): any => {
+const parsed = (text: string): any => {
   try {
-    return text === null ? null : JSON.parse(text);
+    return JSON.parse(text);
   } catch {
-    // of docker's own file its program is then asked, which says what is wrong with it
+    // an answer that is empty or cut short is no answer
     return null;
   }
 };
-
-/** The socket that docker's own program would ask, or null when it is none of this computer. */
-function socketOf(env: NodeJS.ProcessEnv): string | null {
-  const config = env.DOCKER_CONFIG || path.join(env.HOME ?? os.homedir(), '.docker');
-  let host = env.DOCKER_HOST;
-  if (!host) {
-    const file = read(path.join(config, 'config.json'));
-    const said = parsed(file);
-    if (file !== null && said === null) return null;
-    const context: string = env.DOCKER_CONTEXT || said?.currentContext || 'default';
-    host = context === 'default' ? 'unix:///var/run/docker.sock'
-      : parsed(read(path.join(config, 'contexts', 'meta', createHash('sha256').update(context).digest('hex'), 'meta.json')))?.Endpoints?.docker?.Host;
-  }
-  return host?.startsWith('unix://') ? host.slice('unix://'.length) : null;
-}
 
 /** The status and the text of an answer; null when the socket did not answer. */
 const get = (socketPath: string, what: string, signal: AbortSignal) => new Promise<{ status: number; text: string } | null>((done) => {
@@ -89,13 +73,15 @@ async function asked(socket: string, signal: AbortSignal): Promise<Inspected[] |
   return all;
 }
 
-export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = '/sys/fs/cgroup', env = process.env }: Where = {}): Containers {
-  /** By docker's own program, for a Docker that no socket of this computer leads to. */
+export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = '/sys/fs/cgroup', env = process.env, ...knocking }: Where = {}): Containers {
+  /** By docker's own program, for a Docker by `tcp://`, whose address has just taken a connection. */
   async function typed(signal: AbortSignal): Promise<Inspected[] | null> {
     const ps = await run(docker, ['ps', '--no-trunc', '--format', '{{.ID}}'], signal);
     if (ps.ended !== 'well') return null;
     const ids = ps.out.split('\n').filter(Boolean);
     if (!ids.length) return [];
+    const still = await reach(env, signal, knocking);
+    if (!still || typeof still !== 'object') return null;
     const inspect = await run(docker, ['inspect', '--format', '{{.Id}}\t{{.Name}}\t{{.State.Pid}}\t{{json .Config.Labels}}\t{{json .Mounts}}', ...ids], signal);
     // one that went away in between fails the whole call, and still leaves the lines of the others
     const lines = inspect.out.split('\n').filter(Boolean);
@@ -112,12 +98,18 @@ export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = 
   }
 
   return {
+    async fallen() {
+      return installed(docker) && await reach(env, AbortSignal.timeout(10_000), knocking) === 'fallen';
+    },
     async running() {
       // not installed: there is nothing that runs
       if (!installed(docker)) return [];
       const signal = AbortSignal.timeout(10_000);
-      const socket = socketOf(env);
-      const found = socket === null ? await typed(signal) : await asked(socket, signal);
+      const at = await reach(env, signal, knocking);
+      if (at === 'none') return 'none';
+      let found = at === null || at === 'fallen' ? null : 'socket' in at ? await asked(at.socket, signal) : await typed(signal);
+      // one that stopped while it was asked is away, not silent
+      if (!found && at && await reach(env, signal, knocking) === 'none') return 'none';
       return found && found.map(({ Id, Name, State, Config, Mounts }): Container => ({
         id: Id, name: Name.replace(/^\//, ''),
         labels: Config.Labels ?? {},

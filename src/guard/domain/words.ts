@@ -21,11 +21,13 @@ const WOULD: Record<Rule, (folders: string) => string> = {
   programs: () => 'let agents end only programs and containers of their own',
   folders: (folders) => `keep them from removing or moving shared folders (${folders})`,
   windows: () => 'keep them from opening a password window',
+  machines: () => 'keep them from starting OrbStack while it is off',
 };
 const DOES: Record<Rule, (folders: string) => string> = {
   programs: () => 'an agent ends only programs and containers of its own',
   folders: (folders) => `it does not remove or move a shared folder (${folders})`,
   windows: () => 'it opens no password window',
+  machines: () => 'it does not start OrbStack while that is off',
 };
 
 const bullets = (rules: Rule[], of: Record<Rule, (folders: string) => string>, folders: number | null) => rules
@@ -33,7 +35,7 @@ const bullets = (rules: Rule[], of: Record<Rule, (folders: string) => string>, f
 
 export function offer(name: string, rules: Rule[], folders: number | null, files: StartFileSaid[] | null, byName: Rule[]): string {
   const out = [`${clean(name)}: no command of an agent is guarded. \`caretaker guard on\` would`, ...bullets(rules, WOULD, folders), 'It reaches claude through the plugin.'];
-  if (byName.includes('windows')) out.splice(out.length - 1, 0, '`caretaker guard on windows` also keeps them from opening a password window: it is asked for by name.');
+  for (const rule of byName) out.splice(out.length - 1, 0, `\`caretaker guard on ${rule}\` also ${WOULD[rule]('').replace('keep', 'keeps')}: it is asked for by name.`);
   const where = files === null ? 'your shell’s start files' : list(files.filter((one) => one.state !== 'link').map((one) => one.short));
   if (where) out.push(`For codex, copilot and commands over ssh it would put these 3 lines at the top of ${where}:`, ...LINES.map((line) => `  ${line}`), 'In your own terminals they do nothing.');
   for (const one of files ?? []) if (one.state === 'link') out.push(`${one.short} is a link, so it is left alone.`);

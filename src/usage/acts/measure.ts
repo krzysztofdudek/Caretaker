@@ -269,12 +269,13 @@ export function measuring(ports: Measuring) {
       own = self?.cpu ?? null;
       await ports.store.write('data/alive.json', JSON.stringify({ at: look.at, ...ofHour(look.at, sample) }));
       tallied(look, known);
-      const containers = await ports.containers.running();
+      const found = await ports.containers.running();
+      const containers = found === 'none' ? [] : found;
       const late = ports.clock.now() - look.at;
       names = new Map((containers ?? []).map((c) => [c.id, c.name]));
       await askQueue(runsSeen(look, containers));
       const previous = before;
-      before = { clocks: clocksOf(look, containers, previous?.clocks ?? null), at: look.at, late };
+      before = { clocks: clocksOf(look, found === 'none' ? null : containers, previous?.clocks ?? null), at: look.at, late };
       const used = tally.used;
       tally.used = new Map();
       // after a sleep the line ends at the last look before it
@@ -301,10 +302,13 @@ export function measuring(ports: Measuring) {
         if (titles) it.title = titles[id] ?? null;
         it.project = await projectOf(it.folder) ?? it.project;
       }
-      const machines = [];
-      for (const [name, m] of Object.entries(settings.machines)) machines.push({ name, program: m.program, said: await ports.others.now(m.address) });
+      // asked at once, so that several that do not answer cost the time of one
+      const [machines, hostSaid] = await Promise.all([
+        Promise.all(Object.entries(settings.machines).map(async ([name, m]) => ({ name, program: m.program, said: await ports.others.now(m.address) }))),
+        settings.host === null ? null : ports.others.now(settings.host),
+      ]);
       const together = split(named(counted, conversations), machines);
-      const host = settings.host === null ? null : hostOf(await ports.others.now(settings.host), end);
+      const host = settings.host === null ? null : hostOf(hostSaid, end);
       const minute = { ...together, computer: { ...together.computer, host } };
       await ports.store.append(`data/minutes/${minute.at.slice(0, 10)}.jsonl`, JSON.stringify(minute));
       // a free space that has just fallen under the limit asks for a reading

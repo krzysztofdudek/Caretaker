@@ -89,7 +89,8 @@ export type WorldDescription = {
   disk: { from: string; to: string; conversation: string; takesGb: number }[];
   jobs?: {
     /** What the wrapper writes. With `code` null the run began, and its program is gone without an end. */
-    runs: { at: string; job: string; every: string; code: number | null }[];
+    /** With `away` the run ended saying that what it needs is away, and why. */
+    runs: { at: string; job: string; every: string; code: number | null; away?: string }[];
     /** The timers and services as systemd tells them at the start, and what changes of them later. */
     units: Unit[];
     changes: { at: string; name: string; set: Partial<Unit> }[];
@@ -198,7 +199,11 @@ const ZONE = 'UTC';
 const FIRST = 1;
 const SELF = 100;
 
-const at = (day: string, hour: string) => Date.parse(`${day}T${hour}:00Z`);
+/** An hour over 23 is one of a later day. */
+const at = (day: string, hour: string) => {
+  const [hours, minutes] = hour.split(':').map(Number);
+  return Date.parse(`${day}T00:00:00Z`) + (hours! * 60 + minutes!) * 60_000;
+};
 const two = (n: number) => String(n).padStart(2, '0');
 const hourOf = (ms: number) => `${two(Math.floor(ms / 3_600_000) % 24)}:${two(Math.floor(ms / 60_000) % 60)}`;
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -382,11 +387,12 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     while (runs[0] && at(firstDay, runs[0].at) <= until) {
       const one = runs.shift()!;
       const seconds = at(firstDay, one.at) / 1000;
-      const line = (what: string, code: number | '') => ports.store.append(`data/jobs/runs-${firstDay.slice(0, 7)}.tsv`,
-        [seconds, one.job, one.every, what, code, '', program, seconds, 'boot', ''].join('\t'));
+      const line = (what: string, code: number | '', last = '') => ports.store.append(`data/jobs/runs-${firstDay.slice(0, 7)}.tsv`,
+        [seconds, one.job, one.every, what, code, '', program, seconds, 'boot', last].join('\t'));
       program++;
       await line('began', '');
-      if (one.code !== null) await line(one.code === 0 ? 'ok' : 'failed', one.code);
+      if (one.away !== undefined) await line('put off', one.code ?? '', one.away);
+      else if (one.code !== null) await line(one.code === 0 ? 'ok' : 'failed', one.code);
     }
   }
   /** What a machine says of the minute behind it. */

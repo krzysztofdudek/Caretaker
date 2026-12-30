@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createServer as createTcp, type AddressInfo } from 'node:net';
 import test, { type TestContext } from 'node:test';
 import { simulatedContainers } from '../../../sim/ports/usage/containers.ts';
 import { dockerContainers } from '../../../src/usage/adapters/containers/docker.ts';
@@ -16,7 +18,14 @@ const ID = 'abc123';
 const ONE: Container = { id: ID, name: 'garden-db', labels: { 'caretaker.conversation': 'talk' }, mounts: ['/home/alice/garden'], cpu: 2.5, memory: 700 };
 
 // The real side asks a stand-in for docker, which prints what it prints: a test starts no container.
-function real(t: TestContext): Fixture {
+async function listening(t: TestContext): Promise<string> {
+  const server = createTcp((socket) => socket.destroy());
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.close(); });
+  return `tcp://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function real(t: TestContext): Promise<Fixture> {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-containers-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const put = (name: string, text: string) => {
@@ -36,8 +45,8 @@ function real(t: TestContext): Fixture {
   put(`${group}/cpu.stat`, 'usage_usec 2500000\n');
   put(`${group}/memory.stat`, 'anon 400\nfile 9000\nshmem 100\n');
   put(`${group}/memory.swap.current`, '200\n');
-  // a Docker elsewhere has no socket here, so docker's own program is asked
-  const where = { proc: path.join(top, 'proc'), cgroups: path.join(top, 'cgroups'), env: { DOCKER_HOST: 'tcp://docker.example.invalid' } };
+  // a Docker by tcp is asked by docker's own program, once its address takes a connection
+  const where = { proc: path.join(top, 'proc'), cgroups: path.join(top, 'cgroups'), env: { DOCKER_HOST: await listening(t) }, platform: 'linux' as const };
   return {
     running: dockerContainers({ ...where, docker: docker('one', ID, line) }),
     none: dockerContainers({ ...where, docker: docker('empty', '', '') }),
@@ -89,8 +98,20 @@ test('real containers: a Docker on this computer is asked by its socket, the one
 
 test('real containers: the Docker of this computer answers in the form, or not at all', async (t) => {
   const list = await dockerContainers().running();
+  if (list === 'none') return t.diagnostic('no Docker runs here');
   t.diagnostic(list === null ? 'no answer' : `${list.length} run, ${list.filter((c) => c.cpu !== null && c.memory !== null).length} with figures`);
   for (const one of list ?? []) assert.ok(one.id && one.name && Array.isArray(one.mounts) && typeof one.labels === 'object');
+});
+
+test('real containers: a Docker that does not run here runs nothing, and none of its programs is started', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-away-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const docker = path.join(top, 'docker'), started = path.join(top, 'started');
+  fs.writeFileSync(docker, `#!/bin/sh\n: >'${started}'\n`, { mode: 0o755 });
+  for (const host of [`unix://${top}/nobody.sock`, 'ssh://docker.example.invalid', 'tcp://docker.example.invalid:2375']) {
+    assert.equal(await dockerContainers({ docker, env: { DOCKER_HOST: host } }).running(), 'none', host);
+  }
+  assert.equal(fs.existsSync(started), false);
 });
 
 test('real containers: lines of docker that cannot be read are no answer', async (t) => {
@@ -98,5 +119,41 @@ test('real containers: lines of docker that cannot be read are no answer', async
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const docker = path.join(top, 'docker');
   fs.writeFileSync(docker, `#!/bin/sh\nif [ "$1" = ps ]; then echo ${ID}; else printf '%s\\t/a\\t7\\t{half\\n' ${ID}; fi\n`, { mode: 0o755 });
-  assert.equal(await dockerContainers({ docker, env: { DOCKER_HOST: 'tcp://docker.example.invalid' } }).running(), null);
+  assert.equal(await dockerContainers({ docker, env: { DOCKER_HOST: await listening(t) }, platform: 'linux' }).running(), null);
+});
+
+/** The file a socket leaves when whoever listened on it was ended: it refuses. */
+const refusing = (socket: string) => {
+  try {
+    execFileSync(process.execPath, ['-e', 'require("node:net").createServer().listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))', socket], { stdio: 'ignore' });
+  } catch {
+    // it was ended on purpose, so that the file stays
+  }
+  return socket;
+};
+
+test('real containers: on Linux a Docker that is switched on and refuses has fallen, and its figures are not known', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-fallen-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const script = (name: string, text: string) => {
+    fs.writeFileSync(path.join(top, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+    return path.join(top, name);
+  };
+  const socket = refusing(path.join(top, 'docker.sock'));
+  const where = { docker: script('docker', 'exit 1'), env: { DOCKER_HOST: `unix://${socket}` }, standard: socket, platform: 'linux' as const };
+  const on = dockerContainers({ ...where, systemctl: script('on', 'echo enabled') });
+  assert.deepEqual([await on.running(), await on.fallen()], [null, true]);
+  for (const quiet of [dockerContainers({ ...where, systemctl: script('off', 'echo disabled; exit 1') }), dockerContainers({ ...where, systemctl: path.join(top, 'not-there') }),
+    dockerContainers({ ...where, platform: 'darwin', systemctl: script('mac', 'echo enabled') })]) {
+    assert.deepEqual([await quiet.running(), await quiet.fallen()], ['none', false]);
+  }
+});
+
+test('real containers: on a Mac no program of docker is started for an address over tcp', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-tcp-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const docker = path.join(top, 'docker'), started = path.join(top, 'started');
+  fs.writeFileSync(docker, `#!/bin/sh\n: >'${started}'\n`, { mode: 0o755 });
+  assert.equal(await dockerContainers({ docker, env: { DOCKER_HOST: await listening(t) }, platform: 'darwin' }).running(), null);
+  assert.equal(fs.existsSync(started), false);
 });

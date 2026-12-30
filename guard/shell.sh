@@ -70,6 +70,14 @@ if [ -n "$_caretaker_mac" ]; then
   for _caretaker_one in security sudo osascript lldb xcrun xctrace swift; do
     ! _caretaker_has $_caretaker_one || _caretaker_path=$_caretaker_path:$_caretaker_guard/only/$_caretaker_one
   done
+  # no functions for ssh, scp and sftp: one would stand between $! and an ssh in the background, and a signal to it would miss ssh
+  _caretaker_machines=
+  if [ -r "$_caretaker_guard/machines.sh" ] && . "$_caretaker_guard/machines.sh" && _caretaker_host_watched "$_caretaker_data"; then
+    _caretaker_machines=1
+    for _caretaker_one in orb orbctl open ssh scp sftp; do
+      ! _caretaker_has $_caretaker_one || _caretaker_path=$_caretaker_path:$_caretaker_guard/only/$_caretaker_one
+    done
+  fi
 fi
 case ":$PATH:" in
   ":$_caretaker_path:"*) ;;
@@ -77,7 +85,7 @@ case ":$PATH:" in
 esac
 
 # an alias of the same name would make the definition below a syntax error
-unalias kill pkill killall docker docker-compose rm mv security sudo osascript lldb xcrun xctrace swift 2>/dev/null || :
+unalias kill pkill killall docker docker-compose rm mv security sudo osascript lldb xcrun xctrace swift orb orbctl open 2>/dev/null || :
 
 _caretaker_kill() {
   if [ -n "${BASH_VERSION:-}${ZSH_VERSION:-}" ]; then builtin kill "$@"; else command kill "$@"; fi
@@ -150,5 +158,10 @@ if [ -z "${CLAUDECODE:-}" ]; then
     if _caretaker_has xcrun; then xcrun() { if [ -x "$_caretaker_guard/only/xcrun/xcrun" ]; then "$_caretaker_guard/only/xcrun/xcrun" "$@"; else command xcrun "$@"; fi; }; fi
     if _caretaker_has xctrace; then xctrace() { if [ -x "$_caretaker_guard/only/xctrace/xctrace" ]; then "$_caretaker_guard/only/xctrace/xctrace" "$@"; else command xctrace "$@"; fi; }; fi
     if _caretaker_has swift; then swift() { if [ -x "$_caretaker_guard/only/swift/swift" ]; then "$_caretaker_guard/only/swift/swift" "$@"; else command swift "$@"; fi; }; fi
+    if [ -n "$_caretaker_machines" ]; then
+      if _caretaker_has orb; then orb() { if [ -x "$_caretaker_guard/only/orb/orb" ]; then "$_caretaker_guard/only/orb/orb" "$@"; else command orb "$@"; fi; }; fi
+      if _caretaker_has orbctl; then orbctl() { if [ -x "$_caretaker_guard/only/orbctl/orbctl" ]; then "$_caretaker_guard/only/orbctl/orbctl" "$@"; else command orbctl "$@"; fi; }; fi
+      if _caretaker_has open; then open() { if [ -x "$_caretaker_guard/only/open/open" ]; then "$_caretaker_guard/only/open/open" "$@"; else command open "$@"; fi; }; fi
+    fi
   fi
 fi

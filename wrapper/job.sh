@@ -1,13 +1,14 @@
 #!/bin/sh
-# job.sh run [--first] <job> <every> -- <command>  |  job.sh report <job> <every> ok|failed ["note"]
+# job.sh run [--first] [--away <code>] <job> <every> -- <command>  |  job.sh report <job> <every> ok|failed|away ["note"]
 # One line when a job begins and one when it ended, in data/jobs/runs-<month>.tsv (docs/tidying-and-jobs.md, part 6):
-#   time, job, every, began|ok|failed, code, seconds, number of this shell, its start, start of the computer, last line
+#   time, job, every, began|ok|failed|put off, code, seconds, number of this shell, its start, start of the computer, last line
+# `put off`: what the job needs is away, so the run is neither good nor failed.
 # The job comes first: nothing that fails here may keep the command from running or change its code. So no `set -e`, and no
 # redirection on `:` or `exec` that may fail, which would end the shell.
 
 usage() {
-  echo 'usage: caretaker run [--first] <job> <every> -- <command>' >&2
-  echo '       caretaker report <job> <every> ok|failed ["note"]' >&2
+  echo 'usage: caretaker run [--first] [--away <code>] <job> <every> -- <command>' >&2
+  echo '       caretaker report <job> <every> ok|failed|away ["note"]' >&2
   exit 2
 }
 named() {
@@ -52,20 +53,38 @@ case ${1:-} in
     [ $# -ge 4 ] && [ $# -le 5 ] || usage
     job=$2 every=$3
     named "$job" "$every" || usage
-    case $4 in ok | failed) ;; *) usage ;; esac
-    line "$4" '' '' "$(printf '%s' "${5:-}" | plain)"
+    case $4 in ok | failed) result=$4 ;; away) result='put off' ;; *) usage ;; esac
+    line "$result" '' '' "$(printf '%s' "${5:-}" | plain)"
     exit ;;
   run) shift ;;
   *) usage ;;
 esac
 
-first=
-[ "${1:-}" = --first ] && first=yes && shift
+first= away=
+while :; do
+  case ${1:-} in
+    --first) first=yes; shift ;;
+    --away) [ $# -ge 2 ] || usage; away=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
 [ $# -ge 4 ] && [ "$3" = -- ] || usage
 job=$1 every=$2
 shift 3
 PATH=${PATH:+$PATH:}${HOME:-}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
+
+# 126 and 127 say that the program is not there, which is never a thing being away
+case $away in
+  '') ;;
+  [1-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) case $away in 126 | 127) away=none ;; esac ;;
+  *) away=none ;;
+esac
+if [ "$away" = none ]; then
+  [ -n "$first" ] && usage
+  echo "caretaker: --away takes a code from 1 to 255, but not 126 or 127, so no code of this run means away" >&2
+  away=
+fi
 
 logged=yes
 if ! named "$job" "$every"; then
@@ -186,6 +205,12 @@ fi
 if [ -n "$logged" ]; then
   result=ok
   [ "$code" = 0 ] || result=failed
+  # one that a stop ended says nothing of what it needs
+  # a signal that ends no run is the command's own business
+  case $signal in
+    TERM | INT | HUP | QUIT) ;;
+    *) [ -n "$away" ] && [ "$code" = "$away" ] && result='put off' ;;
+  esac
   last=
   [ -f "$out" ] && last=$(grep -a -v '^[[:space:]]*$' "$out" 2>/dev/null | tail -n 1)
   last=$(printf '%s' "$last" | plain)

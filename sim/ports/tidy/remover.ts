@@ -8,6 +8,8 @@ export type SimulatedRemover = Remover & {
   /** What the tool that owns a thing refuses to remove, by id. */
   refuses: Record<string, string>;
   underway: boolean | null;
+  /** Its Docker does not run. */
+  away: boolean;
 };
 
 export function simulatedRemover(takes: (one: Thing) => void = () => {}): SimulatedRemover {
@@ -16,8 +18,10 @@ export function simulatedRemover(takes: (one: Thing) => void = () => {}): Simula
     takes,
     refuses: {},
     underway: false,
+    away: false,
     async remove(one) {
       if (one.kind === 'docker' && 'what' in one && one.what === 'volume') return { gone: false, why: 'a volume never goes' };
+      if (port.away && 'what' in one) return { gone: false, why: 'Docker does not run', away: true };
       const why = port.refuses[one.id];
       if (why !== undefined) return { gone: false, why };
       port.removed.push(one);
@@ -25,6 +29,7 @@ export function simulatedRemover(takes: (one: Thing) => void = () => {}): Simula
       return { gone: true };
     },
     async gone(one) {
+      if (port.away && 'what' in one) return 'away';
       return port.removed.some((done) => done.id === one.id);
     },
     async busy() {

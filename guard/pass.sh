@@ -53,6 +53,38 @@ unset CARETAKER_GUARD_PASSED
 [ "${CARETAKER_GUARD:-}" != off ] && [ ! -e "$_caretaker_guard/off" ] || _caretaker_start "$@"
 _caretaker_shell=
 
+# Only 3 stops a command. Any other fault of ours lets it go on, and says so.
+_caretaker_ask() { # <what judge.sh is given>
+  if [ -r "$_caretaker_guard/judge.sh" ]; then
+    /bin/sh "$_caretaker_guard/judge.sh" "$@"
+    _caretaker_code=$?
+  else
+    _caretaker_code=127
+  fi
+  case $_caretaker_code in
+    0) ;;
+    3) exit 1 ;;
+    4) exit 126 ;;
+    *)
+      echo "Caretaker's guard did not work, so this command ran without it." >&2
+      printf '%s\t%s\t%s\tjudge.sh ended with %s\n' "$(date +%s)" "${LC_CARETAKER:-}" "$_caretaker_name" "$_caretaker_code" 2>/dev/null >>"$_caretaker_data/faults" ;;
+  esac
+}
+
+# A virtual machine that is off stays off, whoever calls. While its program runs this starts none.
+case $_caretaker_name in
+  orb | orbctl | open | ssh | scp | sftp | docker | docker-compose)
+    _caretaker_system=${CARETAKER_GUARD_SYSTEM:-}
+    [ -n "$_caretaker_system" ] || [ ! -d /System/Library ] || _caretaker_system=Darwin
+    if [ "$_caretaker_system" = Darwin ] && [ -r "$_caretaker_guard/machines.sh" ]; then
+      . "$_caretaker_guard/machines.sh"
+      ! _caretaker_host_watched "$_caretaker_data" || ! _caretaker_host_off || _caretaker_ask machines "$_caretaker_name" "$@"
+    fi
+    # an application hands on what it was started with, and the shells in it are the person's
+    [ $_caretaker_name != open ] || unset LC_CARETAKER CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID COPILOT_AGENT_SESSION_ID LEASE_RUN CARETAKER_GUARD_DEPTH CARETAKER_GUARD_SHELL
+    case $_caretaker_name in docker | docker-compose) ;; *) _caretaker_start "$@" ;; esac ;;
+esac
+
 # `rm` without -r or -d removes no folder, and nobody is asked.
 if [ $_caretaker_name = rm ]; then
   _caretaker_deep=0
@@ -164,21 +196,7 @@ case $_caretaker_name in
     esac ;;
 esac
 
-# Only 3 stops a command. Any other fault of ours lets it go on, and says so.
-if [ -r "$_caretaker_guard/judge.sh" ]; then
-  /bin/sh "$_caretaker_guard/judge.sh" "$_caretaker_name" "$@"
-  _caretaker_code=$?
-else
-  _caretaker_code=127
-fi
-case $_caretaker_code in
-  0) ;;
-  3) exit 1 ;;
-  4) exit 126 ;;
-  *)
-    echo "Caretaker's guard did not work, so this command ran without it." >&2
-    printf '%s\t%s\t%s\tjudge.sh ended with %s\n' "$(date +%s)" "${LC_CARETAKER:-}" "$_caretaker_name" "$_caretaker_code" 2>/dev/null >>"$_caretaker_data/faults" ;;
-esac
+_caretaker_ask "$_caretaker_name" "$@"
 
 case $_caretaker_name in docker | docker-compose) . "$_caretaker_guard/record.sh" ;; esac
 [ $_caretaker_name != security ] || [ $_caretaker_mac = 0 ] || _caretaker_apart "$@"

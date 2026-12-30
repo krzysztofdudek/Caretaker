@@ -25,6 +25,10 @@ type Job = {
   starts?: [awake: number, starts: number, at: number][];
   /** Since which look it has been seen up without a break, and how often it had been started then. */
   up?: { from: number; starts: number | null };
+  /** Since when it has said at each run that what it needs is away. */
+  waits?: number;
+  /** A round of tidying put off and put off again. */
+  stuck?: Count;
   broken: Broken | null;
 };
 
@@ -60,7 +64,7 @@ export type Seen = {
   diskFree: number | null;
 };
 
-export type State = Broken['state'] | 'failed once' | 'works' | 'not up' | 'not run yet' | 'not known' | 'off';
+export type State = Broken['state'] | 'waits' | 'failed once' | 'works' | 'not up' | 'not run yet' | 'not known' | 'off';
 
 /** A job as the table shows it. */
 export type Row = {
@@ -82,7 +86,7 @@ export type Row = {
   unasked?: true;
 };
 
-const FAILED_S = 75 * 60, CANNOT_S = 15 * 60, NEVER_S = 75 * 60, DOWN_S = 20 * 60, FALLS_S = 10 * 60, LEAST_S = 3600, FULL = 1 * GB;
+const FAILED_S = 75 * 60, CANNOT_S = 15 * 60, NEVER_S = 75 * 60, DOWN_S = 20 * 60, FALLS_S = 10 * 60, LEAST_S = 3600, FULL = 1 * GB, STUCK_S = 86_400;
 const SETTLED_MS = 5 * 60_000;
 
 /** The unit of a job: several may start the same one. */
@@ -212,6 +216,15 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
   if (unit && !unit.on && job.broken && !off.off[name]) off.off[name] = { at: now, why: null };
   const isOff = !!off.off[name] || (!!unit && !unit.on);
 
+  // what it needs is away: the run is put off, which says nothing of the job, good or bad
+  const newest = runs.at(-1);
+  const waits = newest?.result === 'put off';
+  if (waits) job.waits ??= runs.slice(runs.findLastIndex((run) => run.result !== 'put off') + 1)[0]!.began;
+  else delete job.waits;
+  // tidying is never put off because something is away, so a day of it is trouble
+  if (waits && name === 'caretaker-tidy') job.stuck = count(job.stuck, job.waits!);
+  else delete job.stuck;
+
   if (failed) {
     if (job.failing?.since !== failed.since) {
       const goodBefore = wrapped && results.some((run) => run.result === 'ok' && run.ended! <= failed.since);
@@ -266,6 +279,7 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
       // a failure that is not yet old enough hides nothing that was told
       return job.broken;
     }
+    if (job.stuck && job.stuck.awake >= STUCK_S) return { state: 'late', since: job.stuck.since, code: null, means: null };
     if (job.quiet && every !== null && now - job.quiet.since > Math.max(2 * every + 600, LEAST_S) * 1000 && job.quiet.awake > Math.max(1.5 * every + 600, LEAST_S)) {
       return { state: 'late', since: last!, code: null, means: null };
     }
@@ -284,16 +298,17 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
 
   const state: State = isOff ? 'off'
     : job.broken ? job.broken.state
+    : waits ? 'waits'
     : failed ? 'failed once'
     : always ? (unit!.up === false ? 'not up' : 'works')
     : runs.length || unit?.well === true ? 'works'
     : job.source === 'cron' && !unit?.wrapped ? 'not known'
     : 'not run yet';
-  const since = job.broken?.since ?? failed?.since ?? job.down?.since ?? null;
+  const since = job.broken?.since ?? job.waits ?? failed?.since ?? job.down?.since ?? null;
   return {
     least: since !== null && atLeast(since),
     job: name, state, always, every, runs, last, next: unit?.next ?? null, code: failed?.code ?? null,
-    since, why: off.off[name]?.why ?? null, offAt: off.off[name]?.at ?? null,
+    since, why: off.off[name]?.why ?? (state === 'waits' ? newest!.lines.at(-1)!.last || null : null), offAt: off.off[name]?.at ?? null,
   };
 }
 

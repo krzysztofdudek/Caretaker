@@ -2,6 +2,7 @@
 // a folder, and opens nothing that a Mac would ask a person about: it reads only a folder that it makes itself.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { connect } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -60,7 +61,12 @@ const list = run('/bin/ps', ['-axo', 'uid=,rss=,comm=']);
 const machines = list.split('\n').filter((l) => /Virtualization\.VirtualMachine|qemu-system|com\.docker\.virtualization|OrbStack Helper|vmware-vmx|prl_vm_app|VBoxHeadless/.test(l));
 say(3, 'programs in the list that carry a virtual machine (count, resident GB of each, run by this person)',
   { count: machines.length, gb: machines.map((l) => Math.round(Number(l.trim().split(/\s+/)[1]) / 1024 ** 2 * 10) / 10), own: machines.filter((l) => Number(l.trim().split(/\s+/)[0]) === process.getuid!()).length });
-const containers = run('docker', ['ps', '-q']);
+// asked only when its socket answers: a program of Docker's may wake the application that runs virtual machines
+const answers = await new Promise<boolean>((done) => {
+  const socket = connect('/var/run/docker.sock', () => { done(true); socket.destroy(); });
+  socket.on('error', () => done(false));
+});
+const containers = answers ? run('docker', ['--host', 'unix:///var/run/docker.sock', 'ps', '-q']) : 'failed: no Docker answers';
 say(3, 'containers that docker says run', containers.startsWith('failed') ? containers : String(containers.split('\n').filter(Boolean).length));
 
 const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-facts-')));

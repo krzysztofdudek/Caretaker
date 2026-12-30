@@ -128,7 +128,7 @@ export function agentWords(before: AgentsTold, standing: Standing[], waiting: st
     if (live) {
       const another = live.what === 'limit' ? !sameHour(matter.last.back, live.back) : live.what === 'turn' && live.since !== matter.since;
       if (another && matter.told !== null) {
-        if (waiting.includes(matter.told)) takeBack.push(matter.told);
+        if (matter.told !== 'left') takeBack.push(matter.told);
         if (matter.told !== 'left') forget(limitOf(matter.last));
         Object.assign(matter, { told: null, held: live.what === 'limit' ? -1 : matter.held });
       }
@@ -142,14 +142,14 @@ export function agentWords(before: AgentsTold, standing: Standing[], waiting: st
       }
       const id = nameOf(`agents-${key}-${live.since}-${live.back}`);
       const limited = standing.some((other) => other.what === 'limit' && other.over === null && other.agent === live.agent && other.model === null);
-      say(id, (names) => begins(live, limited, now, zone, names), limit ? { limit } : {});
+      say(id, (names) => begins(live, limited, now, zone, names), { lasts: true, ...(limit ? { limit } : {}) });
       if (limit) memory.limits.push(limit);
       matter.told = id;
       continue;
     }
     // what was over before it was told is not told; nor is what had not left
     if (!ended || matter.told === null || matter.told === 'left' || waiting.includes(matter.told)) {
-      if (matter.told && waiting.includes(matter.told)) takeBack.push(matter.told);
+      if (matter.told && matter.told !== 'left') takeBack.push(matter.told);
       if (matter.told !== 'left') forget(limitOf(matter.last));
       delete memory.matters[key];
       continue;

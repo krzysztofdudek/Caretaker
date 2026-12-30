@@ -1,5 +1,6 @@
 #!/bin/sh
 # judge.sh <command> <arguments>: may this command of an agent run? docs/guards.md, parts 3 and 4.
+# judge.sh machines <command> <arguments>: would it start virtual machines that are off? docs/guards.md, part 10.
 # 3 and a refusal on the error output: no. Everything else lets the command go on.
 # what this changes for itself goes back before docker is asked: its files may read any variable
 _caretaker_given=$PATH
@@ -12,6 +13,8 @@ _caretaker_nl='
 
 _caretaker_command=$1
 [ $# -gt 0 ] && shift
+_caretaker_about=$_caretaker_command
+if [ "$_caretaker_about" = machines ]; then _caretaker_command=${1:-}; [ $# = 0 ] || shift; fi
 [ "${CARETAKER_GUARD:-}" = off ] && exit 0
 
 _caretaker_here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
@@ -38,7 +41,8 @@ done
 _caretaker_first=${_caretaker_me# }
 _caretaker_first=${_caretaker_first%% *}
 
-case $_caretaker_command in
+case $_caretaker_about in
+  machines) [ $_caretaker_mac = 1 ] && on machines || exit 0 ;;
   kill | pkill | killall) on programs || exit 0 ;;
   docker | docker-compose) on programs || exit 0 ;;
   rm | mv) on folders || exit 0 ;;
@@ -1025,7 +1029,272 @@ judge_windows() {
   esac
 }
 
-case $_caretaker_command in
+# ---- machines: docs/guards.md, part 10. What cannot be told goes on. ----
+
+# Before a refusal, the program that has no socket yet, as while it starts. Without a list nobody can tell.
+host_is_off() {
+  _caretaker_host_off && start_work && within "$_caretaker_work/hosts" ps -A -ww -o args= && [ -s "$_caretaker_work/hosts" ] || return 1
+  ! _caretaker_host_listed "$_caretaker_work/hosts"
+}
+
+# Sets `text` to what stands in a file, without starting a program.
+read_text() {
+  _caretaker_text=
+  [ -r "$1" ] && [ -f "$1" ] || return 1
+  while IFS= read -r _caretaker_line || [ -n "$_caretaker_line" ]; do _caretaker_text=$_caretaker_text$_caretaker_line$_caretaker_nl; done <"$1"
+}
+
+orb_starts() {
+  case ${1:-} in status | version | help | completion | --help | -h | --version) return 1 ;; esac
+  [ "$*" != stop ] || return 1
+  # behind any other word --help is for a program inside the machine
+  case ${2:-}:${1:-} in --help:clone | --help:config | --help:create | --help:default | --help:delete | --help:export | --help:import | --help:info | --help:list | --help:login | --help:logout | --help:logs | --help:pull | --help:push | --help:rename | --help:reset | --help:restart | --help:run | --help:start | --help:stop | --help:update) return 1 ;; esac
+}
+
+open_starts() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --args) return 1 ;;
+      --env | --arch | --stdin | --stdout | --stderr) shift ;;
+      --*) ;;
+      -?*)
+        _caretaker_rest=${1#-}
+        while [ -n "$_caretaker_rest" ]; do
+          _caretaker_letter=${_caretaker_rest%"${_caretaker_rest#?}"} _caretaker_rest=${_caretaker_rest#?}
+          case $_caretaker_letter in
+            R | h) return 1 ;;
+            a | b | s | i | o)
+              [ -n "$_caretaker_rest" ] || { shift; _caretaker_rest=${1:-}; }
+              case $_caretaker_letter in a | b) opened $_caretaker_letter "$_caretaker_rest"; return ;; esac
+              break ;;
+          esac
+        done ;;
+      *) ! opened path "$1" || return 0 ;;
+    esac
+    [ $# = 0 ] || shift
+  done
+  return 1
+}
+
+# Names of applications are the same in small letters and large.
+small() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+opened() {
+  _caretaker_word=$(small "${2%/}")
+  case $1 in
+    a) case /${_caretaker_word%.app}.app in *"$(small "$_caretaker_host_app")") return 0 ;; esac ;;
+    b) [ "$_caretaker_word" != "$(small "$_caretaker_host_id")" ] || return 0 ;;
+    path) case $_caretaker_word in *"$(small "$_caretaker_host_app")" | "$_caretaker_host_scheme"*) return 0 ;; esac ;;
+  esac
+  return 1
+}
+
+# ssh_leads <words of ssh>. `-G` connects to nothing, but runs each `Match exec` that counts for the host, by the shell
+# that SHELL names. With one that does not exist ssh runs none and fails: then `false` stands for it, so each condition is
+# a no and still nothing of the person runs. A script named ssh could do anything.
+ssh_leads() {
+  _caretaker_ssh=$(PATH=$_caretaker_given; find_next ssh) || return 1
+  [ "$(head -c 2 "$_caretaker_ssh" 2>/dev/null)" != '#!' ] || _caretaker_ssh=/usr/bin/ssh
+  _caretaker_said=$(SHELL=/nonexistent "$_caretaker_ssh" -o CanonicalizeHostname=no -G "$@" </dev/null 2>/dev/null) ||
+    _caretaker_said=$(SHELL=/usr/bin/false "$_caretaker_ssh" -o CanonicalizeHostname=no -G "$@" </dev/null 2>/dev/null) || return 1
+  _caretaker_said=$_caretaker_nl$_caretaker_said$_caretaker_nl
+  case $_caretaker_said in
+    *"${_caretaker_nl}proxycommand none$_caretaker_nl"*) ;;
+    *"${_caretaker_nl}proxycommand "*)
+      _caretaker_word=${_caretaker_said#*"${_caretaker_nl}proxycommand "}
+      case ${_caretaker_word%%"$_caretaker_nl"*} in *"$_caretaker_host_app/"*) return 0 ;; esac
+      return 1 ;;
+  esac
+  # behind a jump this address is another computer's
+  case $_caretaker_said in *"${_caretaker_nl}proxyjump none$_caretaker_nl"*) ;; *"${_caretaker_nl}proxyjump "*) return 1 ;; esac
+  case $_caretaker_said in *"${_caretaker_nl}port $_caretaker_host_port$_caretaker_nl"*) ;; *) return 1 ;; esac
+  case $_caretaker_said in *"${_caretaker_nl}hostname 127.0.0.1$_caretaker_nl"* | *"${_caretaker_nl}hostname localhost$_caretaker_nl"* | *"${_caretaker_nl}hostname ::1$_caretaker_nl"*) return 0 ;; esac
+  return 1
+}
+
+# The words up to the host and its options are asked about; the command for the other computer may be a whole script.
+ssh_starts() {
+  _caretaker_named= _caretaker_value= _caretaker_given_words=$#
+  for _caretaker_word in "$@"; do
+    if [ -n "$_caretaker_value" ]; then
+      _caretaker_value=
+    elif [ "$_caretaker_named" = next ]; then
+      _caretaker_named=1
+    else
+      case $_caretaker_word in
+        --) [ -z "$_caretaker_named" ] || break; _caretaker_named=next ;;
+        -?*)
+          _caretaker_rest=${_caretaker_word#-}
+          while [ -n "$_caretaker_rest" ]; do
+            _caretaker_letter=${_caretaker_rest%"${_caretaker_rest#?}"} _caretaker_rest=${_caretaker_rest#?}
+            case $_caretaker_letter in
+              # these connect to nothing new
+              G | V | Q | O) return 1 ;;
+              [BbcDEeFIiJLlmopPRSWw]) [ -n "$_caretaker_rest" ] || _caretaker_value=1; break ;;
+            esac
+          done ;;
+        *) [ -z "$_caretaker_named" ] || break; _caretaker_named=1 ;;
+      esac
+    fi
+    set -- "$@" "$_caretaker_word"
+  done
+  shift $_caretaker_given_words
+  ssh_leads "$@"
+}
+
+# Each different place that scp or sftp names on another computer, with the options that say how ssh gets there. After 8
+# the rest goes on unasked: each costs the start of an ssh.
+copy_starts() {
+  _caretaker_options= _caretaker_places=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --) ;;
+      -?*)
+        _caretaker_rest=${1#-}
+        while [ -n "$_caretaker_rest" ]; do
+          _caretaker_letter=${_caretaker_rest%"${_caretaker_rest#?}"} _caretaker_rest=${_caretaker_rest#?}
+          case $_caretaker_command:$_caretaker_letter in
+            *:[SD]) return 1 ;;
+            *:[cFiJloPX] | sftp:[BbRs])
+              [ -n "$_caretaker_rest" ] || { shift; _caretaker_rest=${1:-}; }
+              case $_caretaker_letter in
+                P) _caretaker_options="$_caretaker_options-p$_caretaker_nl$_caretaker_rest$_caretaker_nl" ;;
+                F | J | o) _caretaker_options="$_caretaker_options-$_caretaker_letter$_caretaker_nl$_caretaker_rest$_caretaker_nl" ;;
+              esac
+              break ;;
+          esac
+        done ;;
+      scp://* | sftp://*)
+        _caretaker_word=${1#*://}
+        _caretaker_places=${_caretaker_places}ssh://${_caretaker_word%%/*}$_caretaker_nl ;;
+      '['*) ;;
+      *:*) case ${1%%:*} in '' | */*) ;; *) _caretaker_places=$_caretaker_places${1%%:*}$_caretaker_nl ;; esac ;;
+      *) [ $_caretaker_command = scp ] || _caretaker_places=$_caretaker_places$1$_caretaker_nl ;;
+    esac
+    [ $# = 0 ] || shift
+    # sftp takes one place, and what follows is a folder here
+    [ $_caretaker_command = scp ] || [ -z "$_caretaker_places" ] || break
+  done
+  _caretaker_asked_places=$_caretaker_nl _caretaker_count=0 _caretaker_leads=1
+  set -f
+  IFS=$_caretaker_nl
+  for _caretaker_place in $_caretaker_places; do
+    case $_caretaker_asked_places in *"$_caretaker_nl$_caretaker_place$_caretaker_nl"*) continue ;; esac
+    [ $_caretaker_count -lt 8 ] || break
+    _caretaker_count=$((_caretaker_count + 1)) _caretaker_asked_places=$_caretaker_asked_places$_caretaker_place$_caretaker_nl
+    set -- $_caretaker_options -- "$_caretaker_place"
+    unset IFS
+    if ssh_leads "$@"; then _caretaker_leads=0; break; fi
+    IFS=$_caretaker_nl
+  done
+  unset IFS
+  set +f
+  return $_caretaker_leads
+}
+
+# Whether an address of Docker is the socket of that program, itself or by a link such as /var/run/docker.sock.
+socket_leads() {
+  case $1 in unix://*) _caretaker_word=${1#unix://} ;; *) return 1 ;; esac
+  case $_caretaker_word in *"$_caretaker_host_docker") return 0 ;; esac
+  [ -L "$_caretaker_word" ] || return 1
+  case $(readlink "$_caretaker_word") in *"$_caretaker_host_docker") return 0 ;; esac
+  return 1
+}
+
+# docker_leads <host> <context> <folder of settings>, as typed: the order is Docker's own.
+docker_leads() {
+  _caretaker_config=${3:-${DOCKER_CONFIG:-${HOME:-}/.docker}} _caretaker_context=$2
+  [ -z "$1" ] || { socket_leads "$1"; return; }
+  if [ -z "$_caretaker_context" ]; then
+    [ -z "${DOCKER_HOST:-}" ] || { socket_leads "$DOCKER_HOST"; return; }
+    _caretaker_context=${DOCKER_CONTEXT:-}
+  fi
+  if [ -z "$_caretaker_context" ] && read_text "$_caretaker_config/config.json"; then
+    case $_caretaker_text in
+      *'"currentContext"'*:*'"'*) _caretaker_context=${_caretaker_text#*'"currentContext"'*:*'"'} _caretaker_context=${_caretaker_context%%'"'*} ;;
+    esac
+  fi
+  case $_caretaker_context in '' | default) socket_leads unix:///var/run/docker.sock; return ;; esac
+  for _caretaker_file in "$_caretaker_config"/contexts/meta/*/meta.json; do
+    read_text "$_caretaker_file" || continue
+    case $_caretaker_text in
+      *"\"Name\":\"$_caretaker_context\""*'"docker":{"Host":"'*)
+        _caretaker_word=${_caretaker_text#*'"docker":{"Host":"'}
+        socket_leads "${_caretaker_word%%'"'*}"
+        return ;;
+    esac
+  done
+  return 1
+}
+
+# Whether a build goes to the engine itself: `docker build` leaves it only for a builder that is named, `docker buildx`
+# also for one that was chosen with `buildx use`.
+build_asks() { # <"chosen" when that counts> <words>
+  _caretaker_chosen=$1
+  shift
+  case ${BUILDX_BUILDER:-default} in default) ;; *) return 1 ;; esac
+  for _caretaker_word in "$@"; do case $_caretaker_word in --builder | --builder=* | --print | --help) return 1 ;; esac; done
+  [ -n "$_caretaker_chosen" ] || return 0
+  read_text "${BUILDX_CONFIG:-${_caretaker_at_config:-${DOCKER_CONFIG:-${HOME:-}/.docker}}/buildx}/current" || return 0
+  case $_caretaker_text in *'"Name":""'* | *'"Name":"default"'*) return 0 ;; esac
+  return 1
+}
+
+# Only verbs that always ask the engine. One word more is looked at for `--help`, which asks nobody.
+docker_starts() {
+  _caretaker_at_host= _caretaker_at_context= _caretaker_at_config= _caretaker_compose=
+  [ $_caretaker_command = docker ] || _caretaker_compose=1
+  while [ $# -gt 0 ]; do
+    case $_caretaker_compose:$1 in
+      :-H | :--host) shift; _caretaker_at_host=${1:-} ;;
+      :-c | :--context) shift; _caretaker_at_context=${1:-} ;;
+      :--config) shift; _caretaker_at_config=${1:-} ;;
+      :--host=*) _caretaker_at_host=${1#*=} ;;
+      :--context=*) _caretaker_at_context=${1#*=} ;;
+      :--config=*) _caretaker_at_config=${1#*=} ;;
+      :-l | :--log-level | :--tlscacert | :--tlscert | :--tlskey) shift ;;
+      1:-f | 1:--file | 1:-p | 1:--project-name | 1:--project-directory | 1:--env-file | 1:--profile | 1:--ansi | 1:--progress | 1:--parallel) shift ;;
+      *:-h | *:--help | *:-v | *:--version) return 1 ;;
+      :-H?*) _caretaker_at_host=${1#-H} _caretaker_at_host=${_caretaker_at_host#=} ;;
+      :-c?*) _caretaker_at_context=${1#-c} _caretaker_at_context=${_caretaker_at_context#=} ;;
+      :compose) _caretaker_compose=1 ;;
+      *:-*) ;;
+      *) break ;;
+    esac
+    [ $# = 0 ] || shift
+  done
+  [ "${2:-}" != --help ] || return 1
+  case $_caretaker_compose:${1:-} in
+    :attach | :commit | :cp | :create | :diff | :events | :exec | :export | :history | :images | :import | :info | :inspect | :kill | :load | :logs | :pause | :port | :ps | :pull | :push | :rename | :restart | :rm | :rmi | :run | :save | :search | :start | :stats | :stop | :tag | :top | :unpause | :update | :version | :wait) ;;
+    :build) build_asks '' "$@" || return 1 ;;
+    :buildx | :builder)
+      _caretaker_verb=
+      for _caretaker_word in "$@"; do case $_caretaker_word in buildx | builder | -D | --debug) ;; *) _caretaker_verb=$_caretaker_word; break ;; esac; done
+      case $_caretaker_verb in bake | build | du | prune) ;; *) return 1 ;; esac
+      build_asks chosen "$@" || return 1 ;;
+    :stack) case ${2:-}:${3:-} in : | config:* | *:--help) return 1 ;; esac ;;
+    :config | :container | :image | :network | :node | :plugin | :secret | :service | :swarm | :system | :volume) [ -n "${2:-}" ] && [ "${3:-}" != --help ] || return 1 ;;
+    1:attach | 1:build | 1:commit | 1:cp | 1:create | 1:down | 1:events | 1:exec | 1:images | 1:kill | 1:logs | 1:ls | 1:pause | 1:port | 1:ps | 1:pull | 1:push | 1:restart | 1:rm | 1:run | 1:start | 1:stats | 1:stop | 1:top | 1:unpause | 1:up | 1:volumes | 1:wait | 1:watch) ;;
+    *) return 1 ;;
+  esac
+  docker_leads "$_caretaker_at_host" "$_caretaker_at_context" "$_caretaker_at_config"
+}
+
+judge_machines() {
+  . "$_caretaker_here/machines.sh" || exit 2
+  case $_caretaker_command in
+    orb | orbctl) orb_starts "$@" || return 0 ;;
+    open) open_starts "$@" || return 0 ;;
+    ssh) ssh_starts "$@" || return 0 ;;
+    scp | sftp) copy_starts "$@" || return 0 ;;
+    docker | docker-compose) docker_starts "$@" || return 0 ;;
+    *) return 0 ;;
+  esac
+  host_is_off || return 0
+  refuse "$_caretaker_host is off" "nothing was run, because $_caretaker_host is off and \`$_caretaker_command\` would reach for it and could start it; go on without it and leave it off, it comes back when your person opens it."
+}
+
+case $_caretaker_about in
+  machines) judge_machines "$@" ;;
   kill) do_kill "$@" ;;
   pkill) do_pkill "$@" ;;
   killall) do_killall "$@" ;;

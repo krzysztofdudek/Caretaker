@@ -136,11 +136,26 @@ test('on a Mac the rule of password windows comes only when it is asked for by n
   assert.match((await typed('guard')).text, /`caretaker guard on windows` also keeps them from opening a password window: it is asked for by name\./);
   assert.match((await typed('guard on')).text, /Password windows are not guarded: that one is asked for by name, `caretaker guard on windows`\./);
   assert.equal(await store.read(FILE('rules')), 'programs\nfolders\n');
-  assert.match((await typed('guard')).text, /Not guarded: windows \(`caretaker guard on windows`\)\./);
+  assert.match((await typed('guard')).text, /Not guarded: windows, machines \(`caretaker guard on windows`, /);
   await typed('guard on windows');
   assert.equal(await store.read(FILE('rules')), 'programs\nfolders\nwindows\n');
   await typed('guard off');
   assert.equal(await store.read(FILE('rules')), null);
+});
+
+test('on a Mac the rule of virtual machines comes only when it is asked for by name, and elsewhere there is none', async () => {
+  const { world, typed, store } = await open();
+  assert.equal((await typed('guard on machines')).code, 2);
+  assert.doesNotMatch((await typed('guard')).text, /OrbStack|machines/);
+  world.ports.here.mac = true;
+  assert.match((await typed('guard')).text, /\n`caretaker guard on machines` also keeps them from starting OrbStack while it is off: it is asked for by name\.\nIt reaches claude/);
+  assert.match((await typed('guard on')).text, /\nOrbStack may still be started by agents: that rule is asked for by name, `caretaker guard on machines`\.\n/);
+  assert.equal(await store.read(FILE('rules')), 'programs\nfolders\n');
+  assert.match((await typed('guard')).text, /Not guarded: windows, machines \(`caretaker guard on windows`, `caretaker guard on machines`\)\./);
+  await typed('guard on machines');
+  assert.equal(await store.read(FILE('rules')), 'programs\nfolders\nmachines\n');
+  assert.match((await typed('guard')).text, /,\n {2}it does not start OrbStack while that is off\.\n/);
+  assert.match((await typed('guard off machines')).text, /Not guarded any more: machines\./);
 });
 
 test('when the script of the start files cannot run, it is said, and nothing is switched on', async () => {

@@ -174,9 +174,9 @@ const who = ({ title, agent, project }: Named) => {
 };
 
 /** `at`: the hour of its figures, which every word says. */
-const say = (id: string, at: number, computer: string, zone: string, text: (names: boolean) => string): Said => {
+const say = (id: string, at: number, computer: string, zone: string, text: (names: boolean) => string, more: Partial<Said> = {}): Said => {
   const hour = moment(at, zone, false);
-  return { id, at, text: `Caretaker, a program, on ${clean(computer)} at ${hour}: ${text(true)}`, bare: `Caretaker, a program, at ${hour}: ${text(false)}` };
+  return { id, at, text: `Caretaker, a program, on ${clean(computer)} at ${hour}: ${text(true)}`, bare: `Caretaker, a program, at ${hour}: ${text(false)}`, ...more };
 };
 
 const HAS: Record<Sign, string> = {
@@ -206,7 +206,7 @@ export function ofPause(before: PauseNotes, pause: Paused, computer: string, zon
     const [most] = Object.entries(series.most).sort((a, b) => b[1] - a[1])[0] ?? [run.most];
     const { since, runs, who: whose } = series;
     words.push(say(`computer-pauses-${sign}-${since}`, at, computer, zone, (names) =>
-      `since ${moment(since, zone, false)} ${HAS[sign]}, again and again. ${runs.length === 1 ? '1 run stood for some seconds, again and again' : `${runs.length} runs stood for some seconds each`}${names ? `, most often ${code(most)}${whose ? ` (${whose})` : ''}` : ''}. \`caretaker pauses\` lists them.`));
+      `since ${moment(since, zone, false)} ${HAS[sign]}, again and again. ${runs.length === 1 ? '1 run stood for some seconds, again and again' : `${runs.length} runs stood for some seconds each`}${names ? `, most often ${code(most)}${whose ? ` (${whose})` : ''}` : ''}. \`caretaker pauses\` lists them.`, { lasts: true }));
   }
   if (sign === 'programs' && run.conversation !== null) {
     if (!memory.crowded[run.conversation]) {
@@ -229,7 +229,7 @@ export function reached(before: PauseNotes, one: Reached, named: Named, settings
     ? `The circle begins at ${names ? code(one.top.name) : 'one program'}, program ${one.top.number}, with ${count(one.top.below)} below it. End it with everything below it. Programs that have left their parent are not in that count.`
     : 'End what it started.');
   const words = next ? [say(`computer-ceiling-${one.since}-${one.top?.number ?? 0}`, now, computer, zone, (names) =>
-    `${names ? who(named) : 'a conversation'} reached its ceiling of ${count(one.limit)} programs at ${moment(one.since, zone, false)}. Its agent can start nothing now. ${circle(names)}`)] : [];
+    `${names ? who(named) : 'a conversation'} reached its ceiling of ${count(one.limit)} programs at ${moment(one.since, zone, false)}. Its agent can start nothing now. ${circle(names)}`, { lasts: true })] : [];
   return { memory, words };
 }
 
@@ -244,19 +244,19 @@ export function filled(before: PauseNotes, minute: Minute, since: number | null,
   if (memory.filled && free !== null && now - free >= OVER) {
     const { name, since: from } = memory.filled;
     words.push(say(`computer-filled-over-${from}`, now, computer, zone, (names) =>
-      `what was said at ${moment(from, zone, false)} of ${names ? `the container ${clean(name)}` : 'a container'} and the processor no longer holds. It is over.`));
+      `what was said at ${moment(from, zone, false)} of ${names ? `the container ${clean(name)}` : 'a container'} and the processor no longer holds. It is over.`, { ends: `computer-filled-${from}` }));
     memory.filled = null;
   } else if (since !== null && !memory.filled && busiest?.kind === 'container' && busiest.cpu !== null) {
     const name = busiest.title ?? busiest.most ?? 'without a name';
     const cores = minute.computer.cores === null ? '' : ` of ${minute.computer.cores}`;
     memory.filled = { since, name };
     words.push(say(`computer-filled-${since}`, now, computer, zone, (names) =>
-      `since ${moment(since, zone, false)} under 10 % of the processor has been free, and ${names ? `the container ${clean(name)}${busiest.project ? ` (${clean(busiest.project)})` : ''}` : 'a container'} uses the most, ${busiest.cpu!.toFixed(1)}${cores} cores. Caretaker pauses no container.`));
+      `since ${moment(since, zone, false)} under 10 % of the processor has been free, and ${names ? `the container ${clean(name)}${busiest.project ? ` (${clean(busiest.project)})` : ''}` : 'a container'} uses the most, ${busiest.cpu!.toFixed(1)}${cores} cores. Caretaker pauses no container.`, { lasts: true }));
   }
 
   for (const [sign, series] of Object.entries(memory.series) as [Sign, Series][]) {
     if (now - series.last < QUIET) continue;
-    if (series.told) words.push(say(`computer-pauses-over-${sign}-${series.since}`, now, computer, zone, () => `nothing has stood still for ${FOR[sign]} since ${moment(series.last, zone, false)}. It is over.`));
+    if (series.told) words.push(say(`computer-pauses-over-${sign}-${series.since}`, now, computer, zone, () => `nothing has stood still for ${FOR[sign]} since ${moment(series.last, zone, false)}. It is over.`, { ends: `computer-pauses-${sign}-${series.since}` }));
     delete memory.series[sign];
   }
   for (const [conversation, one] of Object.entries(memory.crowded)) if (now - one.last >= QUIET) delete memory.crowded[conversation];
@@ -268,7 +268,7 @@ export function filled(before: PauseNotes, minute: Minute, since: number | null,
     if (minute.computer.cpu === null || (taker && (taker.programs === null || taker.programs > one.limit * 0.8))) continue;
     one.told = false;
     words.push(say(`computer-ceiling-over-${one.at}-${words.length}`, now, computer, zone, (names) =>
-      `${names && taker ? who(taker) : 'the conversation that reached its ceiling'} is below its ceiling of ${count(one.limit)} programs again. It is over.`));
+      `${names && taker ? who(taker) : 'the conversation that reached its ceiling'} is below its ceiling of ${count(one.limit)} programs again. It is over.`, { ends: `computer-ceiling-${one.at}-${one.top?.number ?? 0}` }));
   }
   return { memory, words };
 }

@@ -183,10 +183,13 @@ test('what is not looked at goes on: signal 0, a list, a job of the same shell, 
   const c = computer(t);
   const other = await c.waits(theirs);
   for (const shell of SHELLS) {
+    // bash 3.2 says of its own that a job was ended, whenever it comes to it, so each job is waited for and told of (`jobs`)
+    // while nobody reads that. In a group zsh would count from %2. What the guard would say there it also writes down.
     // without job control dash knows no %1, with the guard or without
-    const job = shell === 'dash' ? '' : `${WAITS} >/dev/null 2>&1 & kill %1\n`;
-    const ran = await c.run(`set -eu\nkill -0 ${other}\nkill -l >/dev/null\n${job}# bash 3.2 says of its own that a job was ended\n{ ${WAITS} >/dev/null 2>&1 & kill $!; wait || :; } 2>/dev/null\necho through\n( trap 'kill 0' EXIT; true ) 2>/dev/null || true`, { shell });
+    const jobs = (shell === 'dash' ? ['$!'] : ['%1', '$!']).map((job) => `${WAITS} >/dev/null & kill ${job}; wait || :; jobs >/dev/null\n`).join('');
+    const ran = await c.run(`set -eu\nkill -0 ${other}\nkill -l >/dev/null\nexec 3>&2 2>/dev/null\n${jobs}exec 2>&3 3>&-\necho through\n( trap 'kill 0' EXIT; true ) 2>/dev/null || true`, { shell });
     assert.deepEqual([ran.stderr, ran.stdout], ['', 'through\n'], shell);
+    assert.deepEqual([c.refused(), existsSync(join(c.data, 'faults'))], ['', false], shell);
   }
   assert.ok(alive(other));
   assert.match((await c.run('kill -9 -1')).stderr, /-1 is every program/);
@@ -769,30 +772,46 @@ exec '${c.guard}/only/docker/docker' "$@"
   assert.equal(c.read('words'), '');
 });
 
-test('on a Mac the guard holds in the shells of macOS, typed and in a script, after the system has put its folders first', async (t) => {
-  if (process.platform !== 'darwin') return;
+test('the guard holds in login shells, on a Mac in all of macOS, typed and in a script, after the system has put its folders first', async (t) => {
   const c = computer(t, undefined, { persons: true });
-  // no real docker is reached: the system's one comes before any stand-in here
   const env = { ...c.env, CODEX_THREAD_ID: SESSION, CLAUDE_CODE_SESSION_ID: '', DOCKER_HOST: `unix://${join(c.top, 'no-docker')}` };
   const put = await program('guard/start-files.sh', ['put'], { env });
   assert.equal(put.code, 0, put.stderr);
   const stand = join(c.top, 'stand');
   mkdirSync(stand);
   writeFileSync(join(stand, 'docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  // A login shell of macOS sorts PATH anew and would find the computer's own docker first, which may wake a virtual machine.
+  // So each start file puts the stand-in first, before the guard's lines put the guard in front of it.
+  const files = put.stdout.split('\n').filter(Boolean).map((line) => line.split('\t')[1]!);
+  assert.ok(files.length >= 2, put.stdout);
+  for (const file of files) writeFileSync(file, `PATH='${stand}':$PATH\nexport PATH\n${readFileSync(file, 'utf8')}`);
+  // and before anything is typed, the shell looks which docker comes after the guard's; with any other nothing is started
+  writeFileSync(join(c.top, 'which-docker'), `set -f
+IFS=:
+for folder in $PATH; do
+  case $folder in '${c.guard}'/*) continue ;; esac
+  [ ! -x "$folder/docker" ] || break
+done
+[ "$folder" = '${stand}' ] && exit 0
+echo "this shell would start $folder/docker and not the stand-in"
+exit 1
+`);
   mkdirSync(join(c.home, '.claude'));
   const word = `login-${process.pid}`;
   const other = await c.waits(theirs, c.top, word);
   const commands = [`pkill -f '[w]aits.mjs.*${word}'`, 'rm -rf "$HOME/.claude"', 'mv "$HOME/.claude" "$HOME/moved"', `docker stop caretaker-test-${process.pid}`];
   writeFileSync(join(c.top, 'script'), commands.join('\n'));
-  const ways: [string, string, string, Record<string, string>][] = [
+  const ways: [string, string, string, Record<string, string>][] = process.platform !== 'darwin' ? [['bash', '/bin/bash', '-lc', {}]] : [
     ['zsh', '/bin/zsh', '-lc', {}], ['zsh', '/bin/zsh', '-c', {}], ['zsh', '/bin/zsh', '-lic', {}], ['bash', '/bin/bash', '-lc', {}],
     // a shell that a command of Claude Code starts has its mark, and no function of Claude Code
     ['zsh below claude', '/bin/zsh', '-lc', { CLAUDECODE: '1' }],
   ];
   for (const [name, shell, how, more] of ways) {
     for (const [where, command] of [['typed', commands.join('\n')], ['in a script', `sh '${join(c.top, 'script')}'`]]) {
-      const ran = await program('test/driver/shell.sh', ['/bin/sh', c.top, `${shell} ${how} '${command!.replaceAll('\'', '\'\\\'\'')}'`], { env: { ...env, PATH: `${stand}:/usr/bin:/bin`, ...more } });
+      const looked = `sh '${join(c.top, 'which-docker')}' || exit 97\n${command}`;
+      const ran = await program('test/driver/shell.sh', ['/bin/sh', c.top, `${shell} ${how} '${looked.replaceAll('\'', '\'\\\'\'')}'`], { env: { ...env, PATH: `${stand}:/usr/bin:/bin`, ...more } });
       const at = `${name} ${how} ${where}: ${ran.stdout}${ran.stderr}`;
+      assert.notEqual(ran.code, 97, at);
       assert.match(ran.stderr, /nothing was ended/, at);
       for (const done of [/nothing was removed/, /nothing was moved/, /nothing was stopped/]) assert.match(ran.stderr, done, at);
       assert.ok(alive(other) && existsSync(join(c.home, '.claude')), at);

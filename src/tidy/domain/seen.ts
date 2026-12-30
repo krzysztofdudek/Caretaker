@@ -28,9 +28,11 @@ export type Seen = {
 
 export const nothingSeen = (): Seen => ({ at: null, images: {}, asleep: {}, queueWasHere: false, clock: null, t3Silent: null, half: {} });
 
-export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: number): Seen {
+export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: number, dockerAway = false): Seen {
   const close = seen.at !== null && now >= seen.at && now - seen.at <= GAP_MS;
   const next: Seen = { ...seen, at: now, images: {}, asleep: {}, queueWasHere: seen.queueWasHere || queueHere };
+  // the days of its images are kept, and the time until it is seen again adds nothing to them
+  if (dockerAway) next.images = Object.fromEntries(Object.entries(seen.images).map(([id, one]) => [id, { ...one, free: false }]));
   for (const one of things) {
     if (!('what' in one)) continue;
     if (one.what === 'image') {

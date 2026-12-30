@@ -2,12 +2,15 @@ import type { Next } from '../../shared/domain/forms.ts';
 import { newAgentsTold, sameLimit, type AgentsTold } from '../domain/agents.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import { dated } from '../domain/words.ts';
+import { nameOf } from '../../shared/domain/name.ts';
 import { deliver, settle } from './deliver.ts';
 import { AGENTS_TOLD, DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
 type Told = Record<string, { matter: boolean; end: boolean; seen: number }>;
 
 const FORGOTTEN_MS = 7 * 86_400_000;
+
+const part = (word: Next): 'matter' | 'end' => (word.over ? 'end' : 'matter');
 
 // what another computer says is other people's text
 const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, 2000);
@@ -20,6 +23,7 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
     const told = await load<Told>(ports, HEARD_ELSEWHERE, {});
     const now = ports.clock.now();
     const agents = await load<AgentsTold>(ports, AGENTS_TOLD, newAgentsTold());
+    const due: { word: Next; key: string; one: Told[string]; text: string }[] = [];
     for (const word of next) {
       const key = `${name}|${word.id}`;
       const one = (told[key] ??= { matter: false, end: false, seen: now });
@@ -33,15 +37,21 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
         continue;
       }
       const text = dated(line(word.text).replace(/^Caretaker, a program(?=: |, at )/, `Caretaker on ${line(name)}, a program`), Date.parse(word.over ?? word.at), now, zone);
-      const part = word.over ? 'end' : 'matter';
-      if (!await deliver(ports, then, `${key}|${part}`, text, zone)) continue;
-      one[part] = true;
-      await save(ports.store, HEARD_ELSEWHERE, told);
-      if (limit) {
-        agents.limits = [...agents.limits.filter((known) => !sameLimit(known, limit)), ...(word.over ? [] : [limit])];
+      due.push({ word, key, one, text });
+    }
+    // all in one message, so that a computer that comes back gets no pile
+    if (due.length) {
+      const sent = due.length === 1 ? `${due[0]!.key}|${part(due[0]!.word)}` : `${name}|${nameOf(due.map((one) => `${one.key}|${part(one.word)}`).join(' '))}`;
+      if (await deliver(ports, then, sent, due.map((one) => one.text).join('\n\n'), zone)) {
+        for (const { word, one } of due) {
+          one[part(word)] = true;
+          const limit = word.limit;
+          if (limit) agents.limits = [...agents.limits.filter((known) => !sameLimit(known, limit)), ...(word.over ? [] : [limit])];
+        }
+        await save(ports.store, HEARD_ELSEWHERE, told);
         await save(ports.store, AGENTS_TOLD, agents);
+        await settle(ports, sent);
       }
-      await settle(ports, `${key}|${part}`);
     }
     for (const [key, one] of Object.entries(told)) if (now - one.seen > FORGOTTEN_MS) delete told[key];
     await save(ports.store, HEARD_ELSEWHERE, told);

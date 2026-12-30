@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// macOS asks the person in a window before a program may look into these.
-const ASKED = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music', 'Public', 'Library', 'Applications', '.Trash', 'Dropbox', 'OneDrive'];
+// macOS asks the person in a window before a program may look into these. `OrbStack` holds the disks of virtual machines.
+const ASKED = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music', 'Public', 'Library', 'Applications', '.Trash', 'Dropbox', 'OneDrive', 'OrbStack'];
 
 const inside = (folder: string, outer: string) => folder === outer || folder.startsWith(outer.endsWith('/') ? outer : `${outer}/`);
 

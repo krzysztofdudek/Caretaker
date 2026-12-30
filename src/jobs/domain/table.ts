@@ -30,7 +30,7 @@ export function when(at: number, now: number, zone: string): string {
 
 const spaced = (every: number | null) => (inWords(every) ?? '').replace(/(\d+)/, '$1 ');
 const TROUBLE: State[] = ['failed', 'cannot start', 'late', 'never ran', 'down', 'falls'];
-const ORDER: State[] = [...TROUBLE, 'failed once', 'not up', 'works', 'not run yet', 'not known', 'off'];
+const ORDER: State[] = [...TROUBLE, 'failed once', 'waits', 'not up', 'works', 'not run yet', 'not known', 'off'];
 export const inTrouble = (row: Row) => TROUBLE.includes(row.state);
 
 function lastRun(row: Row, now: number, zone: string): string {
@@ -39,6 +39,7 @@ function lastRun(row: Row, now: number, zone: string): string {
   const since = () => `since ${row.least ? 'at least ' : ''}${at(row.since!)}`;
   switch (row.state) {
     case 'failed': case 'cannot start': case 'failed once': return `${row.last === null ? 'not known' : at(row.last)}${code}; ${since()}`;
+    case 'waits': return `${at(row.last!)}; since ${at(row.since!)}${row.why === null ? '' : `: ${clean(row.why)}`}`;
     case 'down': case 'falls': case 'not up': return row.since === null ? 'not known' : since();
     case 'never ran': return `was due ${at(row.since!)}`;
     case 'not run yet': return row.next === null ? '' : `due ${at(row.next)}`;

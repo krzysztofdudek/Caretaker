@@ -150,7 +150,9 @@ if (apart) test('real remover: what npm keeps goes by npm', async (t) => {
   assert.deepEqual(await packages.look(0), []);
 });
 
-function answering(): boolean {
+/** No program of Docker's is started before its socket has answered: on a Mac one may wake the machines. */
+async function answering(): Promise<boolean> {
+  if (!(await engine().endpoint())?.startsWith('unix://')) return false;
   try {
     execFileSync('docker', ['version'], { stdio: 'ignore' });
     return true;
@@ -160,7 +162,7 @@ function answering(): boolean {
   }
 }
 
-const byDocker = apart && answering();
+const byDocker = apart && await answering();
 if (apart && !byDocker) notHere('real remover by Docker', 'no Docker answers');
 
 if (byDocker) test('real remover: containers and images go by Docker, a running one by force', async (t) => {
@@ -177,12 +179,12 @@ if (byDocker) test('real remover: containers and images go by Docker, a running 
   docker(['run', '--detach', '--name', `${prefix}-runs`, 'alpine:3', 'tail', '-f', '/dev/null']);
   docker(['create', '--name', `${prefix}-made`, 'alpine:3', 'true']);
   const port = remover({ home: box, npmCache: box });
-  const all = (await engine().look())!;
+  const all = await engine().look() as Box[];
   const mine = all.filter((one) => ('what' in one && one.what === 'container' && one.name.startsWith(prefix)) || ('what' in one && one.what === 'image' && one.tags.includes(`${prefix}:1`)));
   assert.equal(mine.length, 3);
   // the containers first: the list is in that order
   for (const one of mine) assert.deepEqual(await port.remove(one), { gone: true }, one.name);
-  const left = (await engine().look())!.filter((one) => one.name.startsWith(prefix));
+  const left = (await engine().look() as Box[]).filter((one) => one.name.startsWith(prefix));
   assert.deepEqual(left, []);
 });
 

@@ -4,6 +4,7 @@ import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
 import type { Store } from './shared/ports/store.ts';
 import type { T3 } from './shared/ports/t3.ts';
+import { patient } from './shared/acts/away.ts';
 import { listing, listPrograms } from './guard/acts/listing.ts';
 import { NAME } from './guard/domain/record.ts';
 import { troubles as guardTroubles } from './guard/acts/troubles.ts';
@@ -24,7 +25,7 @@ import { heardOf, tellComputer } from './tell/acts/computer.ts';
 import { hear } from './tell/acts/hear.ts';
 import { tellFilled, closePauses, tellPause } from './tell/acts/pause.ts';
 import { tell } from './tell/acts/tell.ts';
-import { troubles } from './tell/acts/troubles.ts';
+import { awaited, troubles } from './tell/acts/troubles.ts';
 import { waiting } from './tell/acts/waiting.ts';
 import type { Person } from './tell/ports/person.ts';
 import { braking, takeBack } from './pause/acts/braking.ts';
@@ -103,6 +104,8 @@ const SOON_MS = 5 * MINUTE_MS;
 
 export function makeApp(given: Ports, zone: string): App {
   const ports: Ports = { ...given, store: sparing(given.store) };
+  // for the service alone: a typed command waits for the answer it asks for
+  const others = patient(ports);
   // one for the service and the door: a damaged file leaves both with the last good settings
   let held: Settings | null = null;
   // after a start with a damaged file, what the person switched on is not known until the file can be read
@@ -120,7 +123,7 @@ export function makeApp(given: Ports, zone: string): App {
   /** What `check` hears of the guard, and what it only says of /state. */
   const alsoSaid = async () => {
     const guard = await guardTroubles(ports, await allCards(), await computerName(), zone);
-    return { ...guard, also: [...guard.also, ...await unanswered(ports, zone)] };
+    return { ...guard, also: [...guard.also, ...await awaited(ports, zone), ...await unanswered(ports, zone)] };
   };
 
   /** What the guard's shell reads, once a minute. */
@@ -138,7 +141,7 @@ export function makeApp(given: Ports, zone: string): App {
     if (minute) await tell(ports, minute, disk, settings, await ports.queue.here(), zone);
     if (minute) await tellFilled(ports, minute, brakes?.busySince() ?? null, brakes?.freeSince() ?? null, settings, zone);
     await Promise.all(Object.entries(settings.look_at).map(async ([name, address]) => {
-      const next = await ports.others.next(address);
+      const next = await others.next(address);
       await heardOf(ports, name, Array.isArray(next) ? 'answered' : next === 'shut' ? 'shut' : 'silent');
       if (Array.isArray(next)) await hear(ports, name, next, settings, zone);
     }));
@@ -214,7 +217,7 @@ export function makeApp(given: Ports, zone: string): App {
       await brakes?.end();
     },
     async run() {
-      const measure = measuring(ports);
+      const measure = measuring({ ...ports, others });
       // the newest minute, held here so that the loop of pausing reads no file each second
       let newest: Minute | null = null;
       const line: typeof measure.line = async (...given) => {

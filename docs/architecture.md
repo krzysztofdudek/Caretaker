@@ -150,7 +150,7 @@ type Others = { now(address: string): Promise<Now | null>; next(address: string)
 // src/usage/ports
 type Computer     = { look(what: { groups: boolean }): Promise<Look | null>;
                       person(): Promise<{ idle_seconds: number | null; locked: boolean | null } | null> };   // null: Linux
-type Containers   = { running(): Promise<Container[] | null> };
+type Containers   = { running(): Promise<Container[] | null | 'none'>; fallen(): Promise<boolean> };   // none: no Docker runs here
 type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null>;   // here: the command lease is there
                       out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null> };
 type Repositories = { of(folder: string): Promise<{ root: string; project: string } | null> };
@@ -222,7 +222,9 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 
 The service removes a card 30 days after its program ended, and until then keeps finding the scratch folder of that session.
 
-**The rhythm.** Programs every 5 seconds, the environment of each new one once. On Linux a look between two minutes reads of a program that it knows only its parent, processor time and group. Its name, marks, folder and memory are read again once a minute, with the groups, and at once when it is another program: when the number has another start, or the same start and its code, arguments or environment lie elsewhere, as after `exec`. Where the system hides that place, all is read at each look. A card is opened again when its file is another one. Groups and containers once a minute, before the line is written; the queue then too, when the look or a container shows a run that it has not named yet, and no more after two answers without it: an ended job can leave a program behind for days. Containers are asked by the socket that docker's own program would use, and by that program only where the socket is on no computer of this one. A repository's project is kept until its file `config` changes. Of the day's lines only what came since is read for the newest one, and from the beginning when the day is another or its file became shorter. The cards stay sorted for as long as none came, went or changed. What the app reads in a minute must not grow with the day behind it: the world counts it (`world.read`). On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
+**The rhythm.** Programs every 5 seconds, the environment of each new one once. On Linux a look between two minutes reads of a program that it knows only its parent, processor time and group. Its name, marks, folder and memory are read again once a minute, with the groups, and at once when it is another program: when the number has another start, or the same start and its code, arguments or environment lie elsewhere, as after `exec`. Where the system hides that place, all is read at each look. A card is opened again when its file is another one. Groups and containers once a minute, before the line is written; the queue then too, when the look or a container shows a run that it has not named yet, and no more after two answers without it: an ended job can leave a program behind for days. Containers are asked by the socket that docker's own program would use; `dockerHost` of `src/shared/domain/docker.ts` reads which one that is, for measuring, tidying and the guard alike; `dockerHosts` reads all that are known, for what tidying asks about containers. Before each start of a program of Docker's, its socket or address is connected to. A Docker by `tcp://` is asked by its program once the address took a connection.
+
+**Away.** The service asks other computers through `patient` of `src/shared/acts/away.ts`: one that did not answer is asked again beside the looks, and `data/away.json` holds since when, for `check`; it is read once and written in turn. `Docker.look` gives `'away'` for a Docker that does not run or lies elsewhere, so that the days of its images are kept; `Remover.gone` gives `'away'` too, and what was begun is looked at again later. A repository's project is kept until its file `config` changes. Of the day's lines only what came since is read for the newest one, and from the beginning when the day is another or its file became shorter. The cards stay sorted for as long as none came, went or changed. What the app reads in a minute must not grow with the day behind it: the world counts it (`world.read`). On a Mac programs every 10 seconds, through one Python helper that stays and answers each look. Measured on Linux with 180 programs and 485 groups: 0.6 % of a core and 65 MB.
 
 `test/whole/mac-facts.ts` prints what a Mac answers to the questions of design part 12, with no names of programs or folders.
 
@@ -327,7 +329,7 @@ An adapter tells facts. Whether something goes is decided in `src/tidy/domain/ve
 type Gone     = { gone: true } | { gone: false; why: string };
 type Copies   = { look(places: string[]): Promise<Copy[] | null>; again(one: Copy): Promise<Copy | null> };
 type Files    = { look(ask: FilesAsk): Promise<Heap[] | null>; again(one: Heap): Promise<Heap | null> };  // temporary, scratch, versions
-type Docker   = { look(): Promise<Box[] | null>; again(one: Box): Promise<Box | null> };  // no Docker: []
+type Docker   = { look(): Promise<Box[] | null | 'away'>; again(one: Box): Promise<Box | null> };  // away: none runs here
 type Packages = { look(npm_gb: number): Promise<Pack[] | null>; again(one: Pack): Promise<Pack | null> };
 type Remover  = { remove(one: Thing): Promise<Gone>; busy(): Promise<boolean | null> };   // the only one that removes
 type Uses     = { of(asked: Asked[]): Promise<Use[]> };   // one for each asked, in their order
@@ -555,8 +557,9 @@ The design is [guards.md](guards.md). `sh` and `awk` in `guard/` decide, because
 | File of `guard/` | What |
 |---|---|
 | `shell.sh` | read by `sh`, bash 3.2 and zsh. Without an agent's mark, or while `rules` names none, its first lines return. It starts no program, puts `bin` first in `PATH`, and behind it `only/<name>` for each name whose program is there, exports `LC_CARETAKER` and defines `kill`, which ends with `builtin kill`. Each function first asks `[ -x … ]` for its file, else it runs `builtin kill` or `command rm` without a word; outside Claude Code also the other commands, because a login shell of macOS puts `/usr/bin` first, `docker` on a Mac alone: a function stands between `$!` and the program. Claude Code's own `pkill` and `rm` call ours |
-| `bin/<command>`, `only/<command>/<command>` | in `bin`: `kill`, `rm`, `mv`. In `only`: `pkill`, `killall`, `docker`, `docker-compose`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
+| `bin/<command>`, `only/<command>/<command>` | in `bin`: `kill`, `rm`, `mv`. In `only`: `pkill`, `killall`, `docker`, `docker-compose`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`, and with the rule `machines` `ssh`, `scp`, `sftp`, `orb`, `orbctl`, `open`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
 | `judge.sh <command> <arguments>` | prints a refusal and ends with 3. **0 lets the command go on, and so does every code but 3,** then with the word that the guard did not work and a line in `faults` |
+| `machines.sh` | all that is known of the program for virtual machines, OrbStack: where its sockets are, how its programs, its application and its ssh port are called. Read by `shell.sh`, `pass.sh` and `judge.sh`; while that program runs it starts none, and `perl` asks a socket that is older than the computer's start. `pass.sh` asks it whether the program is off, and only then `judge.sh machines <command> <arguments>` |
 | `start-files.sh look\|put\|take` | the 3 lines in the person's files, whole or not at all, with the rights the file had. Prints for each file its state, a tab, the path |
 
 **Traps:**
@@ -569,6 +572,8 @@ The design is [guards.md](guards.md). `sh` and `awk` in `guard/` decide, because
 - **A linked copy** has a file `.git` whose `gitdir:` holds `/worktrees/`. That of a submodule holds `/modules/`.
 - **Compose's own containers** are asked before and after with `compose <the same options> ps -aq --no-trunc`, never by all that docker lists, or those of a project beside it come in.
 - A program that is not in the list and answers to signal 0 is not known, never gone.
+- **`ssh -G` runs a `Match exec`** through the shell that `SHELL` names. With one that does not exist it ends with an error instead, and only when that condition would have decided. With `false` each condition is a no.
+- **The adapter of `Engine` never starts `docker` for a socket:** it reads the address from Docker's files and asks the socket itself. A started `docker` could wake a program for virtual machines.
 - On a Mac `ps -E` prints the environment behind the arguments, which may name any mark: cut them off first.
 
 ### Files, below `data/guard/`
@@ -577,7 +582,7 @@ Fields have a tab between them. A start is in seconds, and 2 more or less is the
 
 | File | Who writes | Form |
 |---|---|---|
-| `rules` | `caretaker guard on` and `off`, and the service each minute from `config/guard.json` | a rule a line: `programs`, `folders`, `windows`, and `only_agents`. Without the file nothing is guarded |
+| `rules` | `caretaker guard on` and `off`, and the service each minute from `config/guard.json` | a rule a line: `programs`, `folders`, `windows`, `machines`, and `only_agents`. Without the file nothing is guarded |
 | `folders` | the service, each minute | real path, why |
 | `programs` | the service, after a look in which it changed | number, start, conversation. Read again when the service starts. None of a terminal, none owned by `folder:` |
 | `conversations` | the service, each minute | conversation, parent; of each with a program or a card |

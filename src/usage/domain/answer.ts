@@ -83,7 +83,9 @@ caretaker jobs off <job> "<why>"
                        say nothing of it until it runs well again. jobs forget <job> drops it
 caretaker run <job> <every> -- <command>
                        puts that command into the log of jobs. --first runs it if it never ran
-caretaker report <job> <every> ok|failed ["note"]
+caretaker run --away <code> <job> <every> -- <command>
+                       when the command ends with that code, what it needs is away: the job waits
+caretaker report <job> <every> ok|failed|away ["note"]
                        a result that a job got without a command
 caretaker --help       these lines`;
 

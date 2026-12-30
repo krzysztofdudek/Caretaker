@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { makePace } from '../../../sim/pace.ts';
@@ -27,7 +28,11 @@ const folders = (t: TestContext, top?: string) => {
   return () => temporaryFolder(made, top);
 };
 const file = (name: string, size = 4 * MB) => fs.writeFileSync(name, Buffer.alloc(size, 'caretaker'));
-const local = (home: string, more: Partial<DiskAt> = {}) => localDisk({ home, now: () => NOW, temporary: [], memory: [], short: () => false, swaps: path.join(home, 'no-swaps'), docker: path.join(home, 'no-docker'), ...more });
+// a Docker by tcp whose address takes a connection, so that the stand-in for docker's program is asked
+const listens = createServer((socket) => socket.destroy()).unref();
+await new Promise<void>((done) => listens.listen(0, '127.0.0.1', done));
+const LISTENS = { DOCKER_HOST: `tcp://127.0.0.1:${(listens.address() as AddressInfo).port}` };
+const local = (home: string, more: Partial<DiskAt> = {}) => localDisk({ home, now: () => NOW, temporary: [], memory: [], short: () => false, swaps: path.join(home, 'no-swaps'), docker: path.join(home, 'no-docker'), env: LISTENS, platform: 'linux', ...more });
 const ask = (more: Partial<DiskAsk> = {}): DiskAsk => ({ conversations: [], folders: [], container_label: 'caretaker.conversation', seconds: 30, ...more });
 const about = (bytes: number | null, expected: number) => assert.ok(bytes !== null && bytes >= expected && bytes < expected + MB, `${bytes} is not about ${expected}`);
 const notContainers = (places: Place[]) => places.filter((p) => p.kind !== 'container');
@@ -192,6 +197,15 @@ test('real disk: a Docker that does not answer is one line without a folder, and
   assert.deepEqual(await places(path.join(home, 'not-there')), []);
 });
 
+test('real disk: a Docker that does not run is no line, and none of its programs is started', async (t) => {
+  const home = folders(t)(), started = path.join(home, 'started');
+  const docker = stand(home, `: >'${started}'`);
+  for (const host of [`unix://${home}/nobody.sock`, 'ssh://docker.example.invalid', 'tcp://docker.example.invalid:2375']) {
+    assert.deepEqual((await local(home, { docker, env: { DOCKER_HOST: host } }).read(ask())).places, [], host);
+  }
+  assert.equal(fs.existsSync(started), false);
+});
+
 test('real disk: a container counts to a conversation by the label that was asked for', async (t) => {
   const home = folders(t)();
   const docker = stand(home, `if [ "$1" = ps ]; then printf 'abc\\t5MB (virtual 1GB)\\n'; else printf '%s\\t%s\\t%s\\n' abc '{"mine":"talk"}' '[]'; fi`);
@@ -241,5 +255,15 @@ test('real disk: what docker says of containers and cannot be read is not known'
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-half-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const docker = stand(home, `if [ "$1" = ps ]; then printf 'abc\\t5MB\\n'; else printf 'abc\\t{half\\n'; fi`);
-  assert.equal(await sizes(docker, new AbortController().signal), null);
+  assert.equal(await sizes(docker, new AbortController().signal, LISTENS, { platform: 'linux' }), null);
+});
+
+test('real disk: a Docker that stops between two questions is away, and no further program of its is started', async (t) => {
+  const home = folders(t)();
+  const socket = path.join(home, 'd'), again = path.join(home, 'again');
+  const server = createServer().listen(socket);
+  t.after(() => { server.close(); });
+  const docker = stand(home, `if [ "$3" = ps ]; then printf 'abc\\t5MB\\n'; rm '${socket}'; else : >'${again}'; fi`);
+  assert.deepEqual(await sizes(docker, new AbortController().signal, { DOCKER_HOST: `unix://${socket}` }), []);
+  assert.equal(fs.existsSync(again), false);
 });

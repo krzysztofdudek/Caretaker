@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.0 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- A job can say that what it needs is away, such as a disk or a machine that is switched off: `caretaker run --away <code> <job> <every> -- <command>`, or `caretaker report <job> <every> away "<why>"`. `caretaker jobs` then shows it as `waits`, with why and since when, and nobody is told. If the job stops saying it, it is late like any other. A failure from before stays until a run ends well.
+- On a Mac `caretaker guard on machines` keeps agents from starting OrbStack while it is off: `orb`, and `docker`, `ssh`, `git` or `open` when they would reach it, are refused with one sentence until you open OrbStack yourself. While it runs nothing is in the way. A plain `caretaker guard on` leaves this rule out.
+
+### Changed
+
+- `caretaker jobs --json` has one more state, `waits`. A round of tidying that was put off has it too, and after a whole day of that you are told that it is late.
+- `caretaker check` says since when another computer has not answered. It no longer ends with 1 because the computer that fetches the words for your next in line is away.
+- Words that another computer fetches now wait as long as their matter lasts, and arrive in one message.
+- On Linux, `caretaker check` ends with 1 when Docker is set to start with the computer and does not run.
+- A Docker by `ssh://` is no longer asked, and on a Mac one by `tcp://` neither, because that could start a machine.
+
+### Fixed
+
+- Caretaker started Docker's program also while no Docker ran. On a Mac that could wake an application for virtual machines that you had switched off.
+- With other computers switched off, each look waited up to 10 seconds for every one of them.
+- While Docker was switched off, rounds of tidying counted as failed, and Caretaker forgot how long an image had gone without use.
+- Tidying asked only one Docker which folders are in use. Where a computer has several, it now asks all of them.
+- After Docker had been away, a container could show all its processor time since its start as if it had used it in one minute.
+
 ## 0.6.0 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

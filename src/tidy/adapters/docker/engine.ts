@@ -1,13 +1,19 @@
-// Docker on this computer, asked with its own program, only through a socket of this computer.
-import { accessSync, constants, readFileSync } from 'node:fs';
+// Docker on this computer, asked with its own program, only through a socket of this computer that has taken a connection.
+import { accessSync, constants, readdirSync, readFileSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { connect } from 'node:net';
+import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+import { dockerHost, dockerHosts } from '../../../shared/domain/docker.ts';
 import type { Box } from '../../domain/forms.ts';
 import type { Docker } from '../../ports/docker.ts';
 import { run } from '../copies/run.ts';
 
-export type Where = { docker?: string; host?: string; proc?: string; cgroups?: string; runtime?: string };
+/** `standard`: where the system's own Docker listens. */
+export type Where = { docker?: string; host?: string; env?: NodeJS.ProcessEnv; proc?: string; cgroups?: string; runtime?: string; standard?: string; platform?: NodeJS.Platform; knocks?: typeof knock };
+
+/** A Mac refuses also when the line of those who wait is full. */
+const FULL_LINE_MS = 200;
 
 function installed(program: string): boolean {
   const places = program.includes('/') ? [program] : (process.env.PATH ?? '').split(delimiter).map((folder) => join(folder, program));
@@ -37,17 +43,54 @@ const time = (text: unknown): number | null => {
 const lines = (text: string) => text.split('\n').filter(Boolean);
 const names = (labels: unknown) => Object.keys((labels as Record<string, string> | null) ?? {});
 
+const knock = (path: string) => new Promise<'yes' | 'absent' | 'refused' | null>((done) => {
+  const socket = connect({ path, signal: AbortSignal.timeout(10_000) });
+  socket.on('connect', () => {
+    done('yes');
+    socket.destroy();
+  });
+  socket.on('error', (error: NodeJS.ErrnoException) => done(error.code === 'ENOENT' ? 'absent' : error.code === 'ECONNREFUSED' ? 'refused' : null));
+});
+
 /** 'none' where no Docker runs: its socket is absent or refuses. null when it may not be asked. */
-function answers(path: string): Promise<'yes' | 'none' | null> {
-  return new Promise((done) => {
-    const socket = connect({ path, signal: AbortSignal.timeout(10_000) });
-    socket.on('connect', () => {
-      done('yes');
-      socket.destroy();
-    });
-    socket.on('error', (error: NodeJS.ErrnoException) => done(error.code === 'ENOENT' || error.code === 'ECONNREFUSED' ? 'none' : null));
+async function answers(path: string, platform: NodeJS.Platform, knocks: typeof knock): Promise<'yes' | 'none' | null> {
+  let said = await knocks(path);
+  if (said === 'refused' && platform === 'darwin') {
+    await new Promise((done) => AbortSignal.timeout(FULL_LINE_MS).addEventListener('abort', done));
+    said = await knocks(path);
+  }
+  return said === null || said === 'yes' ? said : 'none';
+}
+
+const folder = (path: string) => {
+  try {
+    return readdirSync(path);
+  } catch (error) {
+    // only "not there" is told apart from a folder that cannot be read
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
+  }
+};
+
+/** The containers of Docker whose shim runs here, by their ids; null when the programs cannot be listed. */
+function shims(proc: string): string[] | null {
+  const numbers = folder(proc);
+  if (!numbers) return null;
+  return numbers.flatMap((number) => {
+    const said = /^\d+$/.test(number) ? read(`${proc}/${number}/cmdline`) : null;
+    const words = said?.split('\0') ?? [];
+    if (!words[0]?.includes('containerd-shim') || words[words.indexOf('-namespace') + 1] !== 'moby') return [];
+    return [words[words.indexOf('-id') + 1]!];
   });
 }
+
+const read = (file: string) => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    // only "not there" is told apart from a file that cannot be read
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
+  }
+};
 
 async function there(path: string): Promise<boolean | null> {
   try {
@@ -68,16 +111,11 @@ function parsed(text: string): any {
   }
 }
 
-export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc = '/proc', cgroups = '/sys/fs/cgroup', runtime = process.env.XDG_RUNTIME_DIR }: Where = {}): Docker & { endpoint(): Promise<string | null>; programs(): Promise<string[] | null>; mounted(): Promise<string[] | null> } {
-  /** The socket to ask, as `unix://…`; 'none' where no Docker is; null for one elsewhere or one that may not be asked. */
+export function engine({ docker = 'docker', env = process.env, host = env.DOCKER_HOST, proc = '/proc', cgroups = '/sys/fs/cgroup', runtime = env.XDG_RUNTIME_DIR, standard = '/var/run/docker.sock', platform = process.platform, knocks = knock }: Where = {}): Docker & { endpoint(): Promise<string | null>; programs(): Promise<string[] | null>; mounted(): Promise<string[] | null> } {
+  /** The socket to ask, as `unix://…`; 'none' where no Docker runs; 'elsewhere' for one that no socket here leads to; null when that is not known. */
   async function endpoint(): Promise<string | null> {
-    let at = host;
-    if (!at) {
-      const said = await run(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
-      // a Docker that is there and does not say where it listens may run anywhere
-      if (said?.code !== 0 && installed(docker)) return null;
-      at = said?.code === 0 ? said.out.trim() : 'unix:///var/run/docker.sock';
-    }
+    const at = host || dockerHost({ ...env, DOCKER_HOST: undefined }, homedir(), read);
+    if (at === null) return null;
     const state = await socket(at);
     if (state !== 'none' || host || !runtime) return state;
     // a Docker of the person's own listens there
@@ -85,12 +123,14 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
   }
 
   async function socket(at: string): Promise<string | null> {
-    if (!at.startsWith('unix://')) return null;
-    const state = await answers(at.slice('unix://'.length));
+    if (!at.startsWith('unix://')) return 'elsewhere';
+    const state = await answers(at.slice('unix://'.length), platform, knocks);
     return state === 'yes' ? at : state;
   }
 
-  const call = (at: string, args: string[]) => run(docker, ['--host', at, ...args], { env: { DOCKER_CONTEXT: undefined, DOCKER_HOST: undefined } });
+  // one that stopped since it was last asked must not be started by the program
+  const call = async (at: string, args: string[]) => (await socket(at) === at
+    ? run(docker, ['--host', at, ...args], { env: { DOCKER_CONTEXT: undefined, DOCKER_HOST: undefined } }) : null);
 
   async function ask(at: string, args: string[]): Promise<string | null> {
     const ran = await call(at, args);
@@ -214,40 +254,75 @@ export function engine({ docker = 'docker', host = process.env.DOCKER_HOST, proc
     return containers && { ...image(found, containers, one.bytes), ...size };
   }
 
-  async function look(): Promise<Box[] | null> {
+  async function look(): Promise<Box[] | null | 'away'> {
     const at = await endpoint();
-    if (at === 'none') return [];
+    if (at === 'none' || at === 'elsewhere') return 'away';
+    if (at === null) return null;
     // Docker fails a question about everything when something goes while it answers; a second try sees the world without it
-    return at === null ? null : await boxes(at) ?? await boxes(at);
+    const found = await boxes(at) ?? await boxes(at);
+    if (found) return found;
+    const now = await endpoint();
+    return now === 'none' || now === 'elsewhere' ? 'away' : null;
   }
 
-  /** The command lines of all programs in running containers. */
-  async function programs(): Promise<string[] | null> {
-    const at = await endpoint();
-    if (at === 'none') return [];
-    const ids = at === null ? null : await ask(at, ['ps', '--quiet']);
-    if (ids === null) return null;
-    const all: string[] = [];
-    for (const id of lines(ids)) {
-      const said = await ask(at!, ['top', id, '-eo', 'pid,args']);
-      // one that ended in between runs nothing
-      if (said !== null) all.push(...lines(said).slice(1).map((line) => line.trim().replace(/^\d+\s+/, '')));
+  /** The sockets of every Docker that runs here, of all that are known here; null when that cannot be told. */
+  async function running(): Promise<string[] | null> {
+    const named = dockerHosts({ ...env, DOCKER_HOST: undefined }, homedir(), read, folder);
+    if (!named) return null;
+    // the one that is meant has to be of this computer, or what it has mounted stays unknown
+    if (!(host || named.chosen).startsWith('unix://')) return null;
+    const all = [host, named.chosen, ...named.others, `unix://${standard}`, runtime && `unix://${join(runtime, 'docker.sock')}`];
+    const live: string[] = [];
+    for (const at of new Set(all)) {
+      if (!at?.startsWith('unix://')) continue;
+      const state = await socket(at);
+      if (state === null) return null;
+      if (state !== 'none') live.push(at);
+    }
+    return live;
+  }
+
+  /** What is told of the running containers of every Docker here; null when one of them may be missed. */
+  async function containers<T>(of: (at: string, ids: string[]) => Promise<T[] | null>): Promise<T[] | null> {
+    const live = await running();
+    if (!live) return null;
+    const all: T[] = [];
+    const listed: string[] = [];
+    for (const at of live) {
+      const said = await ask(at, ['ps', '--quiet', '--no-trunc']);
+      const ids = said === null ? null : lines(said);
+      const told = ids && await of(at, ids);
+      if (!told) return null;
+      listed.push(...ids);
+      all.push(...told);
+    }
+    // on Linux containers run on when their Docker has fallen over
+    if (platform === 'linux') {
+      const here = shims(proc);
+      if (!here || here.some((id) => !listed.includes(id))) return null;
     }
     return all;
   }
 
+  /** The command lines of all programs in running containers. */
+  const programs = () => containers<string>(async (at, ids) => {
+    const all: string[] = [];
+    for (const id of ids) {
+      const said = await ask(at, ['top', id, '-eo', 'pid,args']);
+      // one that ended in between runs nothing
+      if (said !== null) all.push(...lines(said).slice(1).map((line) => line.trim().replace(/^\d+\s+/, '')));
+    }
+    return all;
+  });
+
   /** The folders of this computer that running containers have mounted. */
-  async function mounted(): Promise<string[] | null> {
-    const at = await endpoint();
-    if (at === 'none') return [];
-    const ids = at === null ? null : await ask(at, ['ps', '--quiet', '--no-trunc']);
-    if (ids === null) return null;
-    const running = await inspect(at!, 'container', lines(ids));
-    return running && running.flatMap((one) => (one.Mounts ?? []).filter((mount: any) => mount.Type === 'bind').map((mount: any) => mount.Source));
-  }
+  const mounted = () => containers<string>(async (at, ids) => {
+    const found = await inspect(at, 'container', ids);
+    return found && found.flatMap((one) => (one.Mounts ?? []).filter((mount: any) => mount.Type === 'bind').map((mount: any) => mount.Source));
+  });
 
   return { endpoint, mounted, programs, look, again: async (one) => {
     const at = await endpoint();
-    return at === null || at === 'none' ? null : again(at, one);
+    return at === null || at === 'none' || at === 'elsewhere' ? null : again(at, one);
   } };
 }

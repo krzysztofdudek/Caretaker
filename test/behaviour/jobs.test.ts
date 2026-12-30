@@ -230,7 +230,7 @@ test('a computer in `look_at` that is on and shut for 45 minutes is told, and wh
   assert.deepEqual(day.heard, []);
   answer = 'shut';
   await day.to('09:35');
-  assert.deepEqual(day.heard, ['Caretaker, a program, on Attic at 09:31. Began: Studio is on, but its Caretaker has not answered since 08:00.']);
+  assert.deepEqual(day.heard, ['Caretaker, a program, on Attic at 09:32. Began: Studio is on, but its Caretaker has not answered since 08:00.']);
   answer = [];
   await day.to('09:45');
   assert.equal(day.heard.at(-1), 'Caretaker, a program, on Attic at 09:40. Over: Studio answers again.');
@@ -393,7 +393,7 @@ test('`caretaker jobs --json` gives every job with what the table says of it, an
     { ...plain, name: 'backup', state: 'failed', trouble: true, since: AT('08:10'), code: 1, every: 3600, last: { at: AT('08:10'), result: 'failed', code: 1 } },
     { ...plain, name: 'photos', state: 'never ran', trouble: false, every: 604_800, next: AT('09:00'), last: null },
     { ...plain, name: 'serve', state: 'works', trouble: false, always: true, last: { at: AT('07:00'), result: 'ok', code: null } },
-    { ...plain, name: 'tidy', state: 'works', trouble: false, every: 3600, last: { at: AT('08:00') + 1000, result: 'put off', code: null }, put_off: 'the computer is busy' },
+    { ...plain, name: 'tidy', state: 'waits', trouble: false, since: AT('08:00') + 1000, every: 3600, last: { at: AT('08:00') + 1000, result: 'put off', code: null }, put_off: 'the computer is busy' },
   ].map((job) => (job.name === 'photos' ? { ...job, state: 'not run yet' } : job)));
   const one = await data(day, 'jobs serve --json');
   assert.deepEqual([one.code, one.data.jobs!.map((job) => job.name)], [0, ['serve']]);

@@ -2,11 +2,12 @@
 
 The fifth piece. The whole: [design.md](design.md). How it is put together: [architecture.md](architecture.md), part 11.
 
-Three rules for agents:
+Four rules for agents:
 
 1. **programs:** an agent ends only programs and containers that it or a child conversation started.
 2. **folders:** it never removes or moves a folder that many use.
 3. **windows:** on a Mac it opens no password window, and reads a way without one.
+4. **machines:** on a Mac it does not start the program for virtual machines, OrbStack, while that is off.
 
 They protect from mistakes, not from intent. What a person types is never looked at.
 
@@ -30,7 +31,7 @@ In your own terminals they do nothing.
 | Typed | What it does |
 |---|---|
 | `caretaker guard` | the above; once on, whom it reaches and what was refused in the last 7 days |
-| `caretaker guard on [rule …]` | the yes, for all rules or those named. `windows` comes only when it is named: the login keychain was never seen answered as open, and a wrong "closed" would sign an agent out |
+| `caretaker guard on [rule …]` | the yes, for all rules or those named. `windows` comes only when it is named: the login keychain was never seen answered as open, and a wrong "closed" would sign an agent out. So does `machines`: that a machine comes up by itself is what many want of OrbStack, and only who wants it to stay off loses nothing by a refusal |
 | `caretaker guard off [rule …]` | takes it back. With the last rule the 3 lines go too |
 | `caretaker guard folders` | the shared folders, and why each is one |
 
@@ -56,14 +57,14 @@ In claude it holds for conversations that begin or are resumed after the yes. An
 | How it is called | Seen? |
 |---|---|
 | typed by the agent, also in `( … )` | yes |
-| `pkill`, `killall`, `docker`, `rm`, `mv` in a script or a Makefile; `xargs kill`, `env kill`, `timeout 5 rm` | yes, by `PATH` |
+| `pkill`, `killall`, `docker`, `rm`, `mv`, and with `machines` `ssh`, `scp`, `sftp`, `orb`, `orbctl`, `open`, in a script or a Makefile; `xargs kill`, `env kill`, `timeout 5 rm` | yes, by `PATH` |
 | `kill` inside a script, a Makefile or `bash -c` | **no:** the shell does it itself |
 | `/bin/kill`, `command kill`, `sudo kill` | **no** |
 | Python, Node or another program that ends or removes by itself | **no** |
 
 **When the guard itself breaks, the command goes on.** Only its clear "no" stops one. Otherwise one fault would stop every agent. The agent reads: "Caretaker's guard did not work, so this command ran without it." `caretaker check` says it too, and ends with 1.
 
-**When it works and cannot find out whose something is, it refuses.** It asks for at most 5 seconds.
+**When it works and cannot find out whose something is, it refuses.** It asks for at most 5 seconds. The rule `machines` is the other way about: what it cannot tell goes on.
 
 It needs neither the service nor Node. Without the plugin, new conversations of claude have no guard. **Without the service** it refuses more programs, but its list of shared folders grows old and may let one go. `check` says: "The guard's list of shared folders is from 11:07."
 
@@ -170,6 +171,8 @@ On the error output, with code 1. When none is the agent's, the first ends: "Lea
 
 Whoever reads a command may sit at another computer, so each sentence that hands one over names this one: the name Caretaker uses for it, which the service writes down for the shell, and before that the computer's own, without what follows its first dot. A window refusal ends the same way: "your person runs it, in a terminal on Attic."
 
+> Caretaker: nothing was run, because OrbStack is off and `ssh` would reach for it and could start it; go on without it and leave it off, it comes back when your person opens it.
+
 Many commands hide their error output, so each refusal is also kept for 7 days, without the command line.
 
 A program that decides by itself what is dead, such as one that tidies, sets `CARETAKER_GUARD=off` for what it calls.
@@ -208,3 +211,60 @@ The middle of 20 runs, in milliseconds, with the guard and without it. Linux had
 A `pkill` that also reaches another's server ends none, and the command it names works. What Alice started stays, and her own `kill` and `rm -r` go on. A parent ends its child's leftover. On a Mac a person watches that no window appears. After `off` the start files are the same, byte for byte.
 
 **Believed, not tried:** all about a Mac here. That Codex and Copilot read the start files and mark their shells. That Claude Code's line reaches its subagents.
+
+## 10. A virtual machine that is off
+
+On a Mac OrbStack starts itself when something reaches for one of its machines. With the rule `machines` a command of an agent that would do so is refused while OrbStack is off. While it runs, nothing is in the way. On Linux, and on a Mac without the folder `~/.orbstack/run`, the rule does nothing.
+
+**Is it off?** While it runs it has sockets in `~/.orbstack/run`: `docker.sock`, `vmcontrol.sock`, `sconrpc.sock`. After it was quit the folder holds none. So a socket there means that it runs, and that costs no program.
+
+A crash or a power cut leaves the sockets behind. One that is older than the computer's last start, by the time of `/dev/klog`, is therefore asked for a connection, with nothing sent and Docker's own last: only "connection refused" says that nobody is there, and any other answer that it runs. **After a crash without a restart** the sockets look like living ones, and nothing is refused until OrbStack ran and was quit, or the computer started anew. To see that, every command would have to pay for the question while OrbStack runs.
+
+Before a refusal the list of programs is asked too: one of OrbStack's own in it, or no list, and the command goes on. So it does while OrbStack starts, and **while it quits**, when the sockets are gone and the program is not: a command in that moment could start it again. The helper that ssh starts for a host of OrbStack (`ssh-proxy…`) does not count, because one left hanging says nothing; any other helper of it that hangs does.
+
+| Command | Refused while OrbStack is off, when |
+|---|---|
+| `orb`, `orbctl` | always, but for `status`, `version`, `help`, `completion`, a bare `stop`, and `--help` as the first word or right behind a verb of its own. Behind anything else it is for a program inside the machine |
+| `docker`, `docker-compose` | the verb always asks the engine (the list is below), and `-H`, `--context`, `DOCKER_HOST`, `DOCKER_CONTEXT` or the context in use, in Docker's order, leads to OrbStack's socket, also by the link `/var/run/docker.sock`. Read from Docker's own files; no `docker` is started |
+| `ssh`, `scp`, `sftp` | `ssh -G` with the same words says that the host's `ProxyCommand` is OrbStack's, or, with no other proxy or jump, that its address is this computer at port 32222 |
+| git and `rsync` over ssh | the same: they start `ssh` by its name |
+| `open` | it names the application OrbStack, its identifier, its folder or an `orbstack:` address. `open -R`, which only shows the folder, goes on |
+
+**The verbs of `docker`:** `attach`, `commit`, `cp`, `create`, `diff`, `events`, `exec`, `export`, `history`, `images`, `import`, `info`, `inspect`, `kill`, `load`, `logs`, `pause`, `port`, `ps`, `pull`, `push`, `rename`, `restart`, `rm`, `rmi`, `run`, `save`, `search`, `start`, `stats`, `stop`, `tag`, `top`, `unpause`, `update`, `version`, `wait`; anything below `config`, `container`, `image`, `network`, `node`, `plugin`, `secret`, `service`, `stack` (but `stack config`), `swarm`, `system` and `volume`; `build`, and `bake`, `build`, `du` and `prune` of `buildx` and `builder`, unless a builder is named (`--builder`, `BUILDX_BUILDER`) or, for those two, chosen with `buildx use`. Of Compose: all that touch containers, images or volumes. **Left out, because they may work without the engine:** `login`, which signs in by itself when the engine is silent, `logout`, `context`, `manifest`, `buildx ls`, `inspect` and `imagetools`, `--print`, `compose config` and `version`.
+
+Here `docker` is looked at whoever calls it, also a test's program: what the calling program knows of its containers does not matter.
+
+**`ssh -G` connects to nothing, but it runs each `Match exec` of the settings** that could decide something for this host. The guard gives it a shell that does not exist: then ssh runs none and fails. In that case it is asked a second time with `/usr/bin/false` for the shell: still nothing of the person's runs, and each condition counts as a no. When that leads to OrbStack the command is refused. **The price:** a host whose condition would have said yes and picked another way is refused as well, while OrbStack is off; and one with `!exec` that then picks another way goes on. When both fail the command goes on.
+
+It looks up no name (`CanonicalizeHostname=no`). A script that comes first as `ssh` is not asked; `/usr/bin/ssh` is. It is asked with the words up to the host and its options, not with the command for the other computer, which may be a whole script. So **`Match command` and `Match sessiontype`** see a shell without a command: a host that they alone lead to OrbStack, or away from it, is judged as when one only signs in. `scp` asks once for each different place, and after 8 of them the rest goes on.
+
+**An application that an agent opens** hands on what it was started with. So with this rule `open` starts without the marks of the agent, whatever it opens, and the shells in a terminal opened that way are the person's. Seen with a stand-in, not with a real application.
+
+**What stays uncovered:**
+
+- an application, and what the person has open: an editor with a remote folder, a menu;
+- a call by the full path, `command -p`, a program that opens the socket or the port itself, `osascript`, `launchctl`;
+- `kubectl`, and a verb of `docker` that is not in the list;
+- `ssh -J` or `ProxyJump` over one of its machines, `scp -S` and `-D`;
+- a shell with a `HOME` of its own, in which `~/.orbstack/run` is not there;
+- a folder that a start file puts before the guard's, behind the 3 lines, when it holds a program of one of these names. That touches zsh and login shells of codex and copilot and over ssh; in claude the guard comes last and is first. `orb`, `orbctl`, `open` and `docker` typed there are held by functions of the shell all the same, outside Claude Code; in a script they are not. `ssh`, `scp` and `sftp` get no function, because one would stand between `$!` and an `ssh` in the background. OrbStack puts its own commands into `/usr/local/bin` and behind everything else in `PATH`, so by itself it is not in front.
+
+**Not known:** whether a connection that sends nothing leaves a sleeping engine asleep; it is made only where a socket is in doubt. Whether `docker` starts OrbStack when its socket is gone, or only fails. It is refused in either case. A look at port 32222 while it was off found no listener, but such a look does not see every program of the system; a host with this address and no proxy is refused all the same. `orb status` says by its own help that OrbStack is stopped; that `version`, `help`, `completion` and a bare `stop` start nothing either is believed, not tried.
+
+What is known of OrbStack stands in `guard/machines.sh` alone, so that another such program can be added there.
+
+**What it costs,** the middle of 20 runs on a Mac, in milliseconds. The command itself is a stand-in, which alone takes 5:
+
+| | |
+|---|---|
+| a shell begins | 11 |
+| it runs: `ssh`; `docker ps` | 11; 15 |
+| it is off: `ssh` to another host, with settings of two lines | 33. On a person's real settings `ssh -G` alone took 31 |
+| the same with a command of 60 KB | 45 |
+| the same with a `Match exec` for every host | 45 |
+| the same with sockets that a power cut left | 47 |
+| it is off: `scp` of 60 files of one other host | 39 |
+| it is off: `docker ps` of another computer | 28 |
+| it is off: refused `orb`, `ssh` | 70, 80 |
+
+**The service wakes nothing either.** To know which containers are gone it reads the socket from Docker's own files and asks that. It starts `docker` only for an address of another computer, `tcp://`, that takes a connection; a context over `ssh://` is not asked, because that could wake a machine, and its lines stay.

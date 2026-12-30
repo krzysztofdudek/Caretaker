@@ -3,6 +3,7 @@ import { madeSince, type Agent, type Freeing, type Broken, type DiskReading, typ
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Memory } from './judge.ts';
 import { clean, folder, gb, moment } from './words.ts';
+import { nameOf } from '../../shared/domain/name.ts';
 
 const WAIT_S = 5 * 60, SILENT_S = 45 * 60, DISK_S = 10 * 60;
 /** The disk is over this much above a limit, and the second limit lies this much under the first. */
@@ -14,9 +15,15 @@ export type Said = {
   limit?: { agent: Agent; kind: string | null; back: number };
   /** The id of the word whose matter this one ends. */
   ends?: string;
+  /** Its matter goes on until a word ends it. */
+  lasts?: true;
+  /** The id of a word of the same matter that this one stands for now. */
+  replaces?: string;
+  /** The same matters one by one, for where words are kept until they end. */
+  each?: Said[];
 };
 
-type Item = { broken: Broken; told: boolean; wait: number };
+type Item = { broken: Broken; told: boolean; wait: number; word?: string };
 
 export type Computed = {
   /** The `at` of the last line that was counted. */
@@ -30,8 +37,12 @@ export type Computed = {
     under: number;
     lower: number;
     level: 0 | 1 | 2;
+    /** The id of the word of the level. */
+    word?: string;
   };
   words: Said[];
+  /** The ids of words whose matter went away with nothing to tell of it. */
+  gone?: string[];
 };
 
 export const newComputed = (): Computed => ({ last: null, items: {}, shut: {}, disk: { base: null, under: 0, lower: 0, level: 0 }, words: [] });
@@ -40,6 +51,8 @@ export type Looked = {
   broken: Broken[];
   /** Jobs that were switched off or forgotten: the end of their trouble is not told. */
   dropped: string[];
+  /** Jobs whose last run said that what they need is away. */
+  waiting: string[];
   minute: Minute;
   disk: DiskReading | null;
   /** What tidying would free, or did; null when there is nothing to say. */
@@ -78,7 +91,10 @@ function jobs(memory: Computed, looked: Looked, at: number, seconds: number, com
   const quiet = (key: string) => key.startsWith('silent:') && !!memory.shut[key.slice('silent:'.length)]?.quiet;
 
   for (const [key, item] of Object.entries(memory.items)) {
-    if (looked.dropped.includes(item.broken.job) && !now.has(key)) delete memory.items[key];
+    if (looked.dropped.includes(item.broken.job) && !now.has(key)) {
+      if (item.word) (memory.gone ??= []).push(item.word);
+      delete memory.items[key];
+    }
     else if (!now.has(key) && !item.told) delete memory.items[key];
     else if (!now.has(key)) item.wait += seconds;
   }
@@ -94,15 +110,25 @@ function jobs(memory: Computed, looked: Looked, at: number, seconds: number, com
   const ready = changed.filter(([key, item]) => Math.round(item.wait) >= needs(key, item)).sort(([a], [b]) => (a < b ? -1 : 1));
   if (!ready.length) return;
 
-  const began = ready.filter(([, item]) => !item.told).map(([, item]) => item.broken);
-  const over = ready.filter(([, item]) => item.told).map(([, item]) => item.broken);
   const hour = moment(at, zone, false);
-  const text = (names: boolean) => [
-    names ? `Caretaker, a program, on ${computer} at ${hour}.` : `Caretaker, a program, at ${hour}:`,
-    ...(began.length ? [`Began: ${began.map((one, i) => begins(one, names, at, zone, i)).join(' ')}`] : []),
-    ...(over.length ? [`Over: ${over.map((one, i) => ends(one, names, i)).join(' ')}`] : []),
-  ].join(' ');
-  memory.words.push({ id: `computer-${at}`, at, text: text(true), bare: text(false) });
+  const head = (names: boolean) => (names ? `Caretaker, a program, on ${computer} at ${hour}.` : `Caretaker, a program, at ${hour}:`);
+  const say = (part: typeof ready, names: boolean) => {
+    const began = part.filter(([, item]) => !item.told).map(([, item]) => item.broken);
+    const over = part.filter(([, item]) => item.told).map(([, item]) => item.broken);
+    return [
+      head(names),
+      ...(began.length ? [`Began: ${began.map((one, i) => begins(one, names, at, zone, i)).join(' ')}`] : []),
+      ...(over.length ? [`Over: ${over.map((one, i) => ends(one, names, i, looked.waiting.includes(one.job))).join(' ')}`] : []),
+    ].join(' ');
+  };
+  const each = ready.map((one): Said => {
+    const [key, item] = one;
+    const words = { at, text: say([one], true), bare: say([one], false) };
+    if (item.told) return { id: `computer-over-${nameOf(key)}-${at}`, ...words, ...(item.word ? { ends: item.word } : {}) };
+    item.word = `computer-job-${nameOf(key)}-${at}`;
+    return { id: item.word, ...words, lasts: true };
+  });
+  memory.words.push({ id: `computer-${at}`, at, text: say(ready, true), bare: say(ready, false), each });
   for (const [key, item] of ready) {
     if (item.told) delete memory.items[key];
     else Object.assign(item, { told: true, wait: 0 });
@@ -131,11 +157,12 @@ function begins(broken: Broken, names: boolean, now: number, zone: string, place
   return capital(said, place);
 }
 
-function ends(broken: Broken, names: boolean, place: number): string {
+function ends(broken: Broken, names: boolean, place: number, waits: boolean): string {
   if (broken.state === 'silent') return `${names ? clean(broken.job) : 'another computer'} answers again.`;
   const name = names ? clean(broken.job) : null;
   if (program(broken)) return capital(`${name ? `the program ${name}` : 'a program'} runs again.`, place);
   const job = name ? `the job ${name}` : 'a job';
+  if (waits && (broken.state === 'late' || broken.state === 'never ran')) return capital(`${job} has run again, and waits: what it needs is away.`, place);
   if (names && broken.means) return capital(`${job}: ${clean(broken.means.over)}.`.replace(/\.\.$/, '.'), place);
   return capital(`${job} runs well again.`, place);
 }
@@ -162,18 +189,21 @@ function disk(memory: Computed, looked: Looked, at: number, seconds: number, com
   state.under = free < limit * GB ? state.under + seconds : 0;
   state.lower = free < (limit - LOWER) * GB ? state.lower + seconds : 0;
 
-  const say = (text: (names: boolean) => string) => memory.words.push({ id: `computer-${at}-disk`, at, text: text(true), bare: text(false) });
+  const say = (text: (names: boolean) => string, more: Partial<Said>) => memory.words.push({ id: `computer-${at}-disk`, at, text: text(true), bare: text(false), ...more });
   const hour = moment(at, zone, false);
   const head = (names: boolean) => (names ? `Caretaker, a program, on ${computer} at ${hour}:` : `Caretaker, a program, at ${hour}:`);
   const left = `${Math.floor(free / GB)} GB of the disk are free`;
   const second = Math.round(state.lower) >= DISK_S && state.level < 2;
   if (second || (Math.round(state.under) >= DISK_S && state.level < 1)) {
     state.level = second ? 2 : 1;
+    const before = state.word;
+    state.word = `computer-${at}-disk`;
     say((names) => [`${head(names)} ${left} (the limit is ${second ? limit - LOWER : limit}).`, ...(names ? grown(looked, state.base, free, zone) : []),
-      ...tidied(looked.tidy, zone)].join(' '));
+      ...tidied(looked.tidy, zone)].join(' '), { lasts: true, ...(before ? { replaces: before } : {}) });
   } else if (state.level > 0 && free >= (limit + MARGIN) * GB) {
     state.level = 0;
-    say((names) => `${head(names)} ${left} again. It is over.`);
+    say((names) => `${head(names)} ${left} again. It is over.`, { id: `computer-${at}-disk-over`, ...(state.word ? { ends: state.word } : {}) });
+    delete state.word;
   } else if (state.level === 2 && free >= (limit - LOWER + MARGIN) * GB) state.level = 1;
 }
 

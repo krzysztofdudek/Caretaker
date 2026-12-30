@@ -64,7 +64,7 @@ An entry goes only when **every** line of its kind is true. "In use" is part 3.
 | | any other stopped container | it is in no compose project · it stopped, or was made and never started, over a day ago · nothing needs it |
 | | a running container | for 12 hours nothing was in it but `sleep` and an init, and nobody entered it (below) · it is no dev container and in no compose project · nothing needs it |
 | | the image of a dev container (`vsc-…`) | no container uses it · its name was given over an hour ago |
-| | any other image | no container used it at any round, for 2 days in all. A gap of over 100 minutes between two rounds adds nothing to them and does not begin them anew |
+| | any other image | no container used it at any round, for 2 days in all. A gap of over 100 minutes between two rounds, and a time in which Docker did not run, add nothing to them and do not begin them anew |
 
 **The size** of what stays may be "not known": a look goes no further into a folder than it takes to see that it stays.
 
@@ -83,7 +83,7 @@ An entry goes only when **every** line of its kind is true. "In use" is part 3.
 
 Every warning of git means "not known", and the entry stays. The list names the reason: "not in main: work in progress, or merged by squash, which git cannot tell" · "has submodules" · "2 commits that only its reflog has".
 
-**Only disks of this computer.** What lies on a network disk, or in a folder that another computer shares, is left out by all kinds: only the usual file systems of a disk or of memory are looked at. Docker is asked only through a socket of this computer.
+**Only disks of this computer.** What lies on a network disk, or in a folder that another computer shares, is left out by all kinds: only the usual file systems of a disk or of memory are looked at. Docker is asked only through a socket of this computer, and its program is started only after that socket has taken a connection, each time anew. A Docker that does not run, or is reached another way, has nothing to tidy: that is no failed look.
 
 **A volume never goes.** Nobody can tell what is in it. The list shows those that no container uses.
 
@@ -102,7 +102,7 @@ Every warning of git means "not known", and the entry stays. The list names the 
 | Asked | What counts as use |
 |---|---|
 | this person's programs | one has its folder or an open file in the entry, or runs from it, or its command or what it has loaded names something in it. A socket or a pipe anywhere in the entry counts as use too, because nobody can see who listens |
-| containers that run | one has the entry mounted, or a folder in it or above it. So a program of root in a container counts too. Where Docker is not installed, or its socket is absent or refuses because it does not run, no container runs. One that does not answer, or may not be asked, is a missing answer |
+| containers that run | one has the entry mounted, or a folder in it or above it. So a program of root in a container counts too. Every Docker known here is asked: the one of `DOCKER_HOST`, the chosen context, the other contexts of this computer in Docker's files, `/var/run/docker.sock` and the person's own, and what any of them tells counts. No container runs where Docker is not installed or all those sockets are absent or refuse. On a Mac a socket has to refuse twice, a moment apart, because a full line refuses too. On Linux containers run on when their Docker falls over: while the shim of one still runs that no answering Docker lists, the answer is missing. One that does not answer, or may not be asked, or a chosen one by `tcp://` or `ssh://`, is a missing answer |
 | agents' sessions | one runs that belongs to the folder, or its record is younger than 2 days for a copy, 1 day for scratch |
 | T3, where it is | a thread that is not settled, archived or deleted works in that folder. It has no program while it rests, and comes back to the same folder |
 | the queue, where it is or once was, for a container | a job that waits or runs names it, or works in a folder that it has mounted |
@@ -140,7 +140,7 @@ Thu 14:20    9.1 GB  copies     ~/trees/films/order: merged into origin/main. Ba
 Thu 14:20    4.2 GB  scratch    38 folders of ended sessions
 ```
 
-Kept for 60 days. A round is a job of the log below, `caretaker-tidy`. It has failed when a look or a removal failed in a kind that is switched on, so a tidying that quietly does nothing is heard of. One that was put off is neither a good run nor a failed one. It only keeps the job from being late. With `list: false` the job is switched off.
+Kept for 60 days. A round is a job of the log below, `caretaker-tidy`. It has failed when a look or a removal failed in a kind that is switched on, so a tidying that quietly does nothing is heard of. A Docker that stopped running is no failure, also in the middle of a look or a removal: what was begun is looked at anew in a later round, and the marks of what is half removed stay. A round that was put off shows as waiting (part 8). It is put off for its own reasons and never because something is away, so after a day of the computer being awake in which each round was put off it is in trouble, as a job that has not run. With `list: false` the job is switched off.
 
 ## 5. Settings of tidying
 
@@ -178,6 +178,10 @@ It runs the command, writes one line when it begins and one when it ended, and e
 |---|---|
 | `caretaker run --first <job> <every> -- <command>` | for whoever sets a timer: runs the job now if it never ran. When its program is not there it ends with 1, so that no timer is set for nothing |
 | `caretaker report <job> <every> ok\|failed ["note"]` | a result that the job got without a command: an application, an agent on a schedule |
+| `caretaker run --away <code> <job> <every> -- <command>` | when the command ends with that code, what it needs is away: the run is neither good nor failed, and its last line says why. 1 to 255, but not 126 or 127 |
+| `caretaker report <job> <every> away "<why>"` | the same, without a command |
+
+**Only the job knows that what it needs is away,** such as a disk or a machine that is switched off. Caretaker never guesses it. The wrapper still ends with the command's own code.
 
 **The job comes first.** The wrapper needs neither the service nor Node, and when it cannot write its line, as on a full disk, the command runs all the same. It adds the usual folders of commands to the end of `PATH`, because cron and launchd give almost none.
 
@@ -197,12 +201,13 @@ What the system brought itself, in `/usr/lib` or `/System`, is left out, also wh
 
 ```
 $ caretaker jobs
-Attic, 14:32: 2 of 7 jobs are in trouble.
+Attic, 14:32: 2 of 8 jobs are in trouble.
 
 STATE        JOB            EVERY  LAST RUN
 failed       backup         1 d    today 03:00, code 1; since yesterday 03:00
 down         garden-sync    always since 13:58
 works        letters-fetch  5 m    14:30
+waits        nightly-copy   1 d    today 04:00; since 2 May 04:00: Builder is off
 works        caretaker-tidy 1 h    14:20
 not run yet  photos-index   7 d    due Sunday 04:00
 not known    cron: python3 count.py   put `caretaker run` before it
@@ -224,6 +229,8 @@ It ends with 1 while one is in trouble. For a program, `caretaker jobs --json` g
 | never ran | its first time passed, and 75 minutes in which the computer was awake |
 | down | a program that should always run is not up, for 20 minutes awake |
 | falls | the same, but it was started 3 times or more within each 10 of those minutes |
+
+**A job that waits** (`waits`) said at its last run that what it needs is away, or is a round of tidying that was put off. It is no trouble. Saying so is a sign of life, only for as long as it goes on: the time until it is `late` is counted anew from the last time it said it, and a job that then says nothing more is late like any other. A trouble of `late` or `never ran` ends with it, and the next in line, who heard of it, hears that the job ran again and waits. A program that is down or falls again and again is judged as ever. It ends no older failure: a run that failed before it began to wait still stands, and becomes trouble when it would have (part 8), so that a tidying that fails and is then put off is heard of. In `--json` the state is `waits`, `since` is when it began to wait, and `put_off` says why. A run that a stop ended (TERM, INT, HUP or QUIT) is not put off, whatever its code; other signals end no run.
 
 **A failure stands until a run has ended well.** While a timer's service runs again, or after the computer was started anew, the system says nothing of the run before. A program that should always run, and a job on an event, ends no run while it is well: a newer run that still goes after 5 minutes ends the matter. Where the system does not say when that run began, the 5 minutes are counted from the first look that saw it up without a break and without a new start.
 

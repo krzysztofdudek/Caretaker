@@ -66,7 +66,7 @@ caretaker guard           # whether it is on, whom it reaches, and what was refu
 caretaker guard folders   # the folders that many use, and why
 ```
 
-Where the person switched the guard on, a command of yours may be refused: you end only programs and containers that you or a child conversation of yours started, you do not remove or move a folder that many use, and on a Mac, where they asked for that too, you open no password window. Nothing was ended or removed then. Read what the refusal says and do that. Do not get around it with `/bin/kill`, `command rm`, `sudo` or a program of your own: it guards what belongs to others. When what you need is not yours, ask your person.
+Where the person switched the guard on, a command of yours may be refused: you end only programs and containers that you or a child conversation of yours started, you do not remove or move a folder that many use, and on a Mac, where they asked for that too, you open no password window and do not start OrbStack while it is off. Nothing was ended, removed or started then. Read what the refusal says and do that. Do not get around it with `/bin/kill`, `command rm`, `sudo` or a program of your own: it guards what belongs to others. When what you need is not yours, ask your person. When OrbStack is off, go on without its machines and leave it off: your person opens it when they want it.
 
 Type `caretaker guard on` or `off` only when your person asked for exactly that.
 
@@ -107,7 +107,10 @@ A job without a command, such as a task that an application or an agent runs on 
 ```sh
 caretaker report <job> <every> ok "what was done"
 caretaker report <job> <every> failed "what went wrong"
+caretaker report <job> <every> away "what is not there"
 ```
+
+When what a job needs may be away, such as a disk or a machine that is switched off, the job says so itself: `away` in a report, or `caretaker run --away <code> <job> <every> -- <command>`, where the command ends with that code and its last line says why. Such a job waits: it is no trouble while it goes on saying so, and is late only when it stops saying it. Do not start the machine for it.
 
 After you set up a job, run it once and look at `caretaker jobs <job>`. Until it has run it is `not run yet`, and you cannot say that it works.
 

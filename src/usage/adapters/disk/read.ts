@@ -22,6 +22,8 @@ export interface DiskAt {
   /** A folder of a file system in memory is listed from this size. */
   atLeast?: number;
   docker?: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
   /** A file is named as new from this size. */
   largeFrom?: number;
   /** Where the system lists its swap files. */
@@ -121,7 +123,7 @@ function born(path: string): number | null {
   }
 }
 
-export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker', largeFrom = 100e6, swaps = MAC ? '/System/Volumes/VM' : '/proc/swaps' }: DiskAt): Disk {
+export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker', env = process.env, platform = process.platform, largeFrom = 100e6, swaps = MAC ? '/System/Volumes/VM' : '/proc/swaps' }: DiskAt): Disk {
   const took = new Map<string, number>();
   /** The large files of each folder at the last reading that read it, and the folders of the reading before. */
   const larges = new Map<string, Set<string>>();
@@ -207,10 +209,10 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
       // undefined: Docker was not asked, so nothing is said about containers
       const [measured, containers] = await Promise.all([
         busy ? none('short') : !python ? none('no python3') : measure(python, jobs, left(), took, largeFrom),
-        busy || signal.aborted ? Promise.resolve<Written[] | null | undefined>(undefined) : sizes(docker, signal),
+        busy || signal.aborted ? Promise.resolve<Written[] | null | undefined>(undefined) : sizes(docker, signal, env, { platform }),
       ]);
 
-      const own = busy || signal.aborted ? null : await totals(docker, signal);
+      const own = busy || signal.aborted ? null : await totals(docker, signal, env, { platform });
       const whose = (root: string) => {
         const here = ask.conversations.filter((c) => rootsOf.get(c.id) === root);
         return here.length === 1 ? here[0].id : null;

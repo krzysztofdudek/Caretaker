@@ -237,8 +237,7 @@ test('a word says the hour of its figures, and the day when that is not today, a
   world.ports.others.next = async () => [word('old', '2031-03-09T23:50:00.000Z', '23:50'), word('new', '2031-03-10T08:00:00.000Z', '08:00')];
   await to(world, '08:05');
   assert.deepEqual(heard.thread, [
-    'Caretaker on Studio, a program, on 9 Mar at 23:50: a conversation is heavy.',
-    'Caretaker on Studio, a program, at 08:00: a conversation is heavy.',
+    'Caretaker on Studio, a program, on 9 Mar at 23:50: a conversation is heavy.\n\nCaretaker on Studio, a program, at 08:00: a conversation is heavy.',
   ]);
 });
 

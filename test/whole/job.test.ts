@@ -170,6 +170,25 @@ test('a name or an interval that is none runs the command and keeps it out of th
   assert.deepEqual(c.lines(), []);
 });
 
+test('a run that ends with the code of --away is put off, its last line says why, and the code comes back', async (t) => {
+  const c = computer(t);
+  const run = (args: string[], script: string) => c.run(['run', ...args, '--', 'sh', '-c', script]);
+  assert.equal((await run(['--away', '3', 'copy', '1d'], 'echo Builder is off; exit 3')).code, 3);
+  assert.equal((await run(['--away', '3', 'copy', '1d'], 'exit 4')).code, 4);
+  assert.equal((await run(['--first', '--away', '255', 'other', '1d'], 'exit 255')).code, 0);
+  const wrong = await run(['--away', '127', 'gone', '1d'], 'exit 127');
+  assert.match(wrong.stderr, /--away takes a code from 1 to 255, but not 126 or 127/);
+  assert.equal((await c.run(['report', 'copy', '1d', 'away', 'the disk is not there'])).code, 0);
+  assert.deepEqual(told(c.lines().filter((line) => line[3] !== 'began')), [['copy', '1d', 'put off', '3'], ['copy', '1d', 'failed', '4'], ['other', '1d', 'put off', '255'], ['gone', '1d', 'failed', '127'], ['copy', '1d', 'put off', '']]);
+  assert.deepEqual(c.lines().filter((line) => line[3] === 'put off').map((line) => line[9]), ['Builder is off', '', 'the disk is not there']);
+});
+
+test('a signal that ends no run does not keep the code of --away from putting it off', async (t) => {
+  const c = computer(t);
+  assert.equal((await c.run(['run', '--away', '3', 'copy', '1d', '--', 'sh', '-c', "trap '' USR1; kill -USR1 $PPID; exit 3"])).code, 3);
+  assert.deepEqual(told(c.lines().filter((line) => line[3] !== 'began')), [['copy', '1d', 'put off', '3']]);
+});
+
 test('--first runs a job that never ran, leaves one that did, and says no when its program is not there', async (t) => {
   const c = computer(t);
   const mark = join(c.home, 'marks');

@@ -15,10 +15,11 @@ export function simulatedDocker(all: Box[] = []): SimulatedDocker {
     silent: false,
     absent: false,
     async look() {
-      return port.silent ? null : port.absent ? [] : structuredClone(port.all);
+      return port.silent ? null : port.absent ? 'away' : structuredClone(port.all);
     },
     async again(one) {
-      return (await port.look())?.find((box) => box.id === one.id) ?? null;
+      const found = await port.look();
+      return Array.isArray(found) ? found.find((box) => box.id === one.id) ?? null : null;
     },
   };
   return port;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -24,8 +25,14 @@ const CONTAINERS = {
   dev: { state: 'exited', onlyWaits: null, compose: false, folder: true, folderGone: true },
 } as const;
 
+async function looked(port: Docker): Promise<Box[]> {
+  const all = await port.look();
+  assert.ok(Array.isArray(all), String(all));
+  return all;
+}
+
 async function mine(port: Docker, prefix: string) {
-  const all = (await port.look())!;
+  const all = await looked(port);
   return {
     containers: all.filter((one): one is Container => one.what === 'container' && one.name.startsWith(prefix)),
     image: all.find((one): one is Image => one.what === 'image' && one.tags.includes(`${prefix}:1`)),
@@ -62,9 +69,9 @@ function suite(it: Case<Fixture>): void {
     vanish(made.name);
     assert.equal(await port.again(made), null);
   }));
-  test(...it('no Docker is nothing to tidy; one on another computer is not looked at', async ({ absent, elsewhere }) => {
-    assert.deepEqual(await absent().look(), []);
-    assert.equal(await elsewhere().look(), null);
+  test(...it('no Docker that runs here, and one on another computer, are away: nothing to tidy and nothing that failed', async ({ absent, elsewhere }) => {
+    assert.equal(await absent().look(), 'away');
+    assert.equal(await elsewhere().look(), 'away');
   }));
 }
 
@@ -85,11 +92,13 @@ contract<Fixture>('simulated', 'docker', () => {
     port, prefix, folder, gone,
     vanish: (name) => { port.all = port.all.filter((one) => one.name !== name); },
     absent: () => Object.assign(simulatedDocker(), { absent: true }),
-    elsewhere: () => Object.assign(simulatedDocker(), { silent: true }),
+    elsewhere: () => Object.assign(simulatedDocker(), { absent: true }),
   };
 }, suite);
 
-function answering(): boolean {
+/** No program of Docker's is started before its socket has answered: on a Mac one may wake the machines. */
+async function answering(): Promise<boolean> {
+  if (!(await engine().endpoint())?.startsWith('unix://')) return false;
   try {
     execFileSync('docker', ['version'], { stdio: 'ignore' });
     return true;
@@ -141,7 +150,7 @@ function build(): World {
   };
 }
 
-const there = answering();
+const there = await answering();
 if (!there) notHere('real docker', 'no Docker answers');
 
 if (there) contract<Fixture>('real', 'docker', () => {
@@ -170,18 +179,53 @@ function standIn(t: TestContext, answers: Record<string, string>) {
 
 const EMPTY = { 'ps ': '', 'image ls': '', 'system df': '{}', 'info': 'overlay2', 'volume ls': '' };
 
-test('real docker: a question about its socket that fails is not "no Docker", and the socket of the person is asked too', async (t) => {
-  const failing = standIn(t, EMPTY);
-  assert.equal(await engine({ docker: failing.docker, host: '' }).look(), null);
-  const rootless = standIn(t, { ...EMPTY, 'context inspect': 'unix:///nowhere/docker.sock' });
-  assert.equal(await engine({ docker: rootless.docker, host: '', runtime: rootless.box }).endpoint(), `unix://${rootless.socket}`);
+/** Nothing of this computer's own Docker: no socket of the system, no container that runs. */
+const alone = (box: string) => {
+  mkdirSync(join(box, 'proc'), { recursive: true });
+  return { standard: `${box}/system.sock`, proc: `${box}/proc` };
+};
+
+/** A Docker's own files, with the context `mine` that listens at `host`. */
+function filesOf(box: string, host: string) {
+  const meta = join(box, 'contexts', 'meta', createHash('sha256').update('mine').digest('hex'));
+  mkdirSync(meta, { recursive: true });
+  writeFileSync(join(meta, 'meta.json'), JSON.stringify({ Endpoints: { docker: { Host: host } } }));
+  writeFileSync(join(box, 'config.json'), JSON.stringify({ currentContext: 'mine' }));
+  return { DOCKER_CONFIG: box };
+}
+
+test('real docker: which socket it is, is read from its files, and no program of its is started while that socket is away', async (t) => {
+  const stand = standIn(t, EMPTY);
+  const started = join(stand.box, 'started');
+  writeFileSync(stand.docker, `#!/bin/sh\n: >'${started}'\nexit 1\n`);
+  // nobody listens; a file that is left of a socket refuses
+  writeFileSync(join(stand.box, 'left.sock'), '');
+  for (const host of [`unix://${stand.box}/nobody.sock`, 'ssh://films.invalid', 'tcp://films.invalid:2375']) {
+    const port = engine({ docker: stand.docker, env: filesOf(stand.box, host), ...alone(stand.box) });
+    assert.equal(await port.look(), 'away', host);
+    assert.equal(await port.again({ kind: 'docker', what: 'container', id: 'c1' } as Box), null);
+    await port.mounted();
+    await port.programs();
+  }
+  assert.equal(existsSync(started), false);
+  // the same files lead to a socket that answers: then its program is asked
+  assert.equal(await engine({ docker: stand.docker, env: filesOf(stand.box, `unix://${stand.socket}`) }).look(), null);
+  assert.equal(existsSync(started), true);
+});
+
+test('real docker: files that cannot be read leave it open which Docker it is, and the socket of the person is asked too', async (t) => {
+  const stand = standIn(t, EMPTY);
+  writeFileSync(join(stand.box, 'config.json'), '{');
+  assert.equal(await engine({ docker: stand.docker, env: { DOCKER_CONFIG: stand.box } }).look(), null);
+  const env = filesOf(stand.box, 'unix:///nowhere/docker.sock');
+  assert.equal(await engine({ docker: stand.docker, env, runtime: stand.box }).endpoint(), `unix://${stand.socket}`);
 });
 
 test('real docker: an image that also has a name of the person is no image of a dev container', async (t) => {
   const image = (id: string, tags: string[]) => ({ Id: id, RepoTags: tags, Config: {}, Metadata: {}, RepoDigests: [] });
   const stand = standIn(t, { ...EMPTY, 'image ls': 'a\nb', 'image inspect': JSON.stringify([image('a', ['vsc-films:latest']), image('b', ['vsc-order:latest', 'order:1'])]) });
-  const all = await engine({ docker: stand.docker, host: `unix://${stand.socket}` }).look();
-  assert.deepEqual(all!.map((one) => 'dev' in one && one.dev), [true, false]);
+  const all = await looked(engine({ docker: stand.docker, host: `unix://${stand.socket}` }));
+  assert.deepEqual(all.map((one) => 'dev' in one && one.dev), [true, false]);
 });
 
 test('real docker: where it counts what is shared many times, or does not say how it keeps it, no size is given', async (t) => {
@@ -192,7 +236,7 @@ test('real docker: where it counts what is shared many times, or does not say ho
   };
   const sizes = async (more: Record<string, string>, without: string[] = []) => {
     const stand = standIn(t, Object.fromEntries(Object.entries({ ...answers, ...more }).filter(([asked]) => !without.includes(asked))));
-    return (await engine({ docker: stand.docker, host: `unix://${stand.socket}` }).look())!.map((one) => [one.bytes, !!one.unsaid]);
+    return (await looked(engine({ docker: stand.docker, host: `unix://${stand.socket}` }))).map((one) => [one.bytes, !!one.unsaid]);
   };
   const unsaid = [[null, true], [null, true], [null, true], [null, true]];
   assert.deepEqual(await sizes({}), [[7, false], [2e9, false], [4e9, false], [3e9, false]]);
@@ -207,4 +251,41 @@ test('real docker: an answer that is empty where words are due is no answer', as
   // asked for one thing, so that the look is not tried a second time
   assert.equal(await port.again({ kind: 'caches', what: 'builds', id: 'docker:builds' } as Box), null);
   assert.equal(await port.again({ kind: 'docker', what: 'container', id: 'c1' } as Box), null);
+});
+
+const MOUNTS = JSON.stringify([{ Id: 'c1', Mounts: [{ Type: 'bind', Source: '/home/alice/garden' }] }]);
+
+test('real docker: what any Docker here has mounted counts, and nothing is mounted only when all of them are away', async (t) => {
+  const stand = standIn(t, { 'ps ': 'c1', 'container inspect': MOUNTS });
+  const env = filesOf(stand.box, 'unix:///nowhere/docker.sock');
+  const port = engine({ docker: stand.docker, env, ...alone(stand.box), platform: 'linux', standard: stand.socket });
+  assert.deepEqual(await port.mounted(), ['/home/alice/garden']);
+  assert.deepEqual(await engine({ docker: stand.docker, env, ...alone(stand.box) }).mounted(), []);
+});
+
+test('real docker: on Linux a container that still runs while its Docker does not answer leaves it open what is mounted', async (t) => {
+  const stand = standIn(t, EMPTY);
+  const env = filesOf(stand.box, 'unix:///nowhere/docker.sock');
+  mkdirSync(join(stand.box, 'proc', '41'), { recursive: true });
+  writeFileSync(join(stand.box, 'proc', '41', 'cmdline'), ['/usr/bin/containerd-shim-runc-v2', '-namespace', 'moby', '-id', 'c1', ''].join('\0'));
+  const port = engine({ docker: stand.docker, env, ...alone(stand.box), platform: 'linux' });
+  assert.equal(await port.mounted(), null);
+  assert.equal(await port.programs(), null);
+});
+
+test('real docker: on a Mac a socket that refuses once is asked a second time', async (t) => {
+  const stand = standIn(t, { 'ps ': 'c1', 'container inspect': MOUNTS });
+  const full = `${stand.box}/full.sock`;
+  let asked = 0;
+  const port = engine({ docker: stand.docker, host: `unix://${full}`, env: { DOCKER_CONFIG: stand.box }, ...alone(stand.box), platform: 'darwin',
+    knocks: async (path) => (path !== full ? 'absent' : asked++ ? 'yes' : 'refused') });
+  assert.deepEqual(await port.mounted(), ['/home/alice/garden']);
+});
+
+test('real docker: one that stops in the middle of a look is away, and no program of its is started after', async (t) => {
+  const stand = standIn(t, EMPTY);
+  const again = join(stand.box, 'again');
+  writeFileSync(stand.docker, `#!/bin/sh\nif [ -e '${stand.socket}' ]; then rm '${stand.socket}'; else : >'${again}'; fi\nexit 1\n`);
+  assert.equal(await engine({ docker: stand.docker, host: `unix://${stand.socket}` }).look(), 'away');
+  assert.equal(existsSync(again), false);
 });

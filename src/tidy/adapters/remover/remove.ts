@@ -13,6 +13,8 @@ export type Where = { home: string; npmCache: string; docker?: string; dockerHos
 // by this a removal is found again, also by a service that started after it
 const MARK = 'caretaker-remove';
 const stayed = (why: string): Gone => ({ gone: false, why });
+const away = (at: string | null) => at === 'none' || at === 'elsewhere';
+const NOT_RUNNING: Gone = { gone: false, why: 'Docker does not run', away: true };
 
 let count = 0;
 
@@ -66,8 +68,17 @@ export function remover({ home, npmCache, docker = 'docker', dockerHost }: Where
   async function box(one: Box): Promise<Gone> {
     if (one.what === 'volume') return stayed('a volume never goes');
     const at = await daemon.endpoint();
-    if (at === null || at === 'none') return stayed('Docker does not answer');
-    const ask = (args: string[]) => apart(docker, ['--host', at, ...args]);
+    if (away(at)) return NOT_RUNNING;
+    if (at === null) return stayed('Docker does not answer');
+    const done = await removed(one, at);
+    // one that went away in the middle of it is away, and the thing is looked at anew in the next round
+    return !done.gone && away(await daemon.endpoint()) ? NOT_RUNNING : done;
+  }
+
+  async function removed(one: Exclude<Box, { what: 'volume' }>, at: string): Promise<Gone> {
+    // asked before each program: a started docker could wake a program for virtual machines
+    const runs = async () => await daemon.endpoint() === at;
+    const ask = async (args: string[]) => await runs() && apart(docker, ['--host', at, ...args]);
     if (one.what === 'builds') {
       const kept = one.keep === null || one.counted ? [] : [`--max-used-space=${Math.round(one.keep)}`];
       return await ask(['builder', 'prune', '--force', '--filter', 'until=48h', ...kept]) ? { gone: true } : stayed('Docker did not clear the build cache');
@@ -75,7 +86,7 @@ export function remover({ home, npmCache, docker = 'docker', dockerHost }: Where
     if (one.what === 'container') await ask(['container', 'rm', ...(one.state === 'running' ? ['--force'] : []), one.id]);
     // an image of several names goes name by name, and with the last of them
     else await ask(['image', 'rm', ...(one.tags.length ? one.tags : [one.id])]);
-    const left = await run(docker, ['--host', at, one.what, 'ls', '--all', '--no-trunc', '--quiet']);
+    const left = await runs() ? await run(docker, ['--host', at, one.what, 'ls', '--all', '--no-trunc', '--quiet']) : null;
     if (left?.code !== 0) return stayed('Docker does not tell whether it is gone');
     return left.out.split('\n').includes(one.id) ? stayed('Docker did not remove it') : { gone: true };
   }
@@ -99,8 +110,10 @@ export function remover({ home, npmCache, docker = 'docker', dockerHost }: Where
       // the build cache is never half removed, and a volume never goes
       if (one.what === 'builds' || one.what === 'volume') return null;
       const at = await daemon.endpoint();
-      const left = at === null || at === 'none' ? null : await run(docker, ['--host', at, one.what, 'ls', '--all', '--no-trunc', '--quiet']);
-      return left?.code === 0 ? !left.out.split('\n').includes(one.id) : null;
+      if (away(at)) return 'away';
+      const left = at === null ? null : await run(docker, ['--host', at, one.what, 'ls', '--all', '--no-trunc', '--quiet']);
+      if (left?.code === 0) return !left.out.split('\n').includes(one.id);
+      return away(await daemon.endpoint()) ? 'away' : null;
     },
     async busy() {
       if (process.platform === 'linux') {

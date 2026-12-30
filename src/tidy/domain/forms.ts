@@ -166,4 +166,5 @@ export type Use = { used: string } | { free: true } | { unknown: string };
 /** Anything that can go. */
 export type Thing = Copy | Heap | Box | Pack;
 
-export type Gone = { gone: true } | { gone: false; why: string };
+/** `away`: its Docker does not run, which is no failure of a round. */
+export type Gone = { gone: true } | { gone: false; why: string; away?: true };

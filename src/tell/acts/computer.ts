@@ -13,10 +13,21 @@ type Off = { off: Record<string, unknown>; forgot: Record<string, number> };
 export function tellComputer(ports: TellPorts, broken: Broken[], minute: Minute, disk: DiskReading | null, tidy: Freeing, settings: Settings, zone: string): Promise<void> {
   return inTurn(ports.store, async () => {
     const off = await load<Off>(ports, 'data/jobs/off.json', { off: {}, forgot: {} });
+    // the jobs whose need is away: one that was late has run, and not well
+    const { jobs: known = {} } = await load<{ jobs?: Record<string, { waits?: number }> }>(ports, 'data/jobs/memory.json', {});
+    const waiting = Object.keys(known).filter((name) => known[name]!.waits !== undefined);
     const memory = judgeComputer(await load<Computed>(ports, COMPUTER, newComputed()), {
+      waiting,
       broken, dropped: [...Object.keys(off.off), ...Object.keys(off.forgot)], minute, disk, tidy, settings,
       matters: (await load<Memory>(ports, MATTERS, newMemory())).matters,
     }, zone);
+    // what is kept for a matter that nothing will ever end
+    const switched = [!settings.tell.next && /./, !(settings.tell.jobs && settings.jobs.watch) && /^computer-job-/, !settings.tell.disk && /-disk\.json$/,
+      !settings.tell.pause && /^computer-(pauses|filled|ceiling)-/].filter((one) => one !== false);
+    const unheard = switched.length ? (await ports.store.list(WAITING)).filter((name) => switched.some((one) => one.test(name))) : [];
+    const kept = [...unheard, ...(memory.gone ?? []).map((id) => `${id}.json`)];
+    for (const name of kept) await ports.store.remove(`${WAITING}/${name}`);
+    delete memory.gone;
     await save(ports.store, COMPUTER, memory);
 
     await sendAll(ports, memory, settings, zone);
@@ -53,12 +64,17 @@ export function heardOf(ports: TellPorts, name: string, answer: 'answered' | 'sh
 }
 
 const keep = async (ports: TellPorts, word: Said, zone: string): Promise<void> => {
+  if (word.each) {
+    for (const one of word.each) await keep(ports, one, zone);
+    return;
+  }
+  if (word.replaces) await ports.store.remove(`${WAITING}/${word.replaces}.json`);
   const id = word.ends ?? word.id;
   const file = `${WAITING}/${id}.json`;
   const at = new Date(word.at).toISOString();
   const before = word.ends === undefined ? null : await load<Kept | null>(ports, file, null);
   const kept: Kept = before
     ? { ...before, text: word.text, bare: word.bare, over: at }
-    : { id, at, since: moment(word.at, zone, false), text: word.text, bare: word.bare, over: word.ends === undefined ? null : at, once: true, ...(word.limit ? { limit: word.limit } : {}) };
+    : { id, at, since: moment(word.at, zone, false), text: word.text, bare: word.bare, over: word.ends === undefined ? null : at, ...(word.lasts ? {} : { once: true }), ...(word.limit ? { limit: word.limit } : {}) };
   await save(ports.store, file, kept);
 };

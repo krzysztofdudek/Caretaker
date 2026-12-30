@@ -27,6 +27,10 @@ const PROGRAMS_MOST = {
   'test/contracts/guard/start-files.test.ts': 40,
   // the guard is shell programs: each promise runs them on programs the test starts, in each shell there is
   'test/whole/guard.test.ts': 2000,
+  // the same with stand-ins, and `ssh -G` on settings of the test
+  'test/whole/guard-machines.test.ts': 200,
+  // the stand-in for `docker`, for an address of another computer
+  'test/contracts/guard/engine.test.ts': 1,
   // the installer's scripts, each time it is run by a test, with the node they call
   'test/whole/install.test.ts': 30,
   // the wrapper is a shell script: what it promises is seen only when it runs, with the commands of its jobs
