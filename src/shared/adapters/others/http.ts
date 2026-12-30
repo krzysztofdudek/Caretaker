@@ -25,7 +25,7 @@ const disk = (v: unknown) => has(v, {
   at: text,
   total: numberOrNull,
   free: numberOrNull,
-  places: each({ folder: textOrNull, kind: text, in: text, project: textOrNull, conversation: textOrNull, bytes: numberOrNull, why_not: textOrNull }),
+  places: each({ folder: textOrNull, kind: text, in: text, project: textOrNull, conversation: textOrNull, bytes: numberOrNull, why_not: textOrNull, last: (l) => l === undefined || has(l, { bytes: (b) => typeof b === 'number' && Number.isFinite(b), at: text }) }),
 });
 
 async function ask(address: string, what: 'now' | 'next'): Promise<unknown> {

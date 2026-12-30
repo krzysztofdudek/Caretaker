@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.7 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- On a Mac the guard no longer stops an agent's script from removing or moving the temporary folder that it made and set as its own `TMPDIR`, or from ending its own programs and containers after that.
+- When the computer is short of processor or memory, `caretaker --disk` now shows the last size it read of each folder, with its hour and marked as older, instead of "not known"; `--json` gives it as `last`.
+
 ## 0.5.6 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

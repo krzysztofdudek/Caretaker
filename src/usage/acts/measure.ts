@@ -1,5 +1,5 @@
 // Looks, and writes the line of a minute and the reading of the disk.
-import type { Card, DiskReading, Minute, Busiest, Run } from '../../shared/domain/forms.ts';
+import { madeSince, type Card, type DiskReading, type Minute, type Busiest, type Run } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
@@ -18,7 +18,8 @@ import type { Disk } from '../ports/disk.ts';
 import type { Queue } from '../ports/queue.ts';
 import type { Repositories } from '../ports/repositories.ts';
 import { cardsIn } from './cards.ts';
-import { hourOf, removeCards, removeOld, writeHours } from './keep.ts';
+import { hourOf, LINES_MS, removeCards, removeOld, writeHours } from './keep.ts';
+import { since } from './lines.ts';
 
 export type Measuring = {
   clock: Clock; store: Store; t3: T3; others: Others;
@@ -49,6 +50,26 @@ export function measuring(ports: Measuring) {
   /** The clocks at the line before, when it ended, and how long after its look the containers answered. */
   let before: { clocks: Clocks; at: number; late: number } | null = null;
   let diskDue = 0;
+  /** The size of each folder that a reading last read; the kept readings are gone through when one is first needed. */
+  let sizes: Map<string, { bytes: number; at: string }> | null = null;
+  const sized = (reading: DiskReading) => {
+    for (const p of reading.places ?? []) if (p.folder !== null && p.bytes !== null) sizes!.set(p.folder, { bytes: p.bytes, at: reading.at });
+  };
+  /** The reading, with the old size beside each folder that was left out because the computer is short. */
+  const withLast = async (reading: DiskReading): Promise<DiskReading> => {
+    const short = reading.places.some((p) => p.why_not === 'short');
+    if (short && !sizes) {
+      sizes = new Map();
+      for (const one of await since<DiskReading>(ports.store, 'data/disk', '')) sized(one);
+    }
+    if (sizes) sized(reading);
+    if (!short) return reading;
+    return { ...reading, places: reading.places.map((p) => {
+      const last = p.why_not === 'short' && p.folder !== null ? sizes!.get(p.folder) : undefined;
+      // a folder made since then is another one under the same name
+      return last && ports.clock.now() - Date.parse(last.at) <= LINES_MS && !madeSince(p, last.at) ? { ...p, last } : p;
+    }) };
+  };
   let free: number | null = null;
   /** The hour of the last line that was written. */
   let hour = 0;
@@ -315,10 +336,11 @@ export function measuring(ports: Measuring) {
         seconds: DISK_SECONDS,
       });
       if (reading.places.some((p) => p.why_not === 'short')) diskDue = started + DISK_AGAIN_MS;
-      const text = JSON.stringify(reading);
-      await ports.store.write('data/disk.json', text);
-      await ports.store.append(`data/disk/${reading.at.slice(0, 7)}.jsonl`, text);
-      return reading;
+      const shown = await withLast(reading);
+      await ports.store.write('data/disk.json', JSON.stringify(shown));
+      // old sizes are not kept: each is in the reading that read it
+      await ports.store.append(`data/disk/${reading.at.slice(0, 7)}.jsonl`, JSON.stringify(reading));
+      return shown;
     },
   };
 }

@@ -8,7 +8,7 @@ import { dayOf, lines, monthOf, since } from './lines.ts';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const MINUTES_MS = 2 * DAY_MS;
-const LINES_MS = 60 * DAY_MS;
+export const LINES_MS = 60 * DAY_MS;
 const CARD_MS = 30 * DAY_MS;
 
 /** The hour that a line ending at `at` lies in, by its end. */

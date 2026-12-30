@@ -81,6 +81,23 @@ In memory, not on the disk:
    1.1 GB            whose: not known, /tmp/tmp.x4Kd` });
 });
 
+// docs/design.md part 4, the second sample of the disk
+test('what takes the disk while the computer is short: the last size read, as an older one', () => {
+  const unread = (p: Place, gb: number, at: string): Place => ({ ...p, bytes: null, why_not: 'short', last: { bytes: gb * GB, at } });
+  const places = [unread(order(0), 11, '2030-05-02T13:05:00.000Z'), unread(films(0), 41.2, '2030-05-01T22:05:00.000Z'), place(null, { folder: '/home/alice/code/new', kind: 'repository', why_not: 'short' })];
+  assert.equal(ask('--disk', { ...now, disk: { ...disk, places } }).text, `Attic, the disk read at 14:05: 61 GB free of 460.
+
+    TAKES  IN A DAY  WHERE
+  41.2 GB            repository alice/films, ~/code/films: older size of 1 May 22:05, the computer is short of processor or memory
+  11.0 GB            working copy alice/films, ~/trees/films/order: “Films in order”: older size of 13:05, the computer is short of processor or memory
+not known            ~/code/new: the computer is short of processor or memory
+ 398.8 GB            in no folder that has a figure of this reading`);
+  // a place of another reason says nothing of an old size
+  assert.doesNotMatch(ask('--disk', { ...now, disk: { ...disk, places: [{ ...places[1]!, why_not: 'no time' }] } }).text, /older size/);
+  const bare = withoutNames({ ...now, disk: { ...disk, places } }).disk!.places[1]!;
+  assert.deepEqual([bare.bytes, bare.last, bare.folder], [null, { bytes: 41.2 * GB, at: '2030-05-01T22:05:00.000Z' }, null]);
+});
+
 test('the first minute, a service that does not run, and a computer that does not answer', () => {
   assert.deepEqual(ask('', { form: 1, minute: null, disk: null }, { at: Date.parse('2030-05-02T14:02:12Z') }),
     { code: 0, text: 'Nothing is measured yet. The service began at 14:02:10, and its first line comes at 14:02:20.' });

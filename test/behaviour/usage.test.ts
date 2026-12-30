@@ -5,7 +5,7 @@ import { datedStore } from '../../sim/hook.ts';
 import { openWorld, type World } from '../../sim/world.ts';
 import { busyDay } from '../../sim/worlds/busy-day.ts';
 import { typed } from '../../src/doors/command.ts';
-import type { DiskReading, Minute, Taker } from '../../src/shared/domain/forms.ts';
+import type { DiskReading, Minute, Taker, Place } from '../../src/shared/domain/forms.ts';
 import { GB } from '../../src/shared/domain/settings.ts';
 import { cardOf } from '../../src/usage/domain/cards.ts';
 import { commandOf } from '../../src/usage/domain/command.ts';
@@ -142,6 +142,49 @@ test('a free space that falls under 40 GB has the disk read at once', async () =
   assert.match((await typed(world.app, ['--disk'])).text, /14\.0 GB +\+12\.0 GB +working copy alice\/films, ~\/trees\/films\/order: “Films in order”/);
 });
 
+/** What the simulated disk holds, which the port alone does not show. */
+const simulatedDiskOf = (world: World) => (world.ports.disk as unknown as { state: { short: boolean; places: Place[] } }).state;
+
+test('while the computer is short, --disk shows the last size that was read, as an older one with its hour', async () => {
+  const world = await open();
+  await world.move({ to: '15:02' });
+  const full = await disk(world);
+  simulatedDiskOf(world).short = true;
+  await world.move({ to: '16:20' });
+  const short = await disk(world);
+  assert.ok(short.at > '2031-03-10T16:', short.at);
+  const films = short.places.find((p) => p.conversation === 'thread-films')!;
+  // the size stays unknown; the old one stands beside it, with the hour of the reading that read it
+  assert.deepEqual([films.bytes, films.why_not, films.last!.bytes], [null, 'short', 14 * GB]);
+  assert.ok(films.last!.at >= full.at && films.last!.at < '2031-03-10T16:', films.last!.at);
+  const text = (await typed(world.app, ['--disk'])).text;
+  assert.match(text, /\n +14\.0 GB +working copy alice\/films, ~\/trees\/films\/order: “Films in order”: older size of \d\d:\d\d, the computer is short of processor or memory\n/);
+  // no old size reaches what is kept for good
+  const kept = (await world.ports.store.read('data/disk/2031-03.jsonl'))!;
+  assert.doesNotMatch(kept, /"last"/);
+  // a full reading again, and nothing is old
+  simulatedDiskOf(world).short = false;
+  await world.move({ to: '16:45' });
+  assert.doesNotMatch((await typed(world.app, ['--disk'])).text, /older size/);
+});
+
+test('an old size is shown for no longer than the readings are kept', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  const [older, younger] = simulatedDiskOf(world).places;
+  const read = (at: string, place: typeof older) => store.write(`data/disk/${at.slice(0, 7)}.jsonl`, `${JSON.stringify({ at, total: null, free: null, places: [place] })}\n`);
+  // 67 days and 37 days before the day of this world
+  await read('2031-01-02T08:00:00.000Z', older);
+  await read('2031-02-01T08:00:00.000Z', younger);
+  await store.remove('data/disk/2031-03.jsonl');
+  await store.remove('data/disk.json');
+  simulatedDiskOf(world).short = true;
+  await world.move({ to: '08:05' });
+  const places = (await disk(world)).places;
+  const last = (folder: string | null) => places.find((p) => p.folder === folder)!.last?.at;
+  assert.deepEqual([last(older!.folder), last(younger!.folder)], [undefined, '2031-02-01T08:00:00.000Z']);
+});
+
 test('a computer gives out no more than it has, and the printed lines add up to the first line', async () => {
   const world = await open();
   for (const hour of ['09:35', '10:03', '11:58', '14:15']) {
@@ -209,7 +252,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.5\.6 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.5\.7 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');

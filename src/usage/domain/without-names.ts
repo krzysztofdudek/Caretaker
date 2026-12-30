@@ -16,7 +16,7 @@ export function withoutNames({ minute, disk }: Now): Now {
     },
     disk: disk && {
       at: disk.at, total: disk.total, free: disk.free,
-      places: disk.places.map((p) => ({ folder: null, kind: p.kind, in: p.in, project: null, conversation: hidden(p.conversation), bytes: p.bytes, why_not: p.why_not, born: p.born, ...p.file !== undefined && { file: p.file && { file: '', bytes: p.file.bytes } } })),
+      places: disk.places.map((p) => ({ folder: null, kind: p.kind, in: p.in, project: null, conversation: hidden(p.conversation), bytes: p.bytes, why_not: p.why_not, born: p.born, ...p.last && { last: p.last }, ...p.file !== undefined && { file: p.file && { file: '', bytes: p.file.bytes } } })),
     },
   };
 }

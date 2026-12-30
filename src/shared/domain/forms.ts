@@ -52,6 +52,8 @@ export type Place = {
   born: number | null;
   /** The largest file over 100 MB that came since the reading before; a reading of an earlier version names none. */
   file?: { file: string; bytes: number } | null;
+  /** Of a folder left out because the computer is short: what a reading last read of it, and when. Only ever shown. */
+  last?: { bytes: number; at: string };
 };
 
 /** Whether a place that an earlier reading did not have was made since then, and so grew from nothing. */

@@ -74,6 +74,8 @@ const alive = (number: number) => reached(number, 0);
 const startOf = (number: number) =>
   Date.parse(`${execFileSync('ps', ['-o', 'lstart=', '-p', String(number)], { env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', TZ: 'UTC0' }, encoding: 'utf8' }).trim()} UTC`) / 1000;
 /** Programs that the guard finds before the system's own; in them `PATH` is the system's. */
+/** A read-only sandbox as `mktemp` meets it: no temporary folder can be written to, and on Linux /dev/shm still can. */
+const SANDBOX = `case "$2" in /dev/shm/*) exec mktemp "$@" ;; esac; exit 1`;
 function standIns(c: ReturnType<typeof computer>, programs: Record<string, string>) {
   const stand = join(c.top, 'stand'), judge = join(c.guard, 'judge.sh');
   mkdirSync(stand);
@@ -250,6 +252,82 @@ test('a HOME in a temporary folder is made up: it goes with what is around it, a
     // nothing is offered that would take the account's home along
     if (path !== '/tmp') assert.doesNotMatch(ran.stderr, /give your person/, path);
   }
+});
+
+test('a TMPDIR of a program\'s own inside a temporary folder of the system is not shared because of it', async (t) => {
+  const c = computer(t);
+  const account = join(c.top, 'account');
+  mkdirSync(account);
+  // on a Mac the system itself names the account's folders; elsewhere a stand-in does, so that the rule of a Mac is tried
+  const more: Record<string, string> = process.platform === 'darwin' ? {} : { CARETAKER_GUARD_SYSTEM: 'Darwin' };
+  if (process.platform !== 'darwin') standIns(c, { getconf: `echo '${account}/'` });
+  for (const shell of SHELLS) {
+    for (const command of [
+      `work="$(mktemp -d "$TMPDIR/image-build.XXXXXX")"; export TMPDIR="$work"; rm -rf "$work"; [ ! -e "$work" ]`,
+      `bash -c 'w=$(mktemp -d); echo "$w"; export TMPDIR=$w; rm -rf "$w"; [ ! -e "$w" ]'`,
+      `work="$(mktemp -d "$TMPDIR/build.XXXXXX")"; export TMPDIR="$work"; inner="$(mktemp -d "$TMPDIR/layer.XXXXXX")"; rm -rf "$inner" && mv "$work" "$work.done" && rm -rf "$work.done"`,
+    ]) {
+      const ran = await c.run(command, { shell, more });
+      // on a Mac `mktemp -d` makes it in the account's folder, so what a refusal left there goes here
+      if (ran.stdout.trim()) rmSync(ran.stdout.trim(), { recursive: true, force: true });
+      assert.deepEqual([ran.stderr, ran.code], ['', 0], `${shell}: ${command}`);
+    }
+  }
+});
+
+test('a script that removed its own TMPDIR, or left one that cannot be written to, still ends its own programs and containers', async (t) => {
+  const c = computer(t);
+  const stand = join(c.top, 'docker-stand');
+  mkdirSync(stand);
+  writeFileSync(join(stand, 'docker'), `#!/bin/sh
+case "$*" in
+  inspect*) printf '%s\\t/mine\\t${ME}\\t\\t\\n' aaa ;;
+  version*) echo 1 ;;
+  'context show') echo default ;;
+  *) echo "did: $*" ;;
+esac
+`, { mode: 0o755 });
+  const shut = join(c.top, 'shut');
+  mkdirSync(shut, { mode: 0o500 });
+  for (const before of [`work="$(mktemp -d "$TMPDIR/build.XXXXXX")"; export TMPDIR="$work"; rm -rf "$work"`, `export TMPDIR='${shut}'`]) {
+    const own = await c.waits(mine), other = await c.waits(theirs);
+    const ran = await c.run(`${before}\nkill ${own} && docker stop mine\nkill ${other}; echo $?`, { more: { PATH: `${stand}:/usr/bin:/bin` } });
+    assert.equal(ran.stdout, 'did: stop mine\n1\n', ran.stderr);
+    assert.match(ran.stderr, /^Caretaker: nothing was ended\. .*another conversation/, before);
+  }
+});
+
+test('the temporary folders of the account stay shared, however TMPDIR is set, and so does one outside the system\'s', async (t) => {
+  const c = computer(t, undefined, { persons: true });
+  const mac = process.platform === 'darwin';
+  const more: Record<string, string> = mac ? {} : { CARETAKER_GUARD_SYSTEM: 'Darwin' };
+  const given = (name: string) => (mac ? execFileSync('/usr/bin/getconf', [name], { encoding: 'utf8' }).trim().replace(/\/$/, '') : join(c.top, 'account', name));
+  const account = given('DARWIN_USER_TEMP_DIR'), cache = given('DARWIN_USER_CACHE_DIR');
+  if (!mac) {
+    for (const folder of [account, cache]) mkdirSync(folder, { recursive: true });
+    standIns(c, { getconf: `echo '${join(c.top, 'account')}'/"$1/"` });
+  }
+  const within = mac ? c.env.TMPDIR : join(account, 'own');
+  mkdirSync(within, { recursive: true });
+  const outside = join(c.beside, 'scratch', 'own');
+  mkdirSync(outside, { recursive: true });
+  // only judged, never run: `judge.sh` removes nothing
+  const judged = async (path: string, tmp: string | null, verb = 'rm -rf') => {
+    const ran = await c.run(`${tmp === null ? 'unset TMPDIR' : `export TMPDIR='${tmp}'`}; /bin/sh '${c.guard}/judge.sh' ${verb} '${path}'${verb === 'mv' ? ' elsewhere' : ''}; echo $?`, { more });
+    return [ran.stdout, ran.stderr] as const;
+  };
+  for (const tmp of [mac ? `${account}/` : account, null, within]) {
+    for (const path of [account, cache, join(account, '..')]) {
+      for (const verb of ['rm -rf', 'mv']) assert.equal((await judged(path, tmp, verb))[0], '3\n', `${verb} ${path} with TMPDIR ${tmp}`);
+    }
+  }
+  // a person may have set it for the whole account
+  for (const path of [outside, join(outside, '..')]) assert.match((await judged(path, outside))[1], /is shared: /, path);
+  assert.equal((await judged(within, within))[0], '0\n');
+  // a Mac that gives no answer: what TMPDIR names stays shared
+  if (mac) standIns(c, { getconf: 'exit 1' });
+  else writeFileSync(join(c.top, 'stand', 'getconf'), '#!/bin/sh\nexit 1\n');
+  assert.equal((await judged(within, within))[0], '3\n');
 });
 
 test('the main folder of a repository with linked copies, and what holds one, is found on the spot', async (t) => {
@@ -443,6 +521,7 @@ test('without room for its own files the guard works without them or refuses', a
   mkdirSync(join(c.home, '.claude'));
   const other = await c.waits(theirs);
   for (const full of [`trap '' XFSZ; ulimit -f 0; `, 'export TMPDIR=/nonexistent; ']) {
+    if (full.includes('TMPDIR')) standIns(c, { mktemp: SANDBOX });
     for (const words of [`rm -rf "$HOME/.claude"`, `mv "$HOME/.claude" elsewhere`]) {
       assert.match((await c.run(`${full}/bin/sh '${c.guard}/judge.sh' ${words}; echo $?`)).stdout, /3\n$/, full + words);
     }
@@ -726,6 +805,7 @@ test('where nothing can be written, one\'s own programs are still told from othe
   if (process.getuid!() === 0) return;
   const c = computer(t);
   const own = await c.waits(mine), other = await c.waits(theirs);
+  standIns(c, { mktemp: SANDBOX });
   chmodSync(c.data, 0o500);
   const more = { TMPDIR: '/nonexistent' };
   const [refused, ended] = await (async () => [await c.run(`kill ${other}; echo $?`, { more }), await c.run(`kill ${own}; echo $?`, { more })] as const)()

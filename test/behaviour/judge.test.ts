@@ -191,3 +191,14 @@ test('without names there is no title, project or program, and other people’s 
   const long = day().run(11, { cpu: 6, title: `a\nb\u0007${'x'.repeat(200)}` }).said()[0]!;
   assert.ok(long.includes(`“a b ${'x'.repeat(116)}”`));
 });
+
+test('disk: a size of an earlier reading, shown beside one that is not known, is no matter and no word', () => {
+  const d = day();
+  d.disk = reading(30, 1);
+  d.run(1, { free: 30 });
+  const short = reading(30, null);
+  short.places[0] = { ...short.places[0]!, why_not: 'short', last: { bytes: 20 * GB, at: '2031-03-09T09:00:00.000Z' } };
+  d.disk = short;
+  d.run(30, { free: 30 });
+  assert.deepEqual([d.notes.length, d.words.length], [0, 0]);
+});

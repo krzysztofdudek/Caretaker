@@ -68,11 +68,20 @@ refuse() {
 }
 
 _caretaker_work=
-# without room for a file of its own the caller refuses. A read-only sandbox of Codex leaves no temporary folder, and on
-# Linux /dev/shm alone
+# A script may have removed the folder that its TMPDIR names, so the account's own and /tmp are tried next. A read-only
+# sandbox of Codex leaves no temporary folder, and on Linux /dev/shm alone. Without any the caller refuses.
+work_in() { mktemp -d "${1%/}/caretaker-judge.XXXXXX" 2>/dev/null; }
+
+other_work() {
+  if [ $_caretaker_mac = 1 ]; then
+    _caretaker_found=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) && [ -n "$_caretaker_found" ] && work_in "$_caretaker_found" && return 0
+  fi
+  work_in /tmp || work_in /dev/shm
+}
+
 start_work() {
   [ -n "$_caretaker_work" ] && return 0
-  _caretaker_work=$(mktemp -d "${TMPDIR:-/tmp}/caretaker-judge.XXXXXX" 2>/dev/null || mktemp -d /dev/shm/caretaker-judge.XXXXXX 2>/dev/null) || { _caretaker_work=; return 1; }
+  _caretaker_work=$(work_in "${TMPDIR:-/tmp}" || other_work) || { _caretaker_work=; return 1; }
   trap '/bin/rm -rf "$_caretaker_work"' EXIT
   trap 'exit 2' HUP INT TERM
   mkfifo "$_caretaker_work/limit" 2>/dev/null
@@ -558,11 +567,25 @@ always_shared() {
     done
   fi
   for _caretaker_f in /tmp /var/tmp /private/tmp /private/var/tmp; do printf '%s\teverything keeps temporary files in it\n' "$_caretaker_f"; done
-  if [ $_caretaker_mac = 1 ]; then
-    for _caretaker_f in "${TMPDIR:-}" "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" "$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null)"; do
-      [ -n "$_caretaker_f" ] && _caretaker_found=$(real "$_caretaker_f") && printf '%s\tit is a temporary folder of the account\n' "$_caretaker_found"
-    done
+  [ $_caretaker_mac = 0 ] || account_temporary
+}
+
+# The folders that the system gives the account on a Mac, and what TMPDIR names unless it lies inside one of those or of
+# the system's own: there a program set it for itself. Without both answers it counts as the account's.
+account_temporary() {
+  _caretaker_temp_= _caretaker_cache_=
+  _caretaker_found=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) && [ -n "$_caretaker_found" ] && _caretaker_temp_=$(real "$_caretaker_found")
+  _caretaker_found=$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null) && [ -n "$_caretaker_found" ] && _caretaker_cache_=$(real "$_caretaker_found")
+  for _caretaker_f in "$_caretaker_temp_" "$_caretaker_cache_"; do
+    [ -z "$_caretaker_f" ] || printf '%s\tit is a temporary folder of the account\n' "$_caretaker_f"
+  done
+  [ -n "${TMPDIR:-}" ] && _caretaker_found=$(real "$TMPDIR") || return 0
+  if [ -n "$_caretaker_temp_" ] && [ -n "$_caretaker_cache_" ]; then
+    case $_caretaker_found in
+      /tmp/?* | /private/tmp/?* | /var/tmp/?* | /private/var/tmp/?* | "$_caretaker_temp_"/?* | "$_caretaker_cache_"/?*) return 0 ;;
+    esac
   fi
+  printf '%s\tit is a temporary folder of the account\n' "$_caretaker_found"
 }
 
 # Whether an entry directly in Claude Code's folder for temporary files is nobody's scratch. A project's folder there is

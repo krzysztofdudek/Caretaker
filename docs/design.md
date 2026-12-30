@@ -121,6 +121,21 @@ In memory, not on the disk:
 
 "In a day" compares with the reading closest to a day ago; a folder that was made since then grew from nothing. One that is only read for the first time has a size and no growth: its cell stays empty, and it is in no matter and no word about the disk, until there are two readings of it. While no reading is at least 12 hours old, that column is left out. What takes under 0.5 GB and grew by less than that is folded into one line, "143 smaller ones"; a figure that is not known never is. The reason for a missing figure stands behind it: "no time", "the computer is short of processor or memory", "not allowed", "no python3", "Docker does not answer". The last sum is then called "in no folder that has a figure".
 
+**While the computer is short** of processor or memory, a reading leaves the folders out, and it is tried again after 10 minutes. `--disk` then shows of each the last size that was read, says that it is older, and names its hour, with the day when that is another one:
+
+```
+$ caretaker --disk
+Attic, the disk read at 14:05: 61 GB free of 460.
+
+    TAKES  IN A DAY  WHERE
+  41.2 GB            repository alice/films, ~/code/films: older size of 1 May 22:05, the computer is short of processor or memory
+  11.0 GB            working copy alice/films, ~/trees/films/order: “Films in order”: older size of 13:05, the computer is short of processor or memory
+not known            ~/code/new: the computer is short of processor or memory
+ 398.8 GB            in no folder that has a figure of this reading
+```
+
+An old size is only shown, and orders the list. It is no part of any sum, growth, matter or word, so what is shown need not add up to what the disk holds. It is shown for 60 days at most, as long as a reading is kept, and not for a folder that was made since. A folder that no reading ever read stays "not known". Containers and Docker's own counts are not asked while the computer is short, so they have no line then.
+
 **The first minute.** The first line comes 10 seconds after the start, and the first reading of the disk within a minute. Until then:
 
 ```
@@ -142,7 +157,7 @@ Attic, the minute to 11:07: …
 
 ```
 $ caretaker check
-Caretaker 0.5.6 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.7 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -278,7 +293,7 @@ Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as
 
 A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. The last three are Docker's own count and are in no sum. `file` is the largest file over 100 MB that came since the reading before: `{"file":"~/…/take-2.mov","bytes":…}` or `null`. A file named in `folders`, such as the disk of a virtual machine, counts by its own record and is not opened.
 
-`data/disk.json` is the last reading and `data/disk/<month>.jsonl` all of them:
+`data/disk.json` is the last reading and `data/disk/<month>.jsonl` all of them. A place that `data/disk.json` and `--json` leave without bytes because the computer is short has `"last":{"bytes":…,"at":"…"}` when a kept reading read it; `bytes` stays `null`. The monthly files have no `last`:
 
 ```
 {"at":"…","total":493921239040,"free":65498251264,"places":[{"folder":"/home/alice/code/films","kind":"repository",
@@ -293,8 +308,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.5.6 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.5.6 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.5.7 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.5.7 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

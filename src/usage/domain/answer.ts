@@ -206,7 +206,7 @@ const REASONS: Record<WhyNot, string> = {
 
 const OF_DOCKER: Where[] = ['images', 'volumes', 'build cache'];
 
-type Row = { bytes: number | null; where: string; why: WhyNot | null; keys: string[]; place?: Place };
+type Row = { bytes: number | null; where: string; why: WhyNot | null; keys: string[]; place?: Place; old?: Place['last'] };
 
 /** The places of one kind of memory, the containers of a project in one line. */
 function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
@@ -230,16 +230,19 @@ function rowsOf(places: Place[], titles: Map<string, string>): Row[] {
       continue;
     }
     const folder = p.folder === null ? 'containers' : short(p.folder);
+    const old = p.bytes === null && p.why_not === 'short' ? p.last : undefined;
     let where: string;
-    if (p.bytes === null) where = folder;
+    if (p.bytes === null && !old) where = folder;
     else if (p.in === 'memory') {
       where = p.kind === 'scratch' && title !== null ? `scratch of ${title}, ${folder}`
         : p.conversation === null && (p.kind === 'scratch' || p.kind === 'other') ? `whose: not known, ${folder}`
           : `${p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
     } else where = `${p.kind === 'other' ? 'folder' : p.kind}${project}, ${folder}${title === null ? '' : `: ${title}`}`;
-    rows.push({ bytes: p.bytes, where, why: p.why_not, keys: [key], place: p });
+    rows.push({ bytes: p.bytes, where, why: p.why_not, keys: [key], place: p, old });
   }
-  return rows.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1));
+  // for the order alone, an old size counts as a size
+  const size = (row: Row) => row.bytes ?? row.old?.bytes ?? -1;
+  return rows.sort((a, b) => size(b) - size(a));
 }
 
 function diskText(disk: DiskReading, minute: Minute | null, about: About, name: string): string[] {
@@ -258,9 +261,15 @@ function diskText(disk: DiskReading, minute: Minute | null, about: About, name: 
     const by = grown(row);
     return by === null ? '' : `${by < -0.05 * GB ? '-' : '+'}${Math.abs(by / GB).toFixed(1)} GB`;
   };
+  // the hour of an old size, with its day when that is not the day of this reading
+  const day = (at: string) => new Intl.DateTimeFormat('en-GB', { timeZone: about.zone, day: 'numeric', month: 'short' }).format(new Date(at));
+  const when = (at: string) => `${day(at) === day(disk.at) ? '' : `${day(at)} `}${clock(at, about.zone)}`;
+  const why = (row: Row) => REASONS[row.why!] ?? line(String(row.why));
+  const said = (row: Row) => (row.old ? `${row.where}: older size of ${when(row.old.at)}, ${why(row)}`
+    : row.bytes === null ? `${row.where}: ${why(row)}` : row.where);
   const folded = (all: Row[], grew: (row: Row) => number | null, cell: (row: Row) => string) => {
     const small = all.filter((r) => r.bytes !== null && r.bytes < FOLDED_UNDER && (grew(r) ?? 0) < FOLDED_UNDER);
-    const rows = all.filter((r) => !small.includes(r)).map((r) => [inGb(r.bytes), cell(r), r.bytes === null ? `${r.where}: ${REASONS[r.why!] ?? line(String(r.why))}` : r.where]);
+    const rows = all.filter((r) => !small.includes(r)).map((r) => [inGb(r.bytes ?? r.old?.bytes ?? null), cell(r), said(r)]);
     if (small.length) rows.push([inGb(sum(small.map((r) => r.bytes))), '', `${small.length} smaller ${small.length === 1 ? 'one' : 'ones'}`]);
     return rows;
   };
@@ -268,7 +277,8 @@ function diskText(disk: DiskReading, minute: Minute | null, about: About, name: 
   // Docker counts what images share once for each, so its figures are in no sum
   const known = onDisk.reduce((so, r) => so + (OF_DOCKER.some((kind) => r.keys[0]!.startsWith(`${kind}\n`)) ? 0 : r.bytes ?? 0), 0);
   const rest = disk.total === null || disk.free === null ? null : disk.total - disk.free - known;
-  rows.push([inGb(rest === null || rest < 0 ? null : rest), '', onDisk.some((r) => r.bytes === null) ? 'in no folder that has a figure' : 'in no folder that Caretaker knows']);
+  rows.push([inGb(rest === null || rest < 0 ? null : rest), '', onDisk.some((r) => r.old) ? 'in no folder that has a figure of this reading'
+    : onDisk.some((r) => r.bytes === null) ? 'in no folder that has a figure' : 'in no folder that Caretaker knows']);
   const memory = folded(rowsOf(disk.places.filter((p) => p.in === 'memory'), titles), () => null, () => '');
   // both lists share their columns
   const all = table(['TAKES', dayAgo ? 'IN A DAY' : '', 'WHERE'], [...rows, ...memory], [9, 8]);
