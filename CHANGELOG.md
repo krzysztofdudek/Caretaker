@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.9 (2026-12-30)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- On a day when Caretaker removed many things from the disk, its own program could take more than its 4 % of a core. Each removal now costs it about half as much, and its ordinary minutes no longer cost more as the day goes on.
+
 ## 0.5.8 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

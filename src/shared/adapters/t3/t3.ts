@@ -87,11 +87,11 @@ export function realT3(home = homedir(), now?: () => number): T3 {
   });
 
   /** Several questions over one opening of the database. */
-  async function asking<T>(questions: (one: (sql: string, ...values: (string | number)[]) => Row | undefined, all: (sql: string) => Row[]) => T): Promise<T> {
+  async function asking<T>(questions: (one: (sql: string, ...values: (string | number)[]) => Row | undefined, all: (sql: string, ...values: string[]) => Row[]) => T): Promise<T> {
     const { DatabaseSync } = await import('node:sqlite');
     const open = new DatabaseSync(database(home), { readOnly: true, timeout: 5000 });
     try {
-      return questions((sql, ...values) => open.prepare(sql).get(...values), (sql) => open.prepare(sql).all());
+      return questions((sql, ...values) => open.prepare(sql).get(...values), (sql, ...values) => open.prepare(sql).all(...values));
     } finally { open.close(); }
   }
 
@@ -216,14 +216,16 @@ export function realT3(home = homedir(), now?: () => number): T3 {
       if (!now) throw new Error('T3 was made without the time, and cannot say what was closed within the day');
       try {
         const since = new Date(now() - DAY_MS).toISOString();
-        const open = `(${CLOSED} IS NULL OR ${CLOSED} > ?)`;
-        // a thread without a worktree of its own works in its project's folder
-        const folders = await rows(`SELECT DISTINCT coalesce(nullif(json_extract(t.payload_json, '$.worktreePath'), ''), p.workspace_root) AS folder
-          FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p ON p.project_id = t.project_id WHERE ${open}`, since);
-        const sessions = await rows(`SELECT DISTINCT json_extract(s.payload_json, '$.nativeThreadRef.nativeId') AS session
-          FROM orchestration_v2_projection_provider_threads s JOIN orchestration_v2_projection_threads t ON t.thread_id = s.thread_id WHERE ${open}`, since);
-        const texts = (found: Record<string, unknown>[], key: string) => found.map((row) => row[key]).filter((value): value is string => typeof value === 'string' && value !== '');
-        return { folders: texts(folders, 'folder'), sessions: texts(sessions, 'session') };
+        const texts = (found: Row[], key: string) => [...new Set(found.map((row) => row[key]).filter((value): value is string => typeof value === 'string' && value !== ''))];
+        return await asking((_, all) => {
+          // every thread there ever was is read for this, before each removal: once, and not again for each of its sessions
+          // a thread without a worktree of its own works in its project's folder
+          const threads = all(`SELECT t.thread_id AS id, coalesce(nullif(json_extract(t.payload_json, '$.worktreePath'), ''), p.workspace_root) AS folder
+            FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p ON p.project_id = t.project_id WHERE ${CLOSED} IS NULL OR ${CLOSED} > ?`, since);
+          const sessions = all(`SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS session FROM orchestration_v2_projection_provider_threads
+            WHERE thread_id IN (SELECT value FROM json_each(?))`, JSON.stringify(threads.map((row) => row.id)));
+          return { folders: texts(threads, 'folder'), sessions: texts(sessions, 'session') };
+        });
       } catch {
         // whatever keeps the database from being read, what is open is not known
         return null;

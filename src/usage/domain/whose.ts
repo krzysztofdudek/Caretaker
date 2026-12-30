@@ -37,19 +37,32 @@ const sessionsOf = (p: Program) => SESSIONS.flatMap(([mark, agent]) => (p.marks?
 /** What a program was last found to be, so that it keeps it: by `programKey`. */
 export type Remembered = Map<string, Owner>;
 
+type Sorted = { byProgram: Map<number, Card[]>; bySession: Map<string, Card> };
+/** By the list itself: it is the same one until a card came or went, and hundreds of cards stand in it at each look. */
+const sorted = new WeakMap<Card[], Sorted>();
+function sortedOf(cards: Card[]): Sorted {
+  const before = sorted.get(cards);
+  if (before) return before;
+  const byProgram = new Map<number, Card[]>();
+  for (const card of cards.toSorted((a, b) => b.at - a.at)) (byProgram.get(card.program) ?? byProgram.set(card.program, []).get(card.program)!).push(card);
+  const one = { byProgram, bySession: new Map(cards.map((c) => [c.session, c])) };
+  sorted.set(cards, one);
+  return one;
+}
+
 export function owners(programs: Program[], cards: Card[], remembered: Remembered = new Map()): Map<number, Owner | null> {
   const byNumber = new Map(programs.map((p) => [p.number, p]));
   const children = new Map<number, Program[]>();
   for (const p of programs) if (p.parent !== p.number) (children.get(p.parent) ?? children.set(p.parent, []).get(p.parent)!).push(p);
-  const newest = [...cards].sort((a, b) => b.at - a.at);
-  const bySession = new Map(cards.map((c) => [c.session, c]));
+  // of each program the newest card first
+  const { byProgram, bySession } = sortedOf(cards);
 
   const chain = (p: Program): Program[] => {
     const up = [p];
     for (let q = byNumber.get(startedBy(p)); q && !up.includes(q); q = byNumber.get(startedBy(q))) up.push(q);
     return up;
   };
-  const cardsOf = (p: Program) => newest.filter((c) => c.program === p.number && Math.abs(c.started - p.started) <= 2);
+  const cardsOf = (p: Program) => (byProgram.get(p.number) ?? []).filter((c) => Math.abs(c.started - p.started) <= 2);
   /** The card of an agent's program. Where one program may hold several sessions, several name none. */
   const cardFor = (p: Program, agent: Agent): Card | null => {
     const found = cardsOf(p);

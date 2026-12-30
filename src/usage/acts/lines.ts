@@ -35,9 +35,26 @@ export async function since<T>(store: Store, folder: string, from: string): Prom
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
 
+/** Of each store the day that was read last: how far, and the last line that could be read. */
+const reached = new WeakMap<Store, { day: string; next: number; last: Minute | null }>();
+
+/** The newest line. A day grows to megabytes and is asked for several times a minute, so only what came since is read. */
 export async function lastMinute(store: Store, at: number): Promise<Minute | null> {
   const day = (await store.list('data/minutes')).filter((name) => name <= `${dayOf(at)}.jsonl`).at(-1);
-  return day === undefined ? null : lastLine<Minute>(await store.read(`data/minutes/${day}`));
+  if (day === undefined) return null;
+  const before = reached.get(store);
+  let { next, last } = before?.day === day ? before : { next: 0, last: null };
+  for (;;) {
+    const part = await store.readFrom(`data/minutes/${day}`, next);
+    if (!part) return null;
+    // a file that became shorter is another one, and is read from its beginning
+    if (part.next < next) last = null;
+    last = lastLine<Minute>(part.text) ?? last;
+    if (part.next === next) break;
+    next = part.next;
+  }
+  reached.set(store, { day, next, last });
+  return last;
 }
 
 export const lastDisk = async (store: Store): Promise<DiskReading | null> => lines<DiskReading>(await store.read('data/disk.json'))[0] ?? null;

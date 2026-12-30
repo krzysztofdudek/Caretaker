@@ -154,7 +154,8 @@ export function makeApp(given: Ports, zone: string): App {
   /** Looks at the jobs and tells about the computer itself. `seconds`: measured since the last such look. */
   const aboutComputer = async (minute: Minute | null, seconds: number, settings: Settings): Promise<void> => {
     const disk = await lastDisk(ports.store);
-    const broken = await jobTroubles(ports, ports.clock.now(), seconds, settings);
+    const newest = minute ?? await lastMinute(ports.store, ports.clock.now());
+    const broken = await jobTroubles(ports, ports.clock.now(), seconds, settings, { free: newest?.computer.disk_free ?? null, computer: newest?.computer.name ?? null });
     // only the word about a full disk says it, so it is read only then
     const full = minute !== null && minute.computer.disk_free !== null && minute.computer.disk_free < settings.limits.disk_free_gb * GB;
     if (minute) await tellComputer(ports, broken, { ...minute, seconds }, disk, full && settings.tidy.list ? await freeing(ports) : null, settings, zone);

@@ -134,7 +134,8 @@ if (verb === 'list') {
 }
 `;
 
-function invented(t: TestContext): Fixture {
+/** `closed`: so many more threads that were closed long ago. */
+function invented(t: TestContext, closed = 0): Fixture {
   const home = mkdtempSync(join(tmpdir(), 'caretaker-t3-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, '.t3', 'userdata'), { recursive: true });
@@ -165,6 +166,15 @@ function invented(t: TestContext): Fixture {
         delegatedFrom: one.id === 't-over' ? { threadId: 't-old' } : undefined,
         limitRecovery: one.id === 't-just' ? { runId: 'r-just', autoResume: true, snooze: true } : undefined }));
     for (const session of one.sessions ?? []) db.prepare('INSERT INTO orchestration_v2_projection_provider_threads (thread_id, payload_json) VALUES (?, ?)').run(one.id, JSON.stringify({ nativeThreadRef: { nativeId: session } }));
+  }
+  if (closed) {
+    db.exec('CREATE UNIQUE INDEX threads_by_id ON orchestration_v2_projection_threads(thread_id)');
+    db.exec('BEGIN');
+    for (let i = 0; i < closed; i++) {
+      db.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, ?, NULL)').run(`t-gone-${i}`, 'p-1', 'Gone', JSON.stringify({ settledAt: new Date(0).toISOString(), said: 'x'.repeat(3000) }));
+      db.prepare('INSERT INTO orchestration_v2_projection_provider_threads (thread_id, payload_json) VALUES (?, ?)').run(`t-gone-${i}`, JSON.stringify({ nativeThreadRef: { nativeId: `s-gone-${i}` } }));
+    }
+    db.exec('COMMIT');
   }
   const run = (id: string, conversation: string, ordinal: number, status: string, instance: string, more: object = {}) =>
     db.prepare('INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?, ?)').run(id, conversation, ordinal, status, instance, JSON.stringify(more));
@@ -202,6 +212,20 @@ function invented(t: TestContext): Fixture {
 
 contract('simulated', 't3', () => simulated(), suite);
 contract('real', 't3', (t) => invented(t), suite);
+
+test('real t3: what is open is found by reading each thread once, however many there ever were', async (t) => {
+  // only Linux tells how much a program has read
+  if (process.platform !== 'linux') return;
+  const { port } = invented(t, 3000);
+  const bytes = () => Number(/^rchar: (\d+)/m.exec(readFileSync('/proc/self/io', 'utf8'))![1]);
+  const before = bytes();
+  const open = await port.open();
+  const read = bytes() - before;
+  assert.ok(open && open !== 'no T3');
+  assert.deepEqual(open.sessions.toSorted(), ['s-cuts', 's-desk', 's-desk-2']);
+  // 3,000 closed threads of 3 KB, each with a session
+  assert.ok(read > 9e6 && read < 9e6 * 1.7, `${read} bytes`);
+});
 
 // The T3 of this computer, only read: a message would wake an agent.
 contract('real', 't3', () => realT3(), (it: Case<T3>) => {

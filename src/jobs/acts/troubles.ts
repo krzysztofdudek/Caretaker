@@ -40,7 +40,7 @@ function oldest(now: number): string {
 }
 
 /** The free bytes of the disk in the newest line that the service wrote. */
-async function diskFree(store: Store): Promise<{ free: number | null; computer: string | null }> {
+async function diskFree(store: Store): Promise<Computer> {
   const day = (await store.list('data/minutes')).at(-1);
   const line = day === undefined ? undefined : (await store.read(`data/minutes/${day}`))?.trim().split('\n').at(-1);
   if (!line) return { free: null, computer: null };
@@ -83,8 +83,11 @@ export async function logged(ports: Pick<JobPorts, 'clock' | 'store'>): Promise<
   return { read, came };
 }
 
-/** Looks at the log and at the system, and judges; it writes nothing. */
-export async function look(ports: JobPorts, awake: number, settings: Settings) {
+/** What a job needs to know of the computer: `free` bytes of its disk, and its name. */
+export type Computer = { free: number | null; computer: string | null };
+
+/** Looks at the log and at the system, and judges; it writes nothing. `known`: of the newest line, where the caller holds it. */
+export async function look(ports: JobPorts, awake: number, settings: Settings, known?: Computer) {
   const { store, timers } = ports;
   // when the service last looked: only its looks are written
   const { at: looked = null } = await load<Memory>(ports, MEMORY, newMemory());
@@ -95,7 +98,7 @@ export async function look(ports: JobPorts, awake: number, settings: Settings) {
   const jobs = new Set(lines.map((line) => line.job));
   const open = [...jobs].flatMap((job) => runsOf(lines.filter((line) => line.job === job)).flatMap((run) => (run.result === 'not known' && run.run ? [run.run] : [])));
   const alive = open.length ? await timers.alive(open) : [];
-  const computer = await diskFree(store);
+  const computer = known ?? await diskFree(store);
   const judged = judge(await load<Memory>(ports, MEMORY, newMemory()), await load<Off>(ports, OFF, nothingOff()),
     { now, awake, settings, units, lines, alive, diskFree: computer.free });
   const unasked = (['systemd', 'launchd', 'cron'] as Source[]).filter((source) => units[source] === null);
@@ -112,7 +115,7 @@ export async function unasked(ports: Pick<JobPorts, 'clock' | 'store'>, zone: st
 }
 
 /** All that is in trouble now. `awake`: the seconds measured since the minute before. */
-export async function troubles(ports: JobPorts, now: number, awake: number, settings: Settings): Promise<Broken[]> {
+export async function troubles(ports: JobPorts, now: number, awake: number, settings: Settings, known?: Computer): Promise<Broken[]> {
   const { store } = ports;
   for (const name of await store.list(FOLDER)) {
     const month = LINES.exec(name)?.[1];
@@ -121,7 +124,7 @@ export async function troubles(ports: JobPorts, now: number, awake: number, sett
   // switched off, the wrapper goes on writing and nobody looks
   if (!settings.jobs.watch) return [];
   const before = await load<Off>(ports, OFF, nothingOff());
-  const seen = await look(ports, awake, settings);
+  const seen = await look(ports, awake, settings, known);
   if (seen.came) await store.write(READ, JSON.stringify(seen.read));
   await store.write(MEMORY, JSON.stringify(seen.memory));
   if (JSON.stringify(before) !== JSON.stringify(seen.off)) await store.write(OFF, JSON.stringify(seen.off));

@@ -171,6 +171,8 @@ export type World = {
   app: App;
   pace: Pace;
   ports: Ports;
+  /** How many bytes the app has read, by the file of the store. */
+  read: Map<string, number>;
   queue: ReturnType<typeof simulatedQueue>;
   /** The groups and their ceilings. */
   ceilings: ReturnType<typeof simulatedCeilings>;
@@ -206,6 +208,7 @@ function lstart(seconds: number): string {
 export async function openWorld({ description, seed = 1, firstDay = '2031-03-10', real = {} }: WorldAsk): Promise<World> {
   const start = at(firstDay, START);
   const clock = simulatedClock(start);
+  const read = new Map<string, number>();
   const pace = makePace();
   const store = datedStore(() => clock.now(), pace);
   const t3 = simulatedT3(() => clock.now());
@@ -457,7 +460,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   let kill = () => {};
   let app!: App;
   async function serve(): Promise<void> {
-    const life = lifeOf(ports);
+    const life = lifeOf(ports, read);
     kill = life.kill;
     app = makeApp(life.ports, ZONE);
     const first = clock.asked();
@@ -624,6 +627,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     get app() { return app; },
     pace,
     ports,
+    read,
     ceilings,
     queue,
     time: () => hourOf(clock.now()),
@@ -633,8 +637,14 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   };
 }
 
+/** Adds the bytes of a text, or of a part of a file, that the store gave back. */
+function count(read: Map<string, number>, name: string, value: unknown): void {
+  const text = typeof value === 'string' ? value : (value as { text?: unknown } | null | undefined)?.text;
+  if (typeof text === 'string') read.set(name, (read.get(name) ?? 0) + Buffer.byteLength(text));
+}
+
 /** The ports of one life of the service: after its end nothing it began is done, and nothing answers it. */
-function lifeOf(ports: Ports): { ports: Ports; kill(): void } {
+function lifeOf(ports: Ports, read: Map<string, number>): { ports: Ports; kill(): void } {
   let dead = false;
   const never = new Promise<never>(() => {});
   const ofPort = <T extends object>(port: keyof Ports): T => new Proxy({} as T, {
@@ -645,7 +655,10 @@ function lifeOf(ports: Ports): { ports: Ports; kill(): void } {
       return (...args: unknown[]) => {
         if (dead) return never;
         const result = (member() as (...all: unknown[]) => unknown)(...args);
-        return result instanceof Promise ? result.then((value) => (dead ? never : value)) : result;
+        return result instanceof Promise ? result.then((value) => {
+          if (port === 'store') count(read, String(args[0]), value);
+          return dead ? never : value;
+        }) : result;
       };
     },
   });

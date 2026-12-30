@@ -1,6 +1,7 @@
 // The records of Claude Code and Codex, in the person's home folder.
 import { execFile } from 'node:child_process';
-import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { readdirSync, statSync } from 'node:fs';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Answer, Session, Sessions } from '../../ports/sessions.ts';
 
@@ -177,17 +178,17 @@ export function localSessions({ home, now, cards = async () => [], proc = '/proc
     return answers;
   }
 
-  /** The files under a folder, so many folders down; [] where it is not there. */
-  async function files(folder: string, depth: number): Promise<string[]> {
+  /** The files under a folder, so many folders down; [] where it is not there. In one go, as hundreds of folders lie there. */
+  function files(folder: string, depth: number): string[] {
     let entries;
-    try { entries = await readdir(folder, { withFileTypes: true }); } catch (error) {
+    try { entries = readdirSync(folder, { withFileTypes: true }); } catch (error) {
       if (gone(error)) return [];
       throw error;
     }
     const all: string[] = [];
     for (const entry of entries) {
       const path = join(folder, entry.name);
-      if (entry.isDirectory()) { if (depth) all.push(...await files(path, depth - 1)); }
+      if (entry.isDirectory()) { if (depth) all.push(...files(path, depth - 1)); }
       else if (!depth && entry.name.endsWith('.jsonl')) all.push(path);
     }
     return all;
@@ -231,7 +232,7 @@ export function localSessions({ home, now, cards = async () => [], proc = '/proc
   async function look(agent: 'claude' | 'codex'): Promise<Session[] | null> {
     const claude = agent === 'claude';
     const root = join(home, claude ? '.claude' : '.codex');
-    const paths = await files(join(root, claude ? 'projects' : 'sessions'), claude ? 1 : 3);
+    const paths = files(join(root, claude ? 'projects' : 'sessions'), claude ? 1 : 3);
     const programs = claude ? await running(join(root, 'sessions')) : new Map();
     const known = claude ? [] : await cards();
     const found: Session[] = [];
@@ -242,7 +243,7 @@ export function localSessions({ home, now, cards = async () => [], proc = '/proc
       const session = claude ? name : name.slice(-36);
       let answers: Answer[] = [], unread = false;
       try {
-        const file = await stat(path);
+        const file = statSync(path);
         if (now() - file.mtimeMs > LEFT_MS && !programs.has(session)) continue;
         kept.add(path);
         if (file.size !== records.get(path)?.read) {
