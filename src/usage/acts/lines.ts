@@ -25,7 +25,20 @@ function lastLine<T>(text: string | null): T | null {
   return null;
 }
 
-/** All lines of the files of a folder whose names are not before `from`, oldest first. */
+/**
+ * The lines of a file, oldest first, a part of it at a time. What the service holds at once decides what it takes for good:
+ * V8 keeps the emptied pages of a peak, and a day or a month here has tens of megabytes.
+ */
+export async function* each<T>(store: Store, name: string): AsyncGenerator<T> {
+  for (let from = 0; ;) {
+    const part = await store.readFrom(name, from);
+    if (!part || part.next <= from) return;
+    yield* lines<T>(part.text);
+    from = part.next;
+  }
+}
+
+/** All lines of the files of a folder whose names are not before `from`, oldest first. All at once, so for a typed command and never for the service. */
 export async function since<T>(store: Store, folder: string, from: string): Promise<T[]> {
   const all: T[] = [];
   for (const name of await store.list(folder)) if (name >= from) all.push(...lines<T>(await store.read(`${folder}/${name}`)));
@@ -35,17 +48,17 @@ export async function since<T>(store: Store, folder: string, from: string): Prom
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
 
-/** Of each store the day that was read last: how far, and the last line that could be read. */
-const reached = new WeakMap<Store, { day: string; next: number; last: Minute | null }>();
+/** Of each store and folder the file that was read last: how far, and the last line that could be read. */
+const reached = new WeakMap<Store, Map<string, { file: string; next: number; last: Minute | null }>>();
 
-/** The newest line. A day grows to megabytes and is asked for several times a minute, so only what came since is read. */
-export async function lastMinute(store: Store, at: number): Promise<Minute | null> {
-  const day = (await store.list('data/minutes')).filter((name) => name <= `${dayOf(at)}.jsonl`).at(-1);
-  if (day === undefined) return null;
-  const before = reached.get(store);
-  let { next, last } = before?.day === day ? before : { next: 0, last: null };
+/** The last line of a file of minutes or hours that can be read. It is asked for again and again, so only what came since is read. */
+async function lastOf(store: Store, folder: string, file: string): Promise<Minute | null> {
+  const folders = reached.get(store) ?? new Map();
+  reached.set(store, folders);
+  const before = folders.get(folder);
+  let { next, last } = before?.file === file ? before : { next: 0, last: null };
   for (;;) {
-    const part = await store.readFrom(`data/minutes/${day}`, next);
+    const part = await store.readFrom(`${folder}/${file}`, next);
     if (!part) return null;
     // a file that became shorter is another one, and is read from its beginning
     if (part.next < next) last = null;
@@ -53,8 +66,24 @@ export async function lastMinute(store: Store, at: number): Promise<Minute | nul
     if (part.next === next) break;
     next = part.next;
   }
-  reached.set(store, { day, next, last });
+  folders.set(folder, { file, next, last });
   return last;
+}
+
+/** The newest line. */
+export async function lastMinute(store: Store, at: number): Promise<Minute | null> {
+  const day = (await store.list('data/minutes')).filter((name) => name <= `${dayOf(at)}.jsonl`).at(-1);
+  return day === undefined ? null : lastOf(store, 'data/minutes', day);
+}
+
+/** The newest hour that has a line, in the files whose names are not before `from`. */
+export async function lastHour(store: Store, from: string): Promise<Minute | null> {
+  for (const name of (await store.list('data/hours')).reverse()) {
+    if (name < from) break;
+    const last = await lastOf(store, 'data/hours', name);
+    if (last) return last;
+  }
+  return null;
 }
 
 export const lastDisk = async (store: Store): Promise<DiskReading | null> => lines<DiskReading>(await store.read('data/disk.json'))[0] ?? null;

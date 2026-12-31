@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test, { after as atTheEnd, type TestContext } from 'node:test';
@@ -15,6 +16,7 @@ import type { Remover } from '../../../src/tidy/ports/remover.ts';
 import { notHere } from '../../driver/absent.ts';
 import { cacacheOfNpm } from '../../driver/npm.ts';
 import { contract, type Case } from '../../driver/contract.ts';
+import { docker, noDocker } from '../../driver/docker.ts';
 
 type Fixture = {
   port: Remover;
@@ -150,29 +152,21 @@ if (apart) test('real remover: what npm keeps goes by npm', async (t) => {
   assert.deepEqual(await packages.look(0), []);
 });
 
-/** No program of Docker's is started before its socket has answered: on a Mac one may wake the machines. */
-async function answering(): Promise<boolean> {
-  if (!(await engine().endpoint())?.startsWith('unix://')) return false;
-  try {
-    execFileSync('docker', ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    // no Docker here
-    return false;
-  }
-}
+const absent = apart ? await noDocker(await engine().endpoint()) : null;
+if (absent) notHere('real remover by Docker', absent);
 
-const byDocker = apart && await answering();
-if (apart && !byDocker) notHere('real remover by Docker', 'no Docker answers');
-
-if (byDocker) test('real remover: containers and images go by Docker, a running one by force', async (t) => {
+if (apart && !absent) test('real remover: containers and images go by Docker, a running one by force', async (t) => {
   const box = world(t);
   const prefix = basename(box).toLowerCase().replace(/[^a-z0-9-]/g, 'x');
-  const docker = (args: string[], input?: Buffer) => execFileSync('docker', args, { input, stdio: 'pipe' }).toString();
   t.after(() => {
     // only what this test made, by name; most of it is gone by then
-    spawnSync('docker', ['rm', '--force', `${prefix}-runs`, `${prefix}-made`]);
-    spawnSync('docker', ['image', 'rm', `${prefix}:1`, `${prefix}:2`]);
+    for (const args of [['rm', '--force', `${prefix}-runs`, `${prefix}-made`], ['image', 'rm', `${prefix}:1`, `${prefix}:2`]]) {
+      try {
+        docker(args);
+      } catch {
+        // it is gone already
+      }
+    }
   });
   docker(['import', '-', `${prefix}:1`], execFileSync('tar', ['-cf', '-', '-T', '/dev/null']));
   docker(['tag', `${prefix}:1`, `${prefix}:2`]);
@@ -194,14 +188,35 @@ if (apart) test('real remover: the build cache is told its age, and a size only 
   const told = join(box, 'told'), stand = join(box, 'docker'), socket = join(box, 'docker.sock');
   writeFileSync(stand, `#!/bin/sh\necho "$@" >> '${told}'\n`);
   chmodSync(stand, 0o755);
-  const server = (await import('node:net')).createServer().listen(socket);
+  const server = createServer().listen(socket);
   t.after(() => { server.close(); });
   const port = remover({ home: box, npmCache: box, docker: stand, dockerHost: `unix://${socket}` });
   const builds: Box = { kind: 'caches', what: 'builds', id: 'docker:builds', name: 'build cache', bytes: 1, records: [], total: 1, keep: 5e9, counted: false };
   assert.deepEqual(await port.remove(builds), { gone: true });
   assert.deepEqual(await port.remove({ ...builds, counted: true }), { gone: true });
+  const asked = `--host unix://${socket} version --format {{.Server.Version}}`;
   assert.deepEqual(readFileSync(told, 'utf8').trim().split('\n'), [
+    asked,
     `--host unix://${socket} builder prune --force --filter until=48h --max-used-space=5000000000`,
+    asked,
     `--host unix://${socket} builder prune --force --filter until=48h`,
   ]);
+});
+
+if (apart) test('real remover: a Docker that takes the connection and stays silent is told so, and no removal is begun', async (t) => {
+  const box = world(t);
+  const told = join(box, 'told'), stand = join(box, 'docker'), socket = join(box, 'docker.sock');
+  // it waits for an answer of that socket, as Docker's own program does
+  writeFileSync(stand, `#!/bin/sh\necho "$3" >> '${told}'\nexec perl -MIO::Socket::UNIX -e 'my $s = IO::Socket::UNIX->new(Peer => shift); <$s>' '${socket}'\n`);
+  chmodSync(stand, 0o755);
+  const held: Socket[] = [];
+  const server = createServer((one) => { held.push(one.on('error', () => {})); }).listen(socket);
+  t.after(() => {
+    server.close();
+    for (const one of held) one.destroy();
+  });
+  const port = remover({ home: box, npmCache: box, docker: stand, dockerHost: `unix://${socket}`, answerMs: 500 });
+  const image = { kind: 'docker', what: 'image', id: 'sha256:1', name: 'films:1', tags: ['films:1'] } as unknown as Box;
+  assert.deepEqual(await port.remove(image), { gone: false, why: 'Docker does not answer' });
+  assert.equal(readFileSync(told, 'utf8'), 'version\n');
 });

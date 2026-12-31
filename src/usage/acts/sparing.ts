@@ -25,6 +25,7 @@ export function sparing(store: Store): Store {
       else if (HELD.test(name)) held.set(name, text);
     },
     append: async (name, line) => void await unlessFull(store.append(name, line)),
+    shorten: async (name, lines) => void await unlessFull(store.shorten(name, lines)),
     list: (folder) => store.list(folder),
     stamp: (name) => store.stamp(name),
     async move(from, to) {

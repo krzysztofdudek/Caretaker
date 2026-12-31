@@ -27,6 +27,10 @@ export function datedStore(now: () => number, pace?: Pace) {
       await under.append(name, line);
       written.set(name, now());
     },
+    async shorten(name, lines) {
+      await under.shorten(name, lines);
+      written.set(name, now());
+    },
     async move(from, to) {
       const at = written.get(from);
       if (!await under.move(from, to)) return false;

@@ -236,6 +236,39 @@ test('what is older than it is kept is removed, and a card 30 days after its pro
   assert.notEqual(await store.read('data/sessions/s-notes'), null);
 });
 
+test('no file of measured lines is ever read whole, and an hour reads only the day it lies in', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  await world.move({ to: '08:30' });
+  const asked: string[] = [];
+  const { read, readFrom } = store;
+  store.read = (name) => { asked.push(`${name} whole`); return read(name); };
+  store.readFrom = (name, from) => { asked.push(`${name} ${from ? 'on' : 'from its beginning'}`); return readFrom(name, from); };
+  // a reading of a computer that is short looks for the sizes of all readings before it
+  simulatedDiskOf(world).short = true;
+  await world.move({ to: '10:30' });
+  store.read = read;
+  store.readFrom = readFrom;
+  const measured = [...new Set(asked)].filter((one) => /^data\/(minutes|hours|disk)\//.test(one)).sort();
+  assert.deepEqual(measured.filter((one) => one.endsWith(' whole')), []);
+  assert.deepEqual(measured.filter((one) => one.startsWith('data/minutes/')), ['data/minutes/2031-03-10.jsonl from its beginning', 'data/minutes/2031-03-10.jsonl on']);
+  // of the hours, only what came since the last one
+  assert.deepEqual(measured.filter((one) => one.startsWith('data/hours/')), ['data/hours/2031-03.jsonl on']);
+});
+
+test('of a month that is partly too old, the lines that are not stay', async () => {
+  const world = await open();
+  const { store } = world.ports;
+  const line = (at: string) => `${JSON.stringify({ at })}\n`;
+  const old = [line('2031-01-08T10:00:00.000Z'), 'half a li\n', line('2031-01-09T07:00:00.000Z')];
+  const young = [line('2031-01-09T10:00:00.000Z'), 'half a line\n', line('2031-01-20T10:00:00.000Z')];
+  await store.write('data/disk/2031-01.jsonl', [...old, ...young].join(''));
+  await store.write('data/hours/2031-01.jsonl', young.join(''));
+  await world.move({ to: '09:05' });
+  assert.equal(await store.read('data/disk/2031-01.jsonl'), young.join(''));
+  assert.equal(await store.read('data/hours/2031-01.jsonl'), young.join(''));
+});
+
 test('a machine that runs Caretaker is shown by its conversations, and what is left of its program in one line', async () => {
   const world = await open();
   await world.move({ to: '14:40' });
@@ -252,7 +285,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.7\.0 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.7\.1 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');

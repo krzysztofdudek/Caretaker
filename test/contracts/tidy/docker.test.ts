@@ -12,6 +12,7 @@ import type { Box } from '../../../src/tidy/domain/forms.ts';
 import type { Docker } from '../../../src/tidy/ports/docker.ts';
 import { notHere } from '../../driver/absent.ts';
 import { contract, type Case } from '../../driver/contract.ts';
+import { docker, noDocker } from '../../driver/docker.ts';
 
 type Container = Extract<Box, { what: 'container' }>;
 type Image = Extract<Box, { what: 'image' }>;
@@ -96,18 +97,6 @@ contract<Fixture>('simulated', 'docker', () => {
   };
 }, suite);
 
-/** No program of Docker's is started before its socket has answered: on a Mac one may wake the machines. */
-async function answering(): Promise<boolean> {
-  if (!(await engine().endpoint())?.startsWith('unix://')) return false;
-  try {
-    execFileSync('docker', ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    // no Docker here: the real side cannot be tried
-    return false;
-  }
-}
-
 /** The containers are made once for all cases: each takes Docker a second. The case that removes one comes after those that read it. */
 type World = Omit<Fixture, 'port' | 'absent' | 'elsewhere'> & { box: string };
 let clean = () => {};
@@ -120,7 +109,6 @@ function build(): World {
   const folder = join(box, 'films'), gone = join(box, 'order');
   mkdirSync(folder);
   chmodSync(folder, 0o755);
-  const docker = (args: string[], input?: Buffer) => execFileSync('docker', args, { input, stdio: 'pipe' }).toString();
   const made: string[] = [];
   clean = () => {
     // only what this test made, by name
@@ -150,10 +138,10 @@ function build(): World {
   };
 }
 
-const there = await answering();
-if (!there) notHere('real docker', 'no Docker answers');
+const absent = await noDocker(await engine().endpoint());
+if (absent) notHere('real docker', absent);
 
-if (there) contract<Fixture>('real', 'docker', () => {
+if (!absent) contract<Fixture>('real', 'docker', () => {
   world ??= build();
   const { box } = world;
   return {
@@ -193,6 +181,14 @@ function filesOf(box: string, host: string) {
   writeFileSync(join(box, 'config.json'), JSON.stringify({ currentContext: 'mine' }));
   return { DOCKER_CONFIG: box };
 }
+
+test('real docker: one that takes the connection and stays silent is not here for the tests', async (t) => {
+  const { socket } = standIn(t, EMPTY);
+  // to look for the socket is not enough
+  assert.equal(await engine({ host: `unix://${socket}` }).endpoint(), `unix://${socket}`);
+  assert.equal(await noDocker(`unix://${socket}`, 100), 'Docker does not answer');
+  assert.equal(await noDocker('none'), 'no Docker runs');
+});
 
 test('real docker: which socket it is, is read from its files, and no program of its is started while that socket is away', async (t) => {
   const stand = standIn(t, EMPTY);

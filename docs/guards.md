@@ -101,7 +101,7 @@ A queue's job ends with `lease cancel`; its programs are the agent's only with i
 
 ### Containers
 
-`docker run` and `docker create` get the label `container_label` of the settings, `caretaker.conversation`. Compose gives none, so the guard writes down the numbers of the project's containers that are new after `up`, `run` or `create` of `docker compose` or `docker-compose`, whatever the exit code. Without `-d` that is when the command ends; until then they are unknown.
+`docker run` and `docker create` get the label `container_label` of the settings, `caretaker.conversation`. Compose gives none, so the guard writes down the numbers of the project's containers that are new after `up`, `run` or `create` of `docker compose` or `docker-compose`, whatever the exit code. Without `-d` that is when the command ends; until then they are unknown. A Docker that does not list them within 5 seconds is not waited for: nothing is written down then.
 
 Looked at: `rm`, `stop`, `kill` and `restart` of docker, and those and `down` of Compose for each container of the project, when a shell or `xargs` calls them.
 

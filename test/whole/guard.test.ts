@@ -638,6 +638,22 @@ test('no variable of the caller changes on the way to docker', async (t) => {
   assert.deepEqual([...new Set(c.read('env').trim().split('\n').map((line) => line.trim()))], [given]);
 });
 
+test('compose ends also when Docker says nothing about its containers, and what cannot be told from older ones is not written down', async (t) => {
+  for (const later of ['silent', 'answers']) {
+    const c = docker(t);
+    execFileSync('mkfifo', [join(c.top, 'never')]);
+    writeFileSync(join(c.top, 'ids'), 'older\n');
+    // the program below it holds the output too, as the part of Docker's for Compose does
+    writeFileSync(join(c.stand, 'docker'), readFileSync(join(c.stand, 'docker'), 'utf8').replace(`*' ps '*)`,
+      `*' ps '*) [ -e '${c.top}/asked' ] && [ ${later} = answers ] || { : >'${c.top}/asked'; cat '${c.top}/never'; }`));
+    const record = join(c.guard, 'record.sh'), text = readFileSync(record, 'utf8');
+    writeFileSync(record, text.replace('_caretaker_limit=5', '_caretaker_limit=1'));
+    const ran = await c.run('docker compose up -d; echo $?');
+    assert.deepEqual([ran.stdout, ran.stderr], ['0\n', ''], later);
+    assert.equal(existsSync(join(c.data, 'containers')), false, later);
+  }
+});
+
 test('compose from standard input keeps it, and is judged by the project\'s name or refused', async (t) => {
   const c = docker(t);
   writeFileSync(join(c.top, 'compose.yml'), 'services: {}\n');

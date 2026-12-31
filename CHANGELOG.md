@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1 (2026-12-31)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- On a computer with many conversations Caretaker could hold more memory than its limit of 150 MB, and kept it for hours. The more it had measured, the more it held.
+- With the guard on, an agent's `docker compose up`, `run` or `create` never came back when Docker had stopped answering. It now ends when Compose ends.
+- When Docker stopped answering just before a container, an image or the build cache was removed, tidying stood still from then on. The thing now stays, and the round goes on.
+
 ## 0.7.0 (2026-12-30)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

@@ -8,7 +8,8 @@ import type { Remover } from '../../ports/remover.ts';
 import { run } from '../copies/run.ts';
 import { engine } from '../docker/engine.ts';
 
-export type Where = { home: string; npmCache: string; docker?: string; dockerHost?: string };
+/** `answerMs`: how long Docker may take to say that it answers. */
+export type Where = { home: string; npmCache: string; docker?: string; dockerHost?: string; answerMs?: number };
 
 // by this a removal is found again, also by a service that started after it
 const MARK = 'caretaker-remove';
@@ -46,7 +47,7 @@ async function absent(path: string): Promise<boolean> {
   }
 }
 
-export function remover({ home, npmCache, docker = 'docker', dockerHost }: Where): Remover {
+export function remover({ home, npmCache, docker = 'docker', dockerHost, answerMs = 10_000 }: Where): Remover {
   const daemon = engine({ docker, host: dockerHost });
 
   /** A path that may be handed to a program that removes: whole, not the root, and not the home folder or above it. */
@@ -69,7 +70,9 @@ export function remover({ home, npmCache, docker = 'docker', dockerHost }: Where
     if (one.what === 'volume') return stayed('a volume never goes');
     const at = await daemon.endpoint();
     if (away(at)) return NOT_RUNNING;
-    if (at === null) return stayed('Docker does not answer');
+    // a socket also takes a connection for a Docker that hangs, and nothing would cut a removal that waits for it
+    const answers = at !== null && (await run(docker, ['--host', at, 'version', '--format', '{{.Server.Version}}'], { limit: answerMs }))?.code === 0;
+    if (!answers) return away(await daemon.endpoint()) ? NOT_RUNNING : stayed('Docker does not answer');
     const done = await removed(one, at);
     // one that went away in the middle of it is away, and the thing is looked at anew in the next round
     return !done.gone && away(await daemon.endpoint()) ? NOT_RUNNING : done;

@@ -3,7 +3,7 @@ import type { Card, Minute } from '../../shared/domain/forms.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { Program } from '../domain/forms.ts';
 import { meanOf } from '../domain/mean.ts';
-import { dayOf, lines, monthOf, since } from './lines.ts';
+import { dayOf, each, lastHour, lines, monthOf } from './lines.ts';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -16,15 +16,35 @@ export const hourOf = (at: number) => Math.ceil(at / HOUR_MS) * HOUR_MS;
 
 /** Writes the line of every hour before the one of `at` that has minutes and no line yet. */
 export async function writeHours(store: Store, at: number): Promise<void> {
-  const written = (await since<Minute>(store, 'data/hours', `${monthOf(at - MINUTES_MS - DAY_MS)}.jsonl`)).at(-1);
+  const written = await lastHour(store, `${monthOf(at - MINUTES_MS - DAY_MS)}.jsonl`);
   const after = written ? Date.parse(written.at) : 0;
   const hours = new Map<number, Minute[]>();
-  for (const minute of await since<Minute>(store, 'data/minutes', `${dayOf(at - MINUTES_MS)}.jsonl`)) {
-    const hour = hourOf(Date.parse(minute.at));
-    if (hour > after && hour < hourOf(at)) (hours.get(hour) ?? hours.set(hour, []).get(hour)!).push(minute);
+  // a day before the last written hour has nothing left to write
+  const first = `${dayOf(Math.max(after, at - MINUTES_MS))}.jsonl`;
+  for (const name of await store.list('data/minutes')) {
+    if (name < first) continue;
+    for await (const minute of each<Minute>(store, `data/minutes/${name}`)) {
+      const hour = hourOf(Date.parse(minute.at));
+      if (hour > after && hour < hourOf(at)) (hours.get(hour) ?? hours.set(hour, []).get(hour)!).push(minute);
+    }
   }
   for (const [hour, minutes] of [...hours].sort(([a], [b]) => a - b)) {
     await store.append(`data/hours/${monthOf(hour)}.jsonl`, JSON.stringify(meanOf(minutes, hour)));
+  }
+}
+
+/** How many lines stand before the first one that is still kept; a damaged one among them goes with them. */
+async function tooOld(store: Store, name: string, at: number): Promise<number | 'all'> {
+  let old = 0;
+  for (let from = 0; ;) {
+    const part = await store.readFrom(name, from);
+    if (!part || part.next <= from) return 'all';
+    for (const text of part.text.split('\n').slice(0, -1)) {
+      const [line] = lines<{ at: string }>(text);
+      if (line && at - Date.parse(line.at) <= LINES_MS) return old;
+      old++;
+    }
+    from = part.next;
   }
 }
 
@@ -34,10 +54,9 @@ export async function removeOld(store: Store, at: number): Promise<void> {
   for (const folder of ['data/hours', 'data/disk']) {
     for (const name of await store.list(folder)) {
       if (name > `${monthOf(at - LINES_MS)}.jsonl`) continue;
-      const all = lines<{ at: string }>(await store.read(`${folder}/${name}`));
-      const kept = all.filter((line) => at - Date.parse(line.at) <= LINES_MS);
-      if (!kept.length) await store.remove(`${folder}/${name}`);
-      else if (kept.length < all.length) await store.write(`${folder}/${name}`, kept.map((line) => `${JSON.stringify(line)}\n`).join(''));
+      const old = await tooOld(store, `${folder}/${name}`, at);
+      if (old === 'all') await store.remove(`${folder}/${name}`);
+      else if (old) await store.shorten(`${folder}/${name}`, old);
     }
   }
 }

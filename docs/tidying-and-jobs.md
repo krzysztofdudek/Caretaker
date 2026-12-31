@@ -124,7 +124,7 @@ Once an hour, one round at a time, one thing at a time, with the lowest priority
 4. **Before each removal, everything that made it dead is asked again,** by itself, not from the list. What changed in between stays: "changed during this round". A round may remove a hundred things, so what one asking costs counts a hundred times: T3's threads are read once in it, and the sessions only of the open ones.
 5. **What will go is written down, then it goes, then it is written that it went.** What was begun and has no end written, as after a power cut, is looked at again once no removal is under way: when it is gone, that is written, and when it is there, the list says "half removed on 2 May at 14:20, stays".
 6. **The removal goes through the tool that owns the thing,** without force: `git worktree remove`, `docker rm`, `docker image rm`, `docker builder prune`, npm's own commands. Force goes only to a container that runs. Folders go with a program that follows no link and stays on its file system.
-7. **Nothing cuts a removal,** no limit of time and no end of the service. It runs beside the service, and a service that starts anew waits for it.
+7. **Nothing cuts a removal,** no limit of time and no end of the service. So Docker has to give an answer within 10 seconds before one of its things begins to go; one that is silent is "Docker does not answer", and the thing stays. It runs beside the service, and a service that starts anew waits for it.
 8. **After each one it rests** as long as the removal took. Deleting many files at once has made whole computers stand still.
 9. After 10 minutes it begins nothing more, and the next round goes on.
 

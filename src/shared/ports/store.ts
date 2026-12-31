@@ -11,6 +11,8 @@ export type Store = {
    * that is shorter than `from` is read from its beginning. null: there is none.
    */
   readFrom(name: string, from: number): Promise<{ text: string; next: number } | null>;
+  /** Without its first `lines` lines, whole or not at all; the rest stays byte for byte. Nothing happens when there is none. */
+  shorten(name: string, lines: number): Promise<void>;
   /** The names in a folder, sorted; none when there is no such folder. */
   list(folder: string): Promise<string[]>;
   /**

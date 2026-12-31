@@ -40,6 +40,14 @@ export function simulatedStore(pace?: Pace): SimulatedStore {
       files.set(key, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${line}\n`);
       done.push(`append ${key}`);
     },
+    async shorten(name, lines) {
+      const key = storeName(name);
+      await pace?.take('store.write');
+      const text = files.get(key);
+      if (text === undefined) return;
+      files.set(key, text.split('\n').slice(lines).join('\n'));
+      done.push(`shorten ${key}`);
+    },
     async list(folder) {
       const start = inside(folder);
       return [...new Set([...files.keys()].filter((key) => key.startsWith(start)).map((key) => key.slice(start.length).split('/')[0]!))].sort();

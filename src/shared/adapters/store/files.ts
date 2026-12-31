@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { storeName } from '../../domain/store-name.ts';
 import type { Store } from '../../ports/store.ts';
@@ -46,23 +46,52 @@ async function partOf(path: string, from: number): Promise<{ text: string; next:
   }
 }
 
+/** The byte behind the first `lines` lines; the end of the file when it has no more. */
+async function behind(file: FileHandle, lines: number): Promise<number> {
+  const bytes = Buffer.alloc(PART);
+  for (let from = 0, left = lines; ;) {
+    if (left <= 0) return from;
+    const { bytesRead } = await file.read(bytes, 0, PART, from);
+    if (!bytesRead) return from;
+    const part = bytes.subarray(0, bytesRead);
+    let end = 0;
+    for (let next = 0; left > 0 && (next = part.indexOf(10, end) + 1) > 0; left--) end = next;
+    from += left > 0 ? bytesRead : end;
+  }
+}
+
 export function fileStore(root: string): Store {
   let written = 0;
   const at = (name: string) => join(root, storeName(name));
   const makeFolder = (path: string) => mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  /** Whole or not at all: what `fill` writes gets the name only when it is done. */
+  async function whole(path: string, fill: (half: string) => Promise<void>): Promise<void> {
+    const half = `${path}.new-${process.pid}-${written++}`;
+    try {
+      await fill(half);
+      await rename(half, path);
+    } catch (error) {
+      await rm(half, { force: true });
+      throw error;
+    }
+  }
   return {
     read: (name) => readFile(at(name), 'utf8').catch(noText),
     readFrom: async (name, from) => partOf(at(name), from).catch(noText),
     async write(name, text) {
       const path = at(name);
-      const half = `${path}.new-${process.pid}-${written++}`;
       await makeFolder(path);
+      await whole(path, (half) => writeFile(half, text, OWNER_FILE));
+    },
+    async shorten(name, lines) {
+      const path = at(name);
+      const file = await open(path).catch(noText);
+      if (!file) return;
       try {
-        await writeFile(half, text, OWNER_FILE);
-        await rename(half, path);
-      } catch (error) {
-        await rm(half, { force: true });
-        throw error;
+        const start = await behind(file, lines);
+        await whole(path, (half) => writeFile(half, file.createReadStream({ start, autoClose: false }), OWNER_FILE));
+      } finally {
+        await file.close();
       }
     },
     async append(name, line) {

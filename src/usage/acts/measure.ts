@@ -19,7 +19,7 @@ import type { Queue } from '../ports/queue.ts';
 import type { Repositories } from '../ports/repositories.ts';
 import { cardsIn } from './cards.ts';
 import { hourOf, LINES_MS, removeCards, removeOld, writeHours } from './keep.ts';
-import { since } from './lines.ts';
+import { each } from './lines.ts';
 
 export type Measuring = {
   clock: Clock; store: Store; t3: T3; others: Others;
@@ -60,7 +60,9 @@ export function measuring(ports: Measuring) {
     const short = reading.places.some((p) => p.why_not === 'short');
     if (short && !sizes) {
       sizes = new Map();
-      for (const one of await since<DiskReading>(ports.store, 'data/disk', '')) sized(one);
+      for (const name of await ports.store.list('data/disk')) {
+        for await (const one of each<DiskReading>(ports.store, `data/disk/${name}`)) sized(one);
+      }
     }
     if (sizes) sized(reading);
     if (!short) return reading;

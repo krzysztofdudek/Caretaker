@@ -46,6 +46,18 @@ for _caretaker_word in "$@"; do
   esac
 done
 
+# <program> <arguments>: ended by force after so many seconds, with 124, and all it started with it: what is left of it would hold
+# the output, and whoever reads that waits. Docker's programs do not end at an ALRM of their own.
+_caretaker_limit=5
+_caretaker_within() {
+  exec perl -e 'my $limit = shift; my $child = fork; exit 125 unless defined $child;
+    if (!$child) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    setpgrp($child, $child);
+    my $over = sub { my $code = shift; kill "KILL", -$child; exit $code };
+    $SIG{ALRM} = sub { $over->(124) }; $SIG{INT} = $SIG{TERM} = $SIG{HUP} = sub { $over->(130) };
+    alarm $limit; waitpid $child, 0; exit($? & 127 ? 125 : $? >> 8)' $_caretaker_limit "$@"
+}
+
 # The containers of this project. The input is the real command's: from a file on it only the project is known.
 _caretaker_listed() {
   set -f
@@ -61,7 +73,7 @@ _caretaker_listed() {
   fi
   unset IFS
   set +f
-  ( _caretaker_mark "${1##*/}" "$1"; exec "$@" ) 2>/dev/null </dev/null
+  ( _caretaker_mark "${1##*/}" "$1"; _caretaker_within "$@" ) 2>/dev/null </dev/null
 }
 
 case $_caretaker_compose:$_caretaker_verb in
@@ -85,7 +97,10 @@ case $_caretaker_compose:$_caretaker_verb in
       _caretaker_next ''
       _caretaker_cli=$_caretaker_found _caretaker_name=docker-compose
     fi
+    _caretaker_known=1
     _caretaker_before=$(_caretaker_listed)
+    # without this list nobody can tell what is new
+    [ $? != 124 ] || _caretaker_known=0
     # Behind this shell, so that a signal to it reaches Compose and what is new is written down after. A shell
     # without job control has such a program ignore INT and QUIT, and reads /dev/null for it: both are undone.
     _caretaker_mark "$_caretaker_name" "$_caretaker_program"
@@ -106,6 +121,7 @@ case $_caretaker_compose:$_caretaker_verb in
     wait $_caretaker_child 2>/dev/null
     _caretaker_last=$?
     [ $_caretaker_last = 127 ] || _caretaker_code=$_caretaker_last
+    [ $_caretaker_known = 1 ] || exit $_caretaker_code
     _caretaker_context=${DOCKER_HOST:-${DOCKER_CONTEXT:-}}
     [ -n "$_caretaker_context" ] || [ -z "$_caretaker_cli" ] || _caretaker_context=$(_caretaker_mark docker "$_caretaker_cli"; exec "$_caretaker_cli" context show 2>/dev/null </dev/null)
     _caretaker_listed | while IFS= read -r _caretaker_id; do

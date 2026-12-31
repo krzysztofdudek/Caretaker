@@ -455,6 +455,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     stamp: (name) => under.stamp(name),
     write: (name, text) => noting(under.write(name, text).then(dated(name))),
     append: (name, line) => noting(under.append(name, line).then(dated(name))),
+    shorten: (name, lines) => noting(under.shorten(name, lines).then(dated(name))),
     move: (from, to) => noting(under.move(from, to).then((moved) => {
       const when = dates.get(from);
       if (moved && when !== undefined) dates.set(to, when);
@@ -534,7 +535,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   async function checkMinutes(): Promise<void> {
     const file = `data/minutes/${dayOf(clock.now())}.jsonl`;
     // the service only appends to this file, so what was checked stays as it was
-    const text = await ports.store.read(file) ?? '';
+    const text = await under.read(file) ?? '';
     const fresh = text.slice(checked.get(file) ?? 0, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
     checked.set(file, text.lastIndexOf('\n') + 1);
     for (const line of fresh) {

@@ -40,6 +40,24 @@ const suite = (it: Case<Rig>) => {
     const part = (await store.readFrom('data/jobs/big.tsv', 0))!;
     assert.ok(part.next > 0 && part.next <= 1 << 20 && part.next % 100 === 0 && part.text.length === part.next);
   }));
+  test(...it('a file loses its first lines and nothing else', async ({ store, cut }) => {
+    const name = 'data/disk/a.jsonl';
+    await store.shorten(name, 1);
+    assert.equal(await store.read(name), null);
+    await cut(name, 'één\ntwo\n\nthree\nhalf');
+    await store.shorten(name, 0);
+    assert.equal(await store.read(name), 'één\ntwo\n\nthree\nhalf');
+    await store.shorten(name, 2);
+    assert.equal(await store.read(name), '\nthree\nhalf');
+    await store.shorten(name, 9);
+    assert.equal(await store.read(name), '');
+    // longer than what is read at once
+    const line = `${'x'.repeat(99)}\n`;
+    await cut(name, `${line.repeat(20_000)}last\n`);
+    await store.shorten(name, 15_000);
+    assert.equal(await store.read(name), `${line.repeat(5000)}last\n`);
+    assert.deepEqual(await store.list('data/disk'), ['a.jsonl']);
+  }));
   test(...it('a folder lists its names in order, and one that is not there lists none', async ({ store }) => {
     assert.deepEqual(await store.list('data/notes'), []);
     await store.write('data/notes/b', '');
