@@ -112,6 +112,17 @@ test('a container goes from the list only when its own docker no longer knows it
   assert.deepEqual((await store.list('data/guard')).filter((name) => name.startsWith('shells')), ['shells-2031-03-09']);
 });
 
+test('a line of a start goes with its container, as a line of a making does', async () => {
+  const world = await quiet();
+  const { store } = world.ports;
+  const gone = 'c'.repeat(64), there = 'd'.repeat(64);
+  const line = (number: string) => `${number}\tthread-films\tdefault\t1930000000\t2031-03-09T08:00:00.000000001Z\n`;
+  await store.write(FILE('started'), `${line(gone)}${line(there)}`);
+  world.ports.engine.containers = async () => ({ where: 'default', numbers: [there] });
+  await world.move({ to: '08:02' });
+  assert.equal(await store.read(FILE('started')), line(there));
+});
+
 const folders = async (world: Awaited<ReturnType<typeof openWorld>>) => await world.ports.store.read(FILE('folders')) ?? '';
 const reading = (world: Awaited<ReturnType<typeof openWorld>>, at: string, places: [string, 'repository' | 'working copy'][]) =>
   world.ports.store.write('data/disk.json', JSON.stringify({ at, total: null, free: null,
@@ -228,4 +239,50 @@ test('faults and nested shells are kept for 7 days and 200 lines', async () => {
   await store.write(FILE('nested-since'), (await lines('nested')).map((line) => `${line}\t${now - 8 * 86_400}\n`).join(''));
   await world.move({ to: '08:04' });
   assert.equal((await lines('nested')).length, 0);
+});
+
+const PAGE = ['~/bin/page', 'use', '{number}', '--text', '{text}'];
+const SINCE = Date.parse('2031-03-10T08:00:00Z') / 1000;
+
+test('the page for a yes is handed to the shells with the time since when it stands, and goes with the setting', async () => {
+  const world = await openWorld({ description: NONE });
+  const { store } = world.ports;
+  const set = (once: unknown) => store.write('config/settings.json', JSON.stringify({ guard: { once } }));
+  await world.move({ to: '08:02' });
+  assert.equal(await store.read(FILE('once')), null);
+  await set(PAGE);
+  await world.move({ to: '08:04' });
+  const first = (await store.read(FILE('once')))!;
+  const [since, ...words] = first.split('\n');
+  assert.deepEqual(words, [...PAGE, '']);
+  assert.ok(Number(since) > SINCE + 100 && Number(since) <= SINCE + 240, since);
+  await world.move({ to: '08:10' });
+  assert.equal(await store.read(FILE('once')), first);
+  await set(['/usr/bin/other', '{number}', '{text}']);
+  await world.move({ to: '08:12' });
+  const second = (await store.read(FILE('once')))!;
+  assert.match(second, /^\d+\n\/usr\/bin\/other\n\{number\}\n\{text\}\n$/);
+  assert.ok(Number(second.split('\n')[0]) > SINCE + 580);
+  await set(null);
+  await world.move({ to: '08:14' });
+  assert.equal(await store.read(FILE('once')), null);
+});
+
+test('what was let through is kept for 7 days', async () => {
+  const world = await openWorld({ description: NONE });
+  const { store } = world.ports;
+  const line = (day: string, number: string) => `${Date.parse(`2031-03-${day}T00:00:00Z`) / 1000}\tthread-films\t${number}\tTERM to 7 node\t~/bin/page\tbegun\n`;
+  await store.write(FILE('agreed'), line('01', '1101') + line('09', '1107'));
+  await world.move({ to: '08:02' });
+  assert.equal(await store.read(FILE('agreed')), line('09', '1107'));
+});
+
+test('a number that the page was asked about is kept for 7 days, and its text with it', async () => {
+  const world = await openWorld({ description: NONE });
+  const { store } = world.ports;
+  const line = (day: string) => `${Date.parse(`2031-03-${day}T00:00:00Z`) / 1000}\tkill -TERM 7\n`;
+  const files = { '1101': line('01'), '1101,text': 'End 1 program, once.', '1102,used': line('01'), '1107,open': line('09'), '1107,text': 'End 1 program, once.', '1108': '' };
+  for (const [name, text] of Object.entries(files)) await store.write(FILE(`numbers/${name}`), text);
+  await world.move({ to: '08:02' });
+  assert.deepEqual(await store.list(FILE('numbers')), ['1107,open', '1107,text', '1108']);
 });

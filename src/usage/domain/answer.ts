@@ -71,6 +71,9 @@ caretaker --json       with any of them, the same as data
 caretaker check        whether it works
 caretaker agents       which agents stand, and why. With --json
 caretaker guard        what agents may not end, remove or open. guard on, off, folders. On a Mac: on windows
+caretaker guard ask -- <command>
+                       for an agent: the text for its person's yes to one kill or docker stop.
+                       guard once <number> -- <command> runs it after that yes
 caretaker pauses       what was paused, or only written down. With --last 7d or --json
 caretaker tidy         what tidying would remove; it changes nothing. With --all or --json
 caretaker tidy on      the yes: all but docker, or the kinds you name. off takes it back

@@ -29,6 +29,8 @@ const PROGRAMS_MOST = {
   'test/whole/guard.test.ts': 2000,
   // the same with stand-ins, and `ssh -G` on settings of the test
   'test/whole/guard-machines.test.ts': 200,
+  // the same for a command on the person's yes: the page and docker are stand-ins
+  'test/whole/guard-once.test.ts': 300,
   // the stand-in for `docker`, for an address of another computer
   'test/contracts/guard/engine.test.ts': 1,
   // the installer's scripts, each time it is run by a test, with the node they call

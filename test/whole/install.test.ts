@@ -75,7 +75,7 @@ test('up installs it for the user and says that it works, a second time brings i
   assert.equal(up.code, 0, up.stderr + up.stdout);
   const path = SERVICE.path.exec(c.read(SERVICE.unit))![1]!.split(':');
   assert.ok(path.includes(join(c.home, 'stand-ins')) && path.includes(dirname(process.execPath)), path.join(':'));
-  assert.match(up.stdout, /^Caretaker 0\.9\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.9\.0 works on Attic\. /);
+  assert.match(up.stdout, /^Caretaker 0\.10\.0 is in .*\/\.oma\/caretaker\/program, and its command is .*\/\.local\/bin\/caretaker\.\nCaretaker 0\.10\.0 works on Attic\. /);
   assert.equal(statSync(c.oma).mode & 0o777, 0o700);
   assert.match(c.read(SERVICE.unit), SERVICE.starts);
   assert.match(c.called(), SERVICE.started);
@@ -254,6 +254,11 @@ test('with the real guard: after on and off the start files are as before, and w
   assert.equal((await c.run('install/up')).code, 0);
   const script = join(c.oma, 'guard', 'start-files.sh');
   const env = { HOME: c.home, PATH: '/usr/bin:/bin', TMPDIR: c.home };
+  // an agent's two words go to the guard's script, and no Node is started for them
+  c.write('.oma/caretaker/data/guard/rules', 'programs\n');
+  c.write('.oma/caretaker/data/guard/name', 'Attic\n');
+  const asked = await program(relative(process.cwd(), join(c.home, '.local', 'bin', 'caretaker')), ['guard', 'ask', '--', 'kill', '-TERM', '48213'], { env: { ...env, CARETAKER_GUARD: '', LC_CARETAKER: 'thread-films' } });
+  assert.deepEqual([asked.stderr, asked.code], ['Caretaker: nothing was asked. No page for a yes is set up on this computer. Give your person this command, for a terminal on Attic: kill -TERM 48213\n', 1]);
   const put = await program(relative(process.cwd(), script), ['put'], { env });
   assert.match(put.stdout, /^put\t.*\.bashrc\nput\t.*\.profile\n/);
   const off = await c.run('install/off');

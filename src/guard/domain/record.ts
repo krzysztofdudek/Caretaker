@@ -3,6 +3,8 @@
 export const PROGRAMS = 'data/guard/programs';
 export const CONVERSATIONS = 'data/guard/conversations';
 export const CONTAINERS = 'data/guard/containers';
+/** Its lines have the number first and docker's context third, as those of CONTAINERS. */
+export const STARTED = 'data/guard/started';
 export const REFUSED = 'data/guard/refused';
 export const RULES = 'data/guard/rules';
 export const YES = 'config/guard.json';

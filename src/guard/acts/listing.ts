@@ -5,11 +5,13 @@ import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
 import {
-  CONTAINERS, containersLeft, CONVERSATIONS, conversationsText, FAULTS, latest, NESTED, NESTED_SINCE, nestedLeft, oldShells, parentsIn, PROGRAMS, recordText, REFUSED, refusedLeft, RULES, rulesText, SCRIPT, YES, yesOf, type Unmarked,
+  CONTAINERS, containersLeft, CONVERSATIONS, conversationsText, FAULTS, latest, NESTED, NESTED_SINCE, nestedLeft, oldShells, parentsIn, PROGRAMS, recordText, REFUSED, refusedLeft, RULES, rulesText, SCRIPT, STARTED, YES, yesOf, type Unmarked,
 } from '../domain/record.ts';
 import { above, ALWAYS, folderLines, FOLDERS, foldersText, temporary, WHY, type Shared } from '../domain/shared.ts';
+import { AGREED, NUMBERS, numberOver } from '../domain/agreed.ts';
 import type { Engine } from '../ports/engine.ts';
 import type { Folders } from '../ports/folders.ts';
+import { handOver } from './page.ts';
 
 const HOUR_MS = 3_600_000;
 
@@ -45,6 +47,7 @@ export async function listing(ports: ListingPorts, { programs, conversations, di
     const said = yesOf(yes);
     if (said) await changed(store, RULES, rulesText(said, settings.guard.only_agents && said.rules.length > 0));
   }
+  await handOver(ports, settings.guard.once);
   await changed(store, FOLDERS, foldersText(await shared(ports, disk, settings.guard.shared)));
 
   const found = conversations.length ? await ports.t3.parents(conversations) : {};
@@ -104,12 +107,14 @@ async function clean(ports: ListingPorts, guarded: boolean): Promise<void> {
   const { clock, store, engine } = ports;
   const now = clock.now();
   if (guarded) await checked(ports, now);
-  const asked = await store.read(CONTAINERS);
-  if (asked) {
+  for (const name of [CONTAINERS, STARTED]) {
+    const asked = await store.read(name);
+    if (!asked) continue;
     const answered = await engine.containers();
-    if (answered) await changed(store, CONTAINERS, containersLeft(await store.read(CONTAINERS), asked, answered));
+    if (answered) await changed(store, name, containersLeft(await store.read(name), asked, answered));
   }
   if (await store.read(REFUSED)) await changed(store, REFUSED, refusedLeft(await store.read(REFUSED), now));
+  if (await store.read(AGREED)) await changed(store, AGREED, refusedLeft(await store.read(AGREED), now));
   if (await store.read(FAULTS)) await changed(store, FAULTS, latest(refusedLeft(await store.read(FAULTS), now)));
   if (await store.read(NESTED)) {
     const since = await store.read(NESTED_SINCE);
@@ -117,7 +122,22 @@ async function clean(ports: ListingPorts, guarded: boolean): Promise<void> {
     await changed(store, NESTED, left.nested);
     await changed(store, NESTED_SINCE, left.since);
   }
+  await cleanNumbers(store, now);
   for (const name of await store.list('data/guard')) if (oldShells(name, now)) await store.remove(`data/guard/${name}`);
+}
+
+async function cleanNumbers(store: Store, now: number): Promise<void> {
+  const files = await store.list(NUMBERS);
+  for (const name of files) {
+    const path = `${NUMBERS}/${name}`;
+    if (!name.endsWith(',text')) {
+      if (numberOver(await store.read(path), now)) await store.remove(path);
+      continue;
+    }
+    // the text goes with the number it belongs to
+    const held = path.slice(0, -',text'.length);
+    if (await store.read(held) === null && await store.read(`${held},open`) === null) await store.remove(path);
+  }
 }
 
 /** When each script was last found sound, and what it said then: starting three shells a minute is not free. */

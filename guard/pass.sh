@@ -152,6 +152,14 @@ if [ $_caretaker_name = sudo ]; then
   exit $_caretaker_code
 fi
 
+# What can be read only once, so that whoever looks into it takes it from the real command.
+_caretaker_pipe() { case $1 in - | /dev/stdin | /dev/fd/* | /proc/*/fd/*) return 0 ;; esac; [ -p "$1" ]; }
+
+# A number that the caller did not open: a file it hands on may come through any other.
+_caretaker_free() {
+  for _caretaker_input in 3 4 5 6 7 8 9; do ( eval "exec <&$_caretaker_input" ) 2>/dev/null || return 0; done
+}
+
 # In a session of its own, so that a caller's time limit does not end it while it holds the keychain.
 _caretaker_apart() {
   _caretaker_found=
@@ -159,8 +167,9 @@ _caretaker_apart() {
   [ -n "$_caretaker_found" ] || _caretaker_start "$@"
   # a shell without job control gives a program behind it /dev/null, unless the input is carried over by another number
   _caretaker_mark security "$_caretaker_found"
-  exec 3<&0
-  perl -e 'use POSIX; POSIX::setsid(); exec @ARGV or exit 127' "$_caretaker_found" "$@" <&3 3<&- &
+  _caretaker_free
+  eval "exec $_caretaker_input<&0"
+  eval "perl -e 'use POSIX; POSIX::setsid(); exec @ARGV or exit 127' \"\$_caretaker_found\" \"\$@\" <&$_caretaker_input $_caretaker_input<&- &"
   _caretaker_child=$!
   trap 'exit 143' TERM
   trap 'exit 130' INT

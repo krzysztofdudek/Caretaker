@@ -29,8 +29,8 @@ export type Settings = {
   queue: { out: boolean };
   /** Which matters of agents that stand are looked for, and after how long; false or null switches one off. */
   agents: { limit: boolean | null; start_minutes: number | false | null; turn_minutes: number | false | null };
-  /** `only_agents`: what nothing names is the asking agent's, in its repository. `shared`: folders the person names. */
-  guard: { only_agents: boolean; shared: string[] };
+  /** `only_agents`: what nothing names is the asking agent's, in its repository. `shared`: folders the person names. `once`: the command that says whether the person agreed. */
+  guard: { only_agents: boolean; shared: string[]; once: string[] | null };
 };
 
 export type Asked = { what: string; on: string | null; address: string };
@@ -59,7 +59,7 @@ export const DEFAULTS: Settings = {
   ceilings: { programs: null },
   queue: { out: true },
   agents: { limit: true, start_minutes: 10, turn_minutes: 3 },
-  guard: { only_agents: false, shared: [] },
+  guard: { only_agents: false, shared: [], once: null },
 };
 
 export type Checked = { settings: Settings } | { wrong: string };
@@ -170,6 +170,11 @@ const mode = must('"on", "off" or "log"', (v): v is Mode => v === 'on' || v === 
 const unproven = must('"off" or "log"', (v): v is Exclude<Mode, 'on'> => v === 'off' || v === 'log');
 const some = must('a number of 1 or more, or null', (v): v is number | null => v === null || (Number.isInteger(v) && (v as number) >= 1));
 
+// a path, or a `PATH` would decide who says yes; the shells read a word a line
+const page = must('null or a list of words: a path from / or ~/, and behind it {number} and {text}', (v): v is string[] | null => v === null
+  || (Array.isArray(v) && v.every((one) => isText(one) && !/\p{Cc}/u.test(one)) && /^~?\/./.test(v[0] ?? '')
+    && ['{number}', '{text}'].every((name) => v.slice(1).some((one: string) => one.includes(name)))));
+
 const onOff = must('true, false or null', (v): v is boolean | null => v === null || typeof v === 'boolean');
 const minutes = must('a number of 1 or more, false or null', (v): v is number | false | null => v === null || v === false || (typeof v === 'number' && Number.isFinite(v) && v >= 1));
 
@@ -192,7 +197,7 @@ const all = object<Settings>({
   ceilings: object<Settings['ceilings']>({ programs: some }, DEFAULTS.ceilings),
   queue: object<Settings['queue']>({ out: flag }, DEFAULTS.queue),
   agents: object<Settings['agents']>({ limit: onOff, start_minutes: minutes, turn_minutes: minutes }, DEFAULTS.agents),
-  guard: object<Settings['guard']>({ only_agents: flag, shared: texts }, DEFAULTS.guard),
+  guard: object<Settings['guard']>({ only_agents: flag, shared: texts, once: page }, DEFAULTS.guard),
 }, DEFAULTS);
 
 /** Whether this agent is written to; one that is not named by a list is not. */

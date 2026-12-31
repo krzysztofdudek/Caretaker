@@ -77,6 +77,8 @@ small=--max-semi-space-size=1
   say "# $mark"
   # a job needs no Node, so its two words go before the question for it
   say "case \${1:-} in run | report) exec /bin/sh $(sh_quoted "$wrapper") \"\$@\" ;; esac"
+  # an agent's two words are run by the guard's own script, so that they work as the guard does
+  say "case \${1:-}:\${2:-} in guard:ask | guard:once) [ ! -r $(sh_quoted "$guard/once.sh") ] || exec /bin/sh $(sh_quoted "$guard/once.sh") \"\$@\" ;; esac"
   say "node=$(sh_quoted "$node")"
   # the service cannot say this, since it does not start without Node
   case $node in "$HOME"/*) shown="~${node#"$HOME"}" ;; *) shown=$node ;; esac

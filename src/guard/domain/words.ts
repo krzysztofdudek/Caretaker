@@ -1,5 +1,6 @@
 // What `caretaker guard` and `caretaker check` say of the guard: docs/guards.md. Pure.
 import type { Agent } from '../../shared/domain/forms.ts';
+import type { Agreed, Page } from './agreed.ts';
 import type { StartFileSaid } from './files.ts';
 import type { Rule, Stopped, Yes } from './record.ts';
 import type { Shared } from './shared.ts';
@@ -59,6 +60,22 @@ export function standing(name: string, all: Rule[], yes: Yes, folders: number | 
   }
   return out.join('\n');
 }
+
+/** Which page says yes, and what ran on it; empty where there is neither. */
+export function letThrough(page: Page | null, agreed: Agreed[], zone: string): string {
+  if (!page && !agreed.length) return '';
+  const out = page ? [`On a yes that \`${clean(page.words[0]!)}\` confirms, an agent may end one thing that is not its own. So it stands since ${stamp(page.since * 1000, zone)}.`] : [];
+  const most = 10;
+  out.push(`Let through in the last 7 days: ${agreed.length ? `${agreed.length}${agreed.length > most ? `, the newest ${most}` : ''}:` : 'none.'}`);
+  for (const one of agreed.slice(-most).reverse()) {
+    const how = one.ended === null ? 'how it ended is not known' : one.ended === 0 ? 'done' : `it ended with ${one.ended}`;
+    out.push(`  ${stamp(one.at * 1000, zone)}  ${clean(one.number)}  ${clean(one.what)}  ${clean(one.conversation)}  ${clean(one.page)} said yes; ${how}`);
+  }
+  return out.join('\n');
+}
+
+export const newPage = ({ since, words }: Page, zone: string) =>
+  `Since ${stamp(since * 1000, zone)} an agent may end one thing that is not its own, on a yes that \`${clean(words[0]!)}\` confirms. If your person did not set that, take \`guard.once\` out of config/settings.json.`;
 
 export function folderList(folders: Shared[]): string {
   const wide = Math.max(...folders.map((one) => clean(one.path).length));

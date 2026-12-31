@@ -2,15 +2,18 @@
 import type { Agent, Card } from '../../shared/domain/forms.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
+import { ONCE, pageIn } from '../domain/agreed.ts';
 import { FAULTS, RULES, SCRIPT, SINCE, stoppedIn } from '../domain/record.ts';
 import { folderLines, FOLDERS } from '../domain/shared.ts';
-import { broke, SSH, stamp, unknown, unreached } from '../domain/words.ts';
+import { broke, newPage, SSH, stamp, unknown, unreached } from '../domain/words.ts';
 
 /** `wrong` makes `check` end with 1; `also` is only said. */
 export type Troubles = { wrong: string[]; also: string[] };
 
 const DAY_S = 86_400;
 const OLD_MS = 3 * 60_000;
+/** For so long a change of the page is told. */
+const NEW_S = 7 * DAY_S;
 /** Those that the guard can reach. */
 const REACHED: Agent[] = ['claude', 'codex', 'copilot'];
 /** Whose commands may run where nothing can be written, so that no mark says nothing. */
@@ -33,6 +36,9 @@ export async function troubles({ clock, store }: { clock: Clock; store: Store },
     const at = lastLooked(await store.read('data/alive.json'));
     if (at !== null && now - at > OLD_MS) out.wrong.push(`The guard’s list of shared folders is from ${stamp(at, zone)}.`);
   }
+
+  const page = pageIn(await store.read(ONCE));
+  if (page && rules.split('\n').includes('programs') && now / 1000 - page.since < NEW_S) out.also.push(newPage(page, zone));
 
   // a conversation that began, or whose agent began, before the yes has no guard and says nothing
   const since = Number(await store.read(SINCE) ?? Number.NaN);

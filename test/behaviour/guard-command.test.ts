@@ -199,3 +199,34 @@ test('the service writes down what a refusal calls this computer, and follows th
   await world.move({ to: '08:06' });
   assert.equal(await store.read(FILE('name')), 'Cellar\n');
 });
+
+test('`guard` names the page for a yes and what was let through; check says for 7 days that it changed', async () => {
+  const { typed, store } = await open();
+  await typed('guard on');
+  assert.doesNotMatch((await typed('guard')).text, /On a yes|Let through/);
+  assert.doesNotMatch((await typed('check')).text, /On a yes/);
+  await store.write('config/settings.json', '{"guard":{"once":["~/bin/page","use","{number}","--for","{what}","--text","{text}"]}}');
+  // at once, as the rules are
+  await typed('guard on');
+  assert.match(await store.read(FILE('once')) ?? '', /^\d+\n~\/bin\/page\nuse\n/);
+  const at = Date.parse('2031-03-10T08:00:00Z') / 1000;
+  await store.write(FILE('once'), (await store.read(FILE('once')))!.replace(/^\d+/, String(at)));
+  assert.match((await typed('guard')).text, /\nOn a yes that `~\/bin\/page` confirms, an agent may end one thing that is not its own\. So it stands since 10 Mar, 08:00\.\nLet through in the last 7 days: none\.$/);
+  const line = (after: number, number: string, how: string) => `${at + after}\tthread-films\t${number}\tTERM to 7 node\t~/bin/page\t${how}\n`;
+  await store.write(FILE('agreed'), line(0, '1107', 'begun') + line(1, '1107', 'ended 0') + line(60, '1108', 'begun') + line(61, '1108', 'ended 1') + line(120, '1109', 'begun'));
+  assert.match((await typed('guard')).text, /\nLet through in the last 7 days: 3:\n {2}10 Mar, 08:02 {2}1109 {2}TERM to 7 node {2}thread-films {2}~\/bin\/page said yes; how it ended is not known\n {2}10 Mar, 08:01 {2}1108 {2}TERM to 7 node {2}thread-films {2}~\/bin\/page said yes; it ended with 1\n {2}10 Mar, 08:00 {2}1107 {2}TERM to 7 node {2}thread-films {2}~\/bin\/page said yes; done$/);
+  const said = await typed('check');
+  assert.equal(said.code, 0);
+  assert.match(said.text, /Since 10 Mar, 08:00 an agent may end one thing that is not its own, on a yes that `~\/bin\/page` confirms\. If your person did not set that, take `guard\.once` out of config\/settings\.json\./);
+  await store.write(FILE('once'), (await store.read(FILE('once')))!.replace(/^\d+/, String(at - 8 * 86_400)));
+  assert.doesNotMatch((await typed('check')).text, /on a yes that/);
+});
+
+test('`guard ask` and `guard once` are run by the guard\'s own script', async () => {
+  const { typed } = await open();
+  for (const words of ['guard ask -- kill 7', 'guard once 1107 -- kill 7']) {
+    const said = await typed(words);
+    assert.equal(said.code, 1);
+    assert.match(said.text, /^Nothing was asked or ended\. The guard’s own script runs this, and this `caretaker` does not start it\. Run install\/up again\.$/);
+  }
+});

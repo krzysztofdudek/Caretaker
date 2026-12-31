@@ -4,7 +4,7 @@ The fifth piece. The whole: [design.md](design.md). How it is put together: [arc
 
 Four rules for agents:
 
-1. **programs:** an agent ends only programs and containers that it or a child conversation started.
+1. **programs:** an agent ends only programs and containers that it or a child conversation started. A container it started again it may stop, and not remove.
 2. **folders:** it never removes or moves a folder that many use.
 3. **windows:** on a Mac it opens no password window, and reads a way without one.
 4. **machines:** on a Mac it does not start the program for virtual machines, OrbStack, while that is off.
@@ -34,6 +34,7 @@ In your own terminals they do nothing.
 | `caretaker guard on [rule …]` | the yes, for all rules or those named. `windows` comes only when it is named: the login keychain was never seen answered as open, and a wrong "closed" would sign an agent out. So does `machines`: that a machine comes up by itself is what many want of OrbStack, and only who wants it to stay off loses nothing by a refusal |
 | `caretaker guard off [rule …]` | takes it back. With the last rule the 3 lines go too |
 | `caretaker guard folders` | the shared folders, and why each is one |
+| `caretaker guard ask`, `caretaker guard once` | for an agent: one command on the person's yes, part 11 |
 
 In claude it holds for conversations that begin or are resumed after the yes. An agent types `on` or `off` only when its person asked for that.
 
@@ -105,9 +106,14 @@ A queue's job ends with `lease cancel`; its programs are the agent's only with i
 
 Looked at: `rm`, `stop`, `kill` and `restart` of docker, and those and `down` of Compose for each container of the project, when a shell or `xargs` calls them.
 
+**Who started it last may stop it.** An agent's `docker start` or `restart`, or `docker compose start`, `restart` or `up -d`, that ends with 0 writes down each container that was there before and that it did start: its number, the conversation, docker's context or host, the time, and the container's own `StartedAt`. Whether it started one is told by that `StartedAt`, read before and after: a `start` of a running container changes nothing and writes nothing, so it gives no right. For Compose only the containers of the services that the command names are looked at, or those of the whole project when it names none. The maker's label and line stay. `stop`, `kill` and `restart`, of docker and of Compose, go on for the conversation in such a line, and its parents. `rm` and `down` do not.
+
+**The line holds while the container's `StartedAt` is still the one in it,** to the nanosecond, as Docker says it. A start by the person, by Docker after a restart of the computer or of a container that ended (`--restart`), or by any program the guard does not see gives a new one, and then nobody has a right from the old line: refused as before. No clock is compared. Without an answer of Docker at either look nothing is written. **Not written** either for `start -a` or `-i`, for `up` without `-d`, and for any `--wait`: they end long after they started, and by then the start that is read may be somebody else's. Nor for a service that is named while the file comes in by a pipe, such as `-f -` or `-f <(…)`: which containers it has cannot be asked then.
+
 | The container | |
 |---|---|
 | has the label or a written number of this conversation or a child | goes on |
+| was last started by this conversation or a child, and the command is `stop`, `kill` or `restart` | goes on |
 | has another's | refused |
 | has none, and is of this linked working copy, by Compose's project, the dev container or a mounted folder | goes on |
 | anything else, or docker does not answer | refused, with the command for the person |
@@ -163,6 +169,12 @@ On the error output, with code 1. When none is the agent's, the first ends: "Lea
 
 > Caretaker: nothing was stopped. Nothing says who started the container garden-db, of ~/code/garden. If it has to go, give your person this command, for a terminal on Attic: docker stop garden-db
 
+> Caretaker: nothing was removed. The container garden-db was made by another conversation. Yours started it last, so you may stop it, but not remove it. Leave it, or tell your person.
+
+> Caretaker: nothing was removed. Nothing says who made the container garden-db, of ~/code/garden. Yours started it last, so you may stop it, but not remove it. If it has to go, give your person this command, for a terminal on Attic: docker rm garden-db
+
+> Caretaker: nothing was stopped. Nothing says who made the container garden-db, of ~/code/garden. Another conversation started it last. If it has to go, give your person this command, for a terminal on Attic: docker stop garden-db
+
 > Caretaker: nothing was removed. ~/code/films is shared: working copies hang on it. Remove what is yours by its own full path; if this path came out of a variable, the variable was empty or wrong. If all of it is yours, such as a clone you made, give your person this command, for a terminal on Attic: rm -rf ~/code/films
 
 > Caretaker: nothing was run. `security add-generic-password` would open a password window. Use a keychain of your own, named at the end of each call: security create-keychain -p test "$k"
@@ -172,6 +184,12 @@ On the error output, with code 1. When none is the agent's, the first ends: "Lea
 Whoever reads a command may sit at another computer, so each sentence that hands one over names this one: the name Caretaker uses for it, which the service writes down for the shell, and before that the computer's own, without what follows its first dot. A window refusal ends the same way: "your person runs it, in a terminal on Attic."
 
 > Caretaker: nothing was run, because OrbStack is off and `ssh` would reach for it and could start it; go on without it and leave it off, it comes back when your person opens it.
+
+Where a page is set up (part 11), a refusal that hands over a `kill`, or a `docker stop`, `kill` or `restart`, names that way first. When all of what was named is another conversation's, or a person's in a terminal, that way stands behind "Leave them, or tell your person.":
+
+> Caretaker: nothing was ended. Nothing says who started 48213 python3. If it has to go, your person can agree to it on their page: caretaker guard ask -- kill 48213. Or give them this command, for a terminal on Attic: kill 48213
+
+> Caretaker: nothing was stopped. The container garden-db is another conversation's. Leave it, or tell your person. If it has to go, your person can agree to it on their page: caretaker guard ask -- docker stop garden-db
 
 Many commands hide their error output, so each refusal is also kept for 7 days, without the command line.
 
@@ -183,6 +201,7 @@ A program that decides by itself what is dead, such as one that tidies, sets `CA
 - **`pkill -f` with a pattern that stands in the asking shell's own words** ends that shell, as it does without the guard.
 - **On a Mac the marks of the system's own programs,** such as `sh`, are hidden. The record closes most of that gap.
 - **On a Mac outside Claude Code,** a signal to `docker compose up &` reaches the shell in between and not Compose. `docker compose down` or `stop` ends it.
+- **A container that ends and starts again by itself** (`--restart`) between two commands takes the right of who started it, as a start by the person does. `StartedAt` is read right before the agent's command and right after it. A start of the same container by somebody else in between, while that command runs, counts as the agent's. For Compose that is one of the named services, or of any when none is named.
 - **Shortened long options,** such as `mv --target-dir`, are not read as the whole word.
 - **Another guard's function `kill` in the same shell** is replaced by this one and is no longer asked. Use one of the two.
 - **What a person's own `~/.zprofile` puts in front of `PATH` after the 3 lines,** as Homebrew does, comes before the guard for the scripts of a login shell of zsh: a command of that name there, such as `docker`, is not asked about. What is typed in the shell itself is guarded by its functions, outside Claude Code.
@@ -205,6 +224,8 @@ The middle of 20 runs, in milliseconds, with the guard and without it. Linux had
 | `rm -r` | 6, 0.5 | 42, 3 |
 | `mv` | 6, 0.8 | 41, 6 |
 | `docker ps` | 16, 9 | 33, 3 |
+
+A start is asked about before and after. `docker start` on Linux, measured later on a computer where `docker` alone takes 25: of a container that runs 110, before the rule of who started it last 45; of a stopped one 397, before it 279. Not measured on a Mac.
 
 ## 9. How one sees that it works
 
@@ -268,3 +289,222 @@ What is known of OrbStack stands in `guard/machines.sh` alone, so that another s
 | it is off: refused `orb`, `ssh` | 70, 80 |
 
 **The service wakes nothing either.** To know which containers are gone it reads the socket from Docker's own files and asks that. It starts `docker` only for an address of another computer, `tcp://`, that takes a connection; a context over `ssh://` is not asked, because that could wake a machine, and its lines stay.
+
+## 11. Once, on the person's yes
+
+The person may be away from a terminal and want something ended that is not the agent's. Then the agent asks them on a page of theirs, and Caretaker itself asks that page whether they agreed. An agent's word that they did counts nothing. As installed there is no such way.
+
+It holds for `kill`, `pkill`, `killall`, and for `docker stop`, `kill` and `restart`. **Never for removing,** volumes, Compose, administrator rights or the keychain. It gives no right that the account does not have.
+
+### What is typed
+
+| Typed by the agent | What it does |
+|---|---|
+| `caretaker guard ask -- kill -TERM 48213` | prints the text that the person has to agree to, and nothing else on the output. On the error output: whose each one is, and what to type after the yes |
+| `caretaker guard once <number> -- kill -TERM 48213` | makes that text anew, asks the page whether the person agreed to this very text under this number, and runs the command once |
+| `caretaker guard once <number> --words-read -- kill -TERM 48213` | the same, after the page held the yes back for words that the person wrote beside it, and the agent read them |
+
+```
+$ caretaker guard ask -- kill -TERM 48213
+End 1 program, once.
+
+Computer: Attic
+Command: kill -TERM 48213
+Signal: TERM. It asks the program to end, and the program may not do it. What it has not saved may be lost.
+
+Program 48213: node
+  Calls itself: films
+  File: /usr/local/bin/node
+  Script: /home/alice/films/server.js
+  Folder: /home/alice/films
+  Started: 2031-03-10 13:02:11 UTC
+  Whose: another conversation
+  Below it: 2 programs from its first minute, which may end with it: ffmpeg, node. Later ones may end with it too.
+```
+
+```
+$ caretaker guard ask -- kill 612
+End 1 program, once.
+
+Computer: Attic
+Command: kill 612
+Signal: TERM. It asks the program to end, and the program may not do it. What it has not saved may be lost.
+
+Program 612: OrbStack
+  File: /Applications/OrbStack.app/Contents/MacOS/OrbStack
+  Folder: /
+  Started: 2031-03-10 07:40:02 UTC
+  Whose: nobody knows who started it
+  Below it: more than 5 programs from its first minute, which may end with it. Later ones may end with it too.
+  With it: all containers and machines in it stop. Started with --rm, so removed with their data: brief.
+```
+
+```
+$ caretaker guard ask -- docker stop garden-db
+Stop 1 container, once.
+
+Computer: Attic
+Command: docker stop garden-db
+Docker: attic
+
+Container garden-db
+  Number: 3f0c… (all 64 letters)
+  Image: postgres:17
+  Started: 2031-03-10 13:02:11.123456789 UTC
+  Whose: another conversation
+  What happens: Docker sends it INT, and after 10 seconds ends it by force. What it has not saved may be lost.
+```
+
+**The agent writes nothing of this text.** It hands the output to the page as it is, and explains in its own words beside it what the program is for the person. `Docker` is how the engine calls its own computer, since the command may lead to another one. Times are in UTC, whatever zone the shell has.
+
+| Line | What it says |
+|---|---|
+| the name | that of the file. `Calls itself` stands there only when the program gives itself another name: anybody can choose that one |
+| `Script` | only for an interpreter such as `node`, `python` or `sh`: the path of the script when it can be told and is a file that is there, else "which script is not known". **Never the arguments,** because they may hold a password |
+| `Folder` | where it stands, or "cannot be read" |
+| `Whose` | as the guard knows it: another conversation, another job, a person in a terminal, the service by its name, the agent that asks, or "nobody knows who started it". No title of a conversation: the shell knows none, and the text leaves for a page |
+| `Below it` | what it started in its first minute, and what those started: by name up to five, from six on only "more than 5", 10, 20, 50 or 100. Of later ones only that they may end too: a helper that comes and goes would make another text with each look |
+| `With it` | only for a program that carries containers or virtual machines, or has one that does below it: what stops with it, and which containers were started with `--rm` and so go for good. "May" stands there when it is not sure |
+| `What happens` | how the container is stopped: its own signal and time, or those that were typed. `-t 0` and `kill` are "at once, by force" |
+
+**A value cannot forge a line:** each has a line of its own. Letters of any language stay. What breaks a line, cannot be seen, looks like a space or turns the direction of the writing is shown as `?`. When the typed command itself holds one, nothing is asked.
+
+**What looks like a key or a password goes to no page.** When the text would hold one, in the command or in a path, it is not printed. Told by the shapes of known keys and by a word such as `token=` before it, so another kind can pass.
+
+### What is let through
+
+What runs is not the typed pattern but what stands in the text: `kill` with that signal and those numbers, `docker stop` with those whole numbers. So a program that `pkill` would find a moment later is not reached.
+
+| | |
+|---|---|
+| All is the agent's own | no yes is needed, and it says so |
+| Another user's; a `security` that runs on a Mac; the asking agent's own program and all that stands above the asking shell; a number that cannot be told | nobody ends it, with a yes or without |
+| A signal that does not end, such as `STOP` or `USR1` | refused. `HUP`, `INT`, `QUIT`, `ABRT`, `KILL` and `TERM` are known, by name or number |
+| `0`, `-1`, `%1`, a word that is no number; an option of docker that is not known here | refused |
+| A container that Docker removes when it stops (`--rm`) | refused: its data would go with it |
+| A program in a container | refused, with the container's name: `docker stop` says what goes with it. On a Mac containers run in a virtual machine, and no program of one is in the list |
+| A client of Docker or Compose, such as `docker`, `docker-compose…`, `podman…`, `nerdctl` or `ctr`, and what holds a container, such as `containerd-shim`; also under another name, while it is connected to a socket of Docker, Podman or containerd | refused: a container may go with it, and with `--rm` its data. The way is `docker stop` |
+| A program that has one of these, or a program in a container, anywhere below it | refused in the same way: `timeout 600 docker run --rm …` hands the signal on |
+| The application that runs Docker, such as OrbStack or Docker Desktop, and the program of a virtual machine, such as `vfkit`, `krunkit` or `qemu-system-…` | asked, with the line `With it` |
+| A program whose file cannot be read | refused: nobody can say what it is |
+| More than 20 programs or containers | refused: nobody reads such a list on a phone |
+| One that is gone, or a container that does not run (`restart` may start it) | refused, with its name |
+
+**Something changed since the yes:** another start of the number, another file, one of several gone, one more that the pattern finds, the end of a program from the first minute that stood below it. Then the text is another, and there is no yes to it. The rest is not ended either: what is left may matter only together with what went, and only the person knows. The agent asks anew. So for an application with many helpers it names the main program alone, for the helpers end with it.
+
+A clock that was set anew, as in a virtual machine after its computer slept, moves the start of a program on Linux, and also then the agent asks anew.
+
+### The order
+
+1. The text is made. Nothing is asked when the guard refuses, or when it cannot write down what it lets through.
+2. The number is taken, in one step that only one call can do.
+3. The page is asked, for 5 minutes at most. Its yes is used up with that.
+4. The text is made once more, and when it is another, again for about two seconds. When none is the agreed one, nothing runs, and the yes is gone.
+5. It is written down, then the command runs. When it cannot be written down after all, as on a full disk, nothing runs. When the command fails, that is said. The yes is gone either way.
+
+**Two calls with one number:** the second is refused before the page is asked. After a clear no the number is free again. After "not known" it stays with its command: the same may be typed again, another command may not. A call that was cut off by force leaves its number taken, and the agent asks anew. A number that got a yes is refused from then on, whatever the page says. **The wrong number, or the text of another computer:** the text is another, so the page says no.
+
+**Ended from outside,** as by the time limit of the agent's program: it says at once that nobody knows what the page said, or that the yes is used up. The page itself is left to finish, so that it is not cut while it writes the yes down.
+
+**All of it on one computer:** the one where the program runs makes the text, asks the page and ends it. Over ssh that is the other one, and the page has to be set up there.
+
+### The page
+
+`config/settings.json` names the command that is asked. Caretaker knows no page by name.
+
+```json
+"guard": { "once": ["~/bin/page", "use", "{number}", "--for", "{what}", "--text", "{text}", "{read:--words-read}"] }
+```
+
+A list of words, run without a shell. The first is a path from `/` or `~/`, so that no `PATH` decides who is asked. `{number}` and `{text}` have to be there, `{what}` and `{read:…}` may be. `null`, or no line, switches it off. The service hands it to the shells within a minute.
+
+| It gets | |
+|---|---|
+| `{number}` | what the agent typed: letters, digits, `.`, `_` and `-`, 40 at most, not `.` or `-` first |
+| `{text}` | the path of a file with the text, the same at each try |
+| `{what}` | the command and the computer in one line, the same at each try |
+| `{read:--words-read}` | a word of its own: what stands behind `read:`, here `--words-read`, and only when the agent typed `--words-read`. Else nothing. A page without it has no such way, and then words beside a yes mean asking anew |
+
+| It answers | Caretaker |
+|---|---|
+| ends with 0, and its first line begins with the word `YES` | runs the command. The page has used the yes up by then and never says it again, and it says it only to exactly this text |
+| ends with 1, and its first line begins with `NOT YET` | runs nothing: the person wrote words beside their yes. The agent reads them whole and types the same with `--words-read`, or asks anew when they speak against it |
+| ends with 1 | runs nothing |
+| ends with 4, or not within 5 minutes | runs nothing: nobody knows. The same typed again gets the yes, if there was one |
+| anything else, also 0 without `YES` | runs nothing: the page could not be asked |
+
+What it prints is handed on to the agent whole, and comes first: it may say more than its code.
+
+### What one sees
+
+`data/guard/agreed` keeps for 7 days when, by which conversation, under which number, what, which page said yes, and how it ended. A number that stands there is not let through again, whatever the page says.
+
+```
+$ caretaker guard
+…
+On a yes that `~/bin/page` confirms, an agent may end one thing that is not its own. So it stands since 10 Mar, 13:20.
+Let through in the last 7 days: 1:
+  10 Mar, 14:30  1107  TERM to 48213 Films  thread-films  ~/bin/page said yes; done
+```
+
+**An agent could name a command that always says yes.** The guard protects from mistakes, not from intent, and what an agent of this account can write it cannot lock. But it is plain to see: `caretaker guard` names the command and since when it stands, `caretaker check` says for 7 days that it changed, and each line that was let through names the page that said yes.
+
+### The words
+
+> Caretaker: this is about 48213 Films (nobody knows).
+> Caretaker: nothing was ended yet. Hand this text to your person's page as it is, and say beside it in plain words what this is. After their yes: caretaker guard once <number> -- kill -TERM 48213
+
+> Caretaker: nothing was asked. No page for a yes is set up on this computer. Give your person this command, for a terminal on Attic: kill -TERM 48213
+
+> Caretaker: nothing was asked. 48213 node runs in the container garden-db. End that instead, so that it is known what goes with it: caretaker guard ask -- docker stop garden-db
+
+> Caretaker: nothing was asked. 48213 docker is a client of Docker or Compose, and a container may go with it. End the container by its name: caretaker guard ask -- docker stop <name>
+
+> Caretaker: nothing was asked. 48213 films is connected to Docker, so it counts as a client, and a container may go with it. End the container by its name: caretaker guard ask -- docker stop <name>
+
+> Caretaker: nothing was asked. Below 48213 timeout runs 48220 docker, a client of Docker or Compose, and a container may go with it. End the container by its name: caretaker guard ask -- docker stop <name>
+
+> Caretaker: nothing was asked. Below 48213 timeout runs 48220 films, which is connected to Docker, so it counts as a client, and a container may go with it. End the container by its name: caretaker guard ask -- docker stop <name>
+
+> Caretaker: nothing was asked. Below 48213 sh runs 48220 node, in the container garden-db. End that instead, so that it is known what goes with it: caretaker guard ask -- docker stop garden-db
+
+> Caretaker: nothing was asked. The file of 48213 films cannot be read, so nobody can say what it is.
+
+> Caretaker: nothing was asked. The text would hold what looks like a key or a password, and no such thing goes to a page. Name each program by its number, or each container by its name.
+
+> Caretaker: nothing was run. The page said no under 1107, and what it says above comes first. If something changed since you asked, such as another start of the program, ask again with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: nothing was run. The page holds the yes under 1107 back for what it says above. Read all of it. When it speaks against this or changes it, ask anew. Else type, and never the page's own command: caretaker guard once 1107 --words-read -- kill -TERM 48213
+
+> Caretaker: nothing was run. Whether your person agreed is not known. What the page says above comes first; where it says nothing of it, type exactly the same again.
+
+> Caretaker: nothing was run. This was ended from outside while the page was asked, so whether your person agreed is not known. Look at the page, or type exactly the same again.
+
+> Caretaker: nothing was run. This was ended from outside, and the yes is used up. Ask again with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: this was ended from outside while the command ran, so how it ended is not known. The yes under 1107 is used up. Look what became of it.
+
+> Caretaker: nothing was run. 1107 was taken for another command: kill -TERM 611. For this one ask anew with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: nothing was run. 1107 is being asked about by another call, or by one that was cut off. If no other call runs, ask anew with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: nothing was run. What this would end changed while the page was asked, and the yes is used up. Ask again with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: nothing was run. The yes under 1107 was used on this computer before, and one yes is one command. Ask again with what this prints: caretaker guard ask -- kill -TERM 48213
+
+> Caretaker: your person agreed under 1107, so this ran once: TERM to 48213 Films. The yes is used up.
+
+> Caretaker: your person agreed under 1107, but the command ended with 1. The yes is used up. Look what became of it, and ask again if it still has to go.
+
+> Since 10 Mar, 13:20 an agent may end one thing that is not its own, on a yes that `~/bin/page` confirms. If your person did not set that, take `guard.once` out of config/settings.json.
+
+### What stays uncovered
+
+- What `kill` was told is that the signal was sent. Whether the program ended the agent sees with `kill -0 48213`.
+- Between the second text and the signal lies a moment in which a number could be given to another program.
+- What a program calls itself, and the words it was started with, it can change while it runs. The file it cannot.
+- A client of Docker under a name of its own is known only while it is connected to a socket on this computer. One that reaches Docker over ssh or a port, or that connects a moment later, is not. On Linux that takes `ss`; without it the names alone count.
+- What `Below it` names may also go on alone: it ends only when its parent takes it along.
+- In a sandbox that lets nothing be written in `~/.oma` there is no such way.
+- An application that starts itself again, as a service does, is back a moment later.
+- A `docker restart` on a yes makes nobody the one who started it last (part 3): the yes was for one command, and the next needs another.

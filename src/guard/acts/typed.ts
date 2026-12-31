@@ -2,11 +2,13 @@
 import { checkSettings, DEFAULTS } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
+import { AGREED, agreedIn, ONCE, pageIn } from '../domain/agreed.ts';
 import { said, type StartFileSaid } from '../domain/files.ts';
 import { REFUSED, RULE_NAMES, RULES, rulesText, SINCE, stoppedIn, YES, yesOf, type Rule, type Yes } from '../domain/record.ts';
 import { folderLines, FOLDERS } from '../domain/shared.ts';
-import { clean, folderList, LINES, offer, standing } from '../domain/words.ts';
+import { clean, folderList, letThrough, LINES, offer, standing } from '../domain/words.ts';
 import type { StartFiles } from '../ports/start-files.ts';
+import { handOver } from './page.ts';
 
 export type GuardPorts = { clock: Clock; store: Store; startFiles: StartFiles; here: { home: string; mac: boolean } };
 
@@ -48,6 +50,8 @@ export async function typed(ports: GuardPorts, words: string[], name: string, zo
     if (verb === 'off') return off(ports, (named.length ? named : all) as Rule[]);
     return on(ports, (named.length ? named : all.filter((rule) => !BY_NAME.includes(rule))) as Rule[]);
   }
+  // the launcher hands these two to guard/once.sh, which needs no Node
+  if (verb === 'ask' || verb === 'once') return { text: 'Nothing was asked or ended. The guard’s own script runs this, and this `caretaker` does not start it. Run install/up again.', code: 1 };
   if (verb !== undefined) return unknown;
 
   const file = await ports.store.read(YES);
@@ -63,18 +67,23 @@ export async function typed(ports: GuardPorts, words: string[], name: string, zo
     const since = ports.clock.now() / 1000 - WEEK_S;
     const refused = stoppedIn(await ports.store.read(REFUSED)).filter((one) => one.at >= since);
     text = standing(name, all, yes, listed, files, refused, zone, asksByName);
+    const agreed = agreedIn(await ports.store.read(AGREED)).filter((one) => one.at >= since);
+    const through = letThrough(yes.rules.includes('programs') ? pageIn(await ports.store.read(ONCE)) : null, agreed, zone);
+    if (through) text += `\n${through}`;
   }
   return found ? { text, code: 0 } : { text: `${text}\n${NO_SCRIPT}`, code: 1 };
 }
 
 /** null when both are written; else why not. */
-async function write({ store }: GuardPorts, yes: Yes): Promise<string | null> {
+async function write(ports: GuardPorts, yes: Yes): Promise<string | null> {
+  const { store } = ports;
   const found = checkSettings(await store.read('config/settings.json'));
-  const { only_agents } = ('settings' in found ? found.settings : DEFAULTS).guard;
+  const { only_agents, once } = ('settings' in found ? found.settings : DEFAULTS).guard;
   try {
     await store.write(YES, `${JSON.stringify(yes)}\n`);
     // at once, and not only with the service's next minute
     await store.write(RULES, rulesText(yes, only_agents));
+    await handOver(ports, once);
     return null;
   } catch (error) {
     // whatever kept it from being written, the person is told it did not happen

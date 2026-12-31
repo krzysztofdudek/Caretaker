@@ -566,7 +566,10 @@ The design is [guards.md](guards.md). `sh` and `awk` in `guard/` decide, because
 | `shell.sh` | read by `sh`, bash 3.2 and zsh. Without an agent's mark, or while `rules` names none, its first lines return. It starts no program, puts `bin` first in `PATH`, and behind it `only/<name>` for each name whose program is there, exports `LC_CARETAKER` and defines `kill`, which ends with `builtin kill`. Each function first asks `[ -x … ]` for its file, else it runs `builtin kill` or `command rm` without a word; outside Claude Code also the other commands, because a login shell of macOS puts `/usr/bin` first, `docker` on a Mac alone: a function stands between `$!` and the program. Claude Code's own `pkill` and `rm` call ours |
 | `bin/<command>`, `only/<command>/<command>` | in `bin`: `kill`, `rm`, `mv`. In `only`: `pkill`, `killall`, `docker`, `docker-compose`; on a Mac `security`, `sudo`, `lldb`, `xcrun`, `xctrace`, `swift`, `osascript`, and with the rule `machines` `ssh`, `scp`, `sftp`, `orb`, `orbctl`, `open`. Asks `judge.sh`, then starts the next one of that name in `PATH` |
 | `judge.sh <command> <arguments>` | prints a refusal and ends with 3. **0 lets the command go on, and so does every code but 3,** then with the word that the guard did not work and a line in `faults` |
-| `machines.sh` | all that is known of the program for virtual machines, OrbStack: where its sockets are, how its programs, its application and its ssh port are called. Read by `shell.sh`, `pass.sh` and `judge.sh`; while that program runs it starts none, and `perl` asks a socket that is older than the computer's start. `pass.sh` asks it whether the program is off, and only then `judge.sh machines <command> <arguments>` |
+| `machines.sh` | all that is known of the program for virtual machines, OrbStack: where its sockets are, how its programs, its application and its ssh port are called. Read by `shell.sh`, `pass.sh`, `judge.sh` and `found.sh`; while that program runs it starts none, and `perl` asks a socket that is older than the computer's start. `pass.sh` asks it whether the program is off, and only then `judge.sh machines <command> <arguments>` |
+| `once.sh guard ask\|once …` | what `caretaker guard ask` and `caretaker guard once` run: the launcher starts it without Node. Reads the typed command strictly, has `judge.sh once <folder> <command> <arguments>` make the text, takes the number, asks the page, writes down and runs. It alone starts what the setting `guard.once` names |
+| `found.sh` | read by `judge.sh` in that mode, in place of its refusal: writes into the folder `text`, `run` (what to end: numbers, one a line; for programs the signal first), `what` (one line for `agreed`) and `whose`, or refuses. `names` and `list` there are its own; `signal`, `time` and `typed` it gets from `once.sh`. Ends with 5 when all is the agent's own, with 6 when nothing is there |
+| `shown.sh` | read by `found.sh` and `once.sh`: a value on one line without what cannot be seen, and whether a text holds what looks like a key |
 | `start-files.sh look\|put\|take` | the 3 lines in the person's files, whole or not at all, with the rights the file had. Prints for each file its state, a tab, the path |
 
 **Traps:**
@@ -581,6 +584,12 @@ The design is [guards.md](guards.md). `sh` and `awk` in `guard/` decide, because
 - A program that is not in the list and answers to signal 0 is not known, never gone.
 - **`ssh -G` runs a `Match exec`** through the shell that `SHELL` names. With one that does not exist it ends with an error instead, and only when that condition would have decided. With `false` each condition is a no.
 - **The adapter of `Engine` never starts `docker` for a socket:** it reads the address from Docker's files and asks the socket itself. A started `docker` could wake a program for virtual machines.
+- **When a program started, to the second and always the same:** what `ps` says on Linux may move by one, as it reckons from now. `found.sh` takes the 22nd field of `/proc/<number>/stat` and `btime`; on a Mac `lstart`.
+- **The page is started with the agent's own `PATH` and language,** in a group of its own, and a time limit ends it with all it started. `once.sh` runs it, and `docker`, in the background and waits: a shell hears a signal during `wait`, but not while a program in front runs.
+- **A Mac's `ps` knows only the name a program was called by.** Its file is the first `txt` of `lsof`. Both write letters beyond ASCII as numbers under `LC_ALL=C`, so they get `en_US.UTF-8`.
+- **Which program is connected to Docker:** on Linux `ss -xn` names both ends of a socket, which `/proc/net/unix` does not; on a Mac `netstat -f unix` gives the end that has the socket's path, and `lsof -U` which program holds the other.
+- **The caller's descriptors stay the caller's:** a Compose file may come through any number, so the guard takes one that is free for the input it carries over.
+- **The awk of a Mac** reads `print a == b ? c : d` as a mistake: put brackets around it.
 - On a Mac `ps -E` prints the environment behind the arguments, which may name any mark: cut them off first.
 
 ### Files, below `data/guard/`
@@ -596,13 +605,17 @@ Fields have a tab between them. A start is in seconds, and 2 more or less is the
 | `nested` | `shell.sh`, when `LC_CARETAKER` names another conversation than the shell's session | conversation, parent |
 | `shells-<day>` | `shell.sh`, on a Mac | number, time, conversation |
 | `containers` | `bin/docker`, `bin/docker-compose` | the container's whole number, conversation, docker's context or host |
+| `started` | `bin/docker`, `bin/docker-compose`, after a start that ended with 0 | the container's whole number, conversation, docker's context or host, time, the container's `StartedAt` as Docker says it. Of the lines with the number and the present `StartedAt` the first counts. A file of its own, because an older version reads each line of `containers` as a making |
 | `since` | `caretaker guard on` when the first rule comes on; `install/up` when it makes `seen` in a home that has the yes | the time of the yes, by which `check` knows the conversations that began before it |
 | `nested-since` | the service | the lines of `nested`, each with the time it was first seen |
 | `made` | `start-files.sh put`; `take` removes it once every file is clear | a start file that was not there before, a path a line. `take` removes such a file when nothing else stands in it |
 | `seen/<session>`, `seen/ssh` | `shell.sh`, when it is not there; over ssh, when it is not of today. `install/up` makes the folder, as `shell.sh` makes none | empty |
-| `refused`, `faults` | `judge.sh`, `bin/` and the function | time, conversation, command, what stood in the way |
+| `once` | the service each minute, and `caretaker guard on`, from the setting `guard.once` | the time since when it stands so, then its words, one a line. Without the file there is no such way |
+| `agreed` | `once.sh` | time, conversation, number, what, the page's command, `begun`; and once it ended the same line with `ended <code>` for `begun` |
+| `numbers/<number>` | `once.sh`, made only when it is not there, so that one call holds a number | time, command. `<number>,open`: the same, after an answer that nobody knows. `<number>,used`: the page said yes. `<number>,text`: what the page was given |
+| `refused`, `faults` | `judge.sh`, `once.sh`, `bin/` and the function | time, conversation, command, what stood in the way |
 
-The service removes `shells-` and lines of `refused`, `faults` and `nested` after 7 days, keeps the newest 200 lines of the last two at most, `seen/` with the card, and a line of `containers` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.
+The service removes `shells-` and lines of `refused`, `agreed`, `faults` and `nested` and the files of `numbers/` after 7 days, keeps the newest 200 lines of the last two at most, `seen/` with the card, and a line of `containers` or `started` only when the same context or host has answered and does not know the number. `config/guard.json` is `{"rules":["programs","folders"],"files":true}`; while it is damaged, `rules` stays.
 
 ### Ports and how they meet
 

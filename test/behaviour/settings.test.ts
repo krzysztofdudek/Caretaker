@@ -86,3 +86,12 @@ test('the settings of pausing and of the ceiling: what is left out keeps its def
   const damaged = whileDamaged(null);
   assert.deepEqual([damaged.pause.disk_room, damaged.pause.processor, damaged.pause.programs, damaged.tell.pause, damaged.queue.out], ['off', 'off', 'off', false, false]);
 });
+
+test('the page for a yes is a path and words, with the number and the text among them', () => {
+  assert.equal(settings('{}').guard.once, null);
+  const page = ['~/bin/page', '{number}', '--text={text}'];
+  assert.deepEqual(settings(JSON.stringify({ guard: { once: page } })).guard.once, page);
+  for (const wrong of [[], 'page', ['page', '{number}', '{text}'], ['~/bin/page', '{number}'], ['~/bin/page', '{text}'], ['~/bin/page', '{number}', '{text}', 'a\nb'], ['~/bin/page', '{number}', '{text}', '']]) {
+    assert.match((checkSettings(JSON.stringify({ guard: { once: wrong } })) as { wrong: string }).wrong, /^`guard\.once` must be null or a list of words: a path from \/ or ~\/, and behind it \{number\} and \{text\}$/, JSON.stringify(wrong));
+  }
+});

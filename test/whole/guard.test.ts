@@ -5,6 +5,8 @@ import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
+import { notHere } from '../driver/absent.ts';
+import { docker as real, noDocker } from '../driver/docker.ts';
 import { program } from '../driver/program.ts';
 
 const SHELL = 'test/driver/shell.sh';
@@ -906,4 +908,278 @@ test('in the folder of Claude Code, what is named after no project and holds no 
       assert.deepEqual([ran.stderr, ran.code, existsSync(path)], ['', 0, false], `${shell} ${path}`);
     }
   }
+});
+
+/** A docker that keeps, for each container, whether it runs and when it was last started. `ids` are the project of Compose. */
+function engine(t: TestContext) {
+  const c = computer(t, ['programs']);
+  const stand = join(c.top, 'stand'), state = join(c.top, 'state');
+  mkdirSync(stand);
+  mkdirSync(state);
+  writeFileSync(join(stand, 'docker'), `#!/bin/sh
+PATH=/usr/bin:/bin
+cd '${state}' || exit 1
+starts() { n=$(cat clock 2>/dev/null || echo 0); n=$((n + 1)); echo $n >clock; echo "2031-03-09T08:00:00.00000000\${n}Z" >"$1.at"; : >"$1.up"; }
+words() { for word in "$@"; do case $word in -* | [0-9]) ;; *) echo "$word" ;; esac; done; }
+case " $* " in
+  ' inspect '*'.Name'*)
+    for one in "$@"; do :; done
+    [ -e "$one.of" ] || exit 1
+    printf '%s %s\\t/%s\\t' "$one" "$(cat "$one.at")" "$one"; cat "$one.of" ;;
+  ' inspect '*)
+    [ ! -e ../silent ] || cat ../never
+    code=0
+    shift 5
+    for one in "$@"; do if [ -e "$one.at" ]; then echo "$one $(cat "$one.at")"; else code=1; fi; done
+    exit $code ;;
+  ' version '*) echo 1 ;;
+  ' context show ') echo default ;;
+  ' compose ps '*) cat ids 2>/dev/null ;;
+  ' compose up '*) for one in $(cat ids); do [ -e $one.up ] || starts $one; done ;;
+  ' compose start '*) for one in $(cat ids); do [ -e $one.up ] || starts $one; done ;;
+  ' compose restart '*) for one in $(cat ids); do starts $one; done ;;
+  ' start '* | ' container start '*)
+    [ "$1" = start ] || shift
+    shift
+    code=0
+    for one in $(words "$@"); do if [ ! -e "$one.of" ]; then code=1; elif [ ! -e "$one.up" ]; then starts "$one"; fi; done
+    exit $code ;;
+  ' restart '*) shift; for one in $(words "$@"); do starts "$one"; done ;;
+  *) echo "did: $*" ;;
+esac
+`, { mode: 0o755 });
+  const more = { PATH: `${stand}:/usr/bin:/bin` };
+  const at = (name: string) => readFileSync(join(state, `${name}.at`), 'utf8').trim();
+  let hand = 0;
+  return {
+    ...c, at,
+    /** A container that is there and does not run; `label` names the conversation that made it. */
+    has(name: string, label = '', folder = '') {
+      writeFileSync(join(state, `${name}.of`), `${label}\t${folder}\t\n`);
+      writeFileSync(join(state, `${name}.at`), '0001-01-01T00:00:00Z\n');
+    },
+    project: (...names: string[]) => writeFileSync(join(state, 'ids'), names.map((name) => `${name}\n`).join('')),
+    /** Stopped and started past the guard: by the person, or by Docker after a restart of the computer. */
+    byHand(name: string) {
+      writeFileSync(join(state, `${name}.at`), `2031-03-10T08:00:00.${++hand}Z\n`);
+      writeFileSync(join(state, `${name}.up`), '');
+    },
+    run: (command: string, who: Record<string, string> = {}) => c.run(command, { more: { ...more, ...who } }),
+    lines: () => (existsSync(join(c.data, 'started')) ? readFileSync(join(c.data, 'started'), 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t')) : []),
+  };
+}
+
+const ANOTHER = (verb: string, name: string) => `Caretaker: nothing was ${verb}. The container ${name} is another conversation's. Leave it, or tell your person.\n`;
+const NOT_REMOVE = (name: string) => `Caretaker: nothing was removed. The container ${name} was made by another conversation. Yours started it last, so you may stop it, but not remove it. Leave it, or tell your person.\n`;
+
+test('who started a container last may stop it, and not remove it', async (t) => {
+  const c = engine(t);
+  c.has('db', 'thread-garden');
+  assert.equal((await c.run('docker stop db')).stderr, ANOTHER('stopped', 'db'));
+  assert.equal((await c.run('docker start db')).stderr, '');
+  const [line, ...more] = c.lines();
+  assert.equal(more.length, 0);
+  assert.deepEqual([line![0], line![1], line![2], line![4]], ['db', ME, 'default', c.at('db')]);
+  assert.match(line![3]!, /^\d+$/);
+  for (const command of ['docker stop db', 'docker kill db', 'docker restart db', 'docker container stop db']) assert.equal((await c.run(command)).stderr, '', command);
+  for (const command of ['docker rm db', 'docker rm -f db', 'docker container rm db']) assert.equal((await c.run(command)).stderr, NOT_REMOVE('db'), command);
+  assert.equal(existsSync(join(c.data, 'containers')), false);
+});
+
+test('a start past the guard after the line was written takes the right away', async (t) => {
+  const c = engine(t);
+  c.has('db', 'thread-garden');
+  await c.run('docker start db');
+  c.byHand('db');
+  assert.equal((await c.run('docker stop db')).stderr, ANOTHER('stopped', 'db'));
+  assert.equal((await c.run('docker rm db')).stderr, ANOTHER('removed', 'db'));
+});
+
+test('only a start that did start and ended well is written down', async (t) => {
+  const c = engine(t);
+  c.has('db', 'thread-garden');
+  c.byHand('db');
+  // it ran already
+  await c.run('docker start db');
+  // one of them is not there, so the command failed
+  c.has('web', 'thread-garden');
+  await c.run('docker start web gone');
+  // attached, so it ends long after it started
+  c.has('log', 'thread-garden');
+  await c.run('docker start -a log');
+  c.has('shell', 'thread-garden');
+  await c.run('docker start -ai shell');
+  assert.deepEqual(c.lines(), []);
+  for (const name of ['db', 'web', 'log', 'shell']) assert.equal((await c.run(`docker stop ${name}`)).stderr, ANOTHER('stopped', name), name);
+});
+
+test('a later start by another conversation takes the place of an earlier one, and the making stays', async (t) => {
+  const c = engine(t);
+  const other = { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000007', T3CODE_THREAD_ID: 'thread-attic' };
+  c.has('db', 'thread-garden');
+  await c.run('docker start db');
+  await c.run('docker restart -t 1 db', other);
+  // it was mine to restart by nothing but my own start
+  assert.equal((await c.run('docker stop db')).stderr, '');
+  c.byHand('db');
+  c.has('web', 'thread-garden');
+  await c.run('docker start web');
+  await c.run('docker restart web');
+  assert.equal(c.lines().filter((line) => line[0] === 'web').length, 2);
+  assert.equal((await c.run('docker stop web')).stderr, '');
+  c.record('started', `${readFileSync(join(c.data, 'started'), 'utf8')}web\tthread-attic\tdefault\t1\t2031-03-11T08:00:00Z\n`);
+  writeFileSync(join(c.top, 'state', 'web.at'), '2031-03-11T08:00:00Z\n');
+  assert.equal((await c.run('docker stop web')).stderr, ANOTHER('stopped', 'web'));
+  assert.equal((await c.run('docker stop web', other)).stderr, '');
+  assert.equal((await c.run('docker rm web', { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000009', T3CODE_THREAD_ID: 'thread-garden' })).stderr, '');
+});
+
+test('what a child started is its parent\'s to stop, and not the other way about', async (t) => {
+  const c = engine(t);
+  const child = { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000007', T3CODE_THREAD_ID: 'thread-attic' };
+  c.has('db', 'thread-garden');
+  c.has('web', 'thread-garden');
+  c.record('nested', `thread-attic\t${ME}\n`);
+  await c.run('docker start db', child);
+  assert.equal((await c.run('docker stop db')).stderr, '');
+  await c.run('docker start web');
+  assert.equal((await c.run('docker stop web', child)).stderr, ANOTHER('stopped', 'web'));
+});
+
+test('a container that nobody is known to have made may be stopped by who started it, and the words stay true', async (t) => {
+  const c = engine(t);
+  const other = { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000007', T3CODE_THREAD_ID: 'thread-attic' };
+  c.has('db', '', '/srv/garden');
+  await c.run('docker start db');
+  assert.equal((await c.run('docker stop db')).stderr, '');
+  assert.equal((await c.run('docker rm db')).stderr, 'Caretaker: nothing was removed. Nothing says who made the container db, of /srv/garden. Yours started it last, so you may stop it, but not remove it. If it has to go, give your person this command, for a terminal on Attic: docker rm db\n');
+  assert.equal((await c.run('docker stop db', other)).stderr, 'Caretaker: nothing was stopped. Nothing says who made the container db, of /srv/garden. Another conversation started it last. If it has to go, give your person this command, for a terminal on Attic: docker stop db\n');
+});
+
+test('what Compose starts that was there already may be stopped by it, and not taken down', async (t) => {
+  for (const command of ['docker compose up -d', 'docker compose up --detach --no-build', 'docker compose start']) {
+    const c = engine(t);
+    c.has('db', 'thread-garden');
+    c.project('db');
+    assert.equal((await c.run(command)).stderr, '', command);
+    assert.deepEqual(c.lines().map((line) => [line[0], line[1], line[4]]), [['db', ME, c.at('db')]], command);
+    assert.equal((await c.run('docker compose stop')).stderr, '', command);
+    // `down` stops before it removes, so the refusal begins as for every `down`
+    assert.equal((await c.run('docker compose down')).stderr, NOT_REMOVE('db').replace('was removed', 'was stopped'), command);
+    assert.equal((await c.run('docker compose rm -s db')).stderr, NOT_REMOVE('db'), command);
+    assert.equal(existsSync(join(c.data, 'containers')), false, command);
+  }
+  // a restart is a stop first, so only who may stop it gets that far
+  const again = engine(t);
+  again.has('db', 'thread-garden');
+  again.project('db');
+  assert.equal((await again.run('docker compose restart')).stderr, ANOTHER('restarted', 'db'));
+  await again.run('docker compose up -d');
+  assert.equal((await again.run('docker compose restart -t 1')).stderr, '');
+  assert.deepEqual(again.lines().map((line) => line[4])[1], again.at('db'));
+  const attached = engine(t);
+  attached.has('db', 'thread-garden');
+  attached.project('db');
+  await attached.run('docker compose up');
+  assert.deepEqual(attached.lines(), []);
+});
+
+test('a Docker that says nothing about a start does not hold it up, and nothing is written down', async (t) => {
+  const c = engine(t);
+  execFileSync('mkfifo', [join(c.top, 'never')]);
+  c.has('db', 'thread-garden');
+  writeFileSync(join(c.top, 'silent'), '');
+  const record = join(c.guard, 'record.sh');
+  writeFileSync(record, readFileSync(record, 'utf8').replace('_caretaker_limit=5', '_caretaker_limit=1'));
+  const ran = await c.run('docker start db; echo $?');
+  assert.deepEqual([ran.stdout, ran.stderr, c.lines()], ['0\n', '', []]);
+});
+
+const SOCKET = process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock';
+const absent = await noDocker(SOCKET);
+if (absent) notHere('real docker for the guard', absent);
+
+// What the stand-ins above take Docker to do: `StartedAt` is new at each start and only then, and Compose starts what is there.
+if (!absent) test('real docker: who started a container last may stop it, until it is started past the guard', async (t) => {
+  const c = computer(t, ['programs']);
+  const name = `caretaker-starts-${process.pid}`, project = `${name}-compose`;
+  const file = join(c.top, 'compose.yml');
+  writeFileSync(file, 'services:\n  films:\n    image: alpine:3\n    command: sleep 600\n    init: true\n');
+  const compose = ['compose', '-f', file, '-p', project];
+  t.after(() => {
+    for (const args of [['rm', '-f', name], ['compose', '-p', project, 'down', '-t', '0']]) try { real(args); } catch { /* it was never made */ }
+  });
+  // made past the guard, so for it they are another's and nobody's
+  real(['create', '--init', '--name', name, '--label', 'caretaker.conversation=thread-garden', 'alpine:3', 'sleep', '600']);
+  real([...compose, 'create']);
+  const run = (command: string) => c.run(command, { more: { PATH: '/usr/local/bin:/usr/bin:/bin', ...process.env.DOCKER_HOST ? { DOCKER_HOST: SOCKET } : {} } });
+  const lines = () => (existsSync(join(c.data, 'started')) ? readFileSync(join(c.data, 'started'), 'utf8').split('\n').filter(Boolean).length : 0);
+  const of = `the container ${name}`;
+  assert.match((await run(`docker stop -t 0 ${name}`)).stderr, /another conversation's/, of);
+  assert.equal((await run(`docker start ${name}`)).stdout, `${name}\n`);
+  assert.equal(lines(), 1);
+  // it runs, so this starts nothing
+  await run(`docker start ${name}`);
+  assert.equal(lines(), 1);
+  assert.equal((await run(`docker stop -t 0 ${name}`)).stderr, '');
+  assert.match((await run(`docker rm ${name}`)).stderr, /was made by another conversation\. Yours started it last/);
+  real(['start', name]);
+  assert.match((await run(`docker stop -t 0 ${name}`)).stderr, /another conversation's/);
+  assert.equal((await run(`docker compose -f '${file}' -p ${project} up -d`)).code, 0);
+  assert.equal(lines(), 2);
+  assert.equal((await run(`docker compose -f '${file}' -p ${project} stop -t 0`)).code, 0);
+  assert.match((await run(`docker compose -f '${file}' -p ${project} down -t 0`)).stderr, /Yours started it last, so you may stop it, but not remove it/);
+});
+
+test('only what Compose was told to start counts as started by the agent, and nothing after a wait', async (t) => {
+  const c = computer(t);
+  const stand = join(c.top, 'stand'), a = 'a'.repeat(64), b = 'b'.repeat(64);
+  mkdirSync(stand);
+  // while the command runs, somebody starts `db` by hand
+  writeFileSync(join(stand, 'docker'), `#!/bin/sh
+case "$*" in
+  'compose ps -aq --no-trunc web') echo ${a} ;;
+  'compose ps'*) printf '${a}\\n${b}\\n' ;;
+  inspect*) for one in "$@"; do case $one in ${a} | ${b}) echo "$one $(cat "${stand}/$one" 2>/dev/null || echo old)" ;; esac; done ;;
+  'context show') echo default ;;
+  'compose up'* | 'compose start'* | 'compose restart'*) echo new >'${stand}/${a}'; echo new >'${stand}/${b}' ;;
+esac
+`, { mode: 0o755 });
+  // made by it, so that a restart gets that far
+  writeFileSync(join(c.data, 'containers'), [a, b].map((one) => `${one}\t${ME}\tdefault\n`).join(''));
+  const run = async (command: string) => {
+    for (const one of [a, b]) rmSync(join(stand, one), { force: true });
+    rmSync(join(c.data, 'started'), { force: true });
+    await c.run(command, { more: { PATH: `${stand}:/usr/bin:/bin` } });
+    return existsSync(join(c.data, 'started')) ? readFileSync(join(c.data, 'started'), 'utf8').trim().split('\n').map((line) => line[0]) : [];
+  };
+  assert.deepEqual(await run('docker compose up -d --timeout 3 web'), ['a']);
+  assert.deepEqual(await run('docker compose restart -t 1 web'), ['a']);
+  assert.deepEqual(await run('docker compose start web'), ['a']);
+  assert.deepEqual(await run('docker compose up -d'), ['a', 'b']);
+  for (const waits of ['up -d --wait web', 'up --wait', 'up --wait=true -d', 'start --wait web', 'up --detach=false web']) assert.deepEqual(await run(`docker compose ${waits}`), [], waits);
+});
+
+for (const [how, command] of [
+  ['<( )', 'docker compose -f <(cat c.yml) up -d'], ['/dev/fd/3', 'docker compose -f /dev/fd/3 up -d 3< <(cat c.yml)'],
+  ['/proc/self/fd/3', 'docker compose --file=/proc/self/fd/3 up -d 3< <(cat c.yml)'], ['a named pipe', 'mkfifo pipe; cat c.yml >pipe & docker compose -f pipe up -d'],
+] as const) test(`a Compose file through ${how} is left to Compose`, async (t) => {
+  if (process.platform !== 'linux' && how.startsWith('/proc')) return;
+  const c = docker(t);
+  writeFileSync(join(c.top, 'c.yml'), 'services: {}\n');
+  // the stand-in reads what is behind -f
+  writeFileSync(join(c.stand, 'docker'), `#!/bin/sh
+for one in "$@"; do case $before:$one in -f:*) file=$one ;; *:--file=*) file=\${one#*=} ;; esac; before=$one; done
+case "$*" in *' ps '*) [ -z "$file" ] || cat "$file" >/dev/null ;; *' up '*) cat "$file" >'${c.top}/got' ;; esac
+`, { mode: 0o755 });
+  assert.equal((await c.run(command)).stderr, '');
+  assert.equal(c.read('got'), 'services: {}\n');
+});
+
+test('a Compose file through a pipe says nothing of its project, so only a named one is taken down', async (t) => {
+  const c = docker(t);
+  writeFileSync(join(c.top, 'c.yml'), 'services: {}\n');
+  assert.match((await c.run('docker compose -f <(cat c.yml) down')).stderr, /The Compose file comes through a pipe, which the guard leaves to Docker, so it cannot tell which containers these are\. Name the project with -p\./);
+  writeFileSync(join(c.top, 'ids'), '');
+  assert.equal((await c.run('docker compose -p garden -f <(cat c.yml) down')).stderr, '');
 });

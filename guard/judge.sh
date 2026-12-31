@@ -1,6 +1,7 @@
 #!/bin/sh
 # judge.sh <command> <arguments>: may this command of an agent run? docs/guards.md, parts 3 and 4.
 # judge.sh machines <command> <arguments>: would it start virtual machines that are off? docs/guards.md, part 10.
+# judge.sh once <folder> <command> <arguments>: what would it end, as the text for the person's yes? docs/guards.md, part 11.
 # 3 and a refusal on the error output: no. Everything else lets the command go on.
 # what this changes for itself goes back before docker is asked: its files may read any variable
 _caretaker_given=$PATH
@@ -14,7 +15,9 @@ _caretaker_nl='
 _caretaker_command=$1
 [ $# -gt 0 ] && shift
 _caretaker_about=$_caretaker_command
-if [ "$_caretaker_about" = machines ]; then _caretaker_command=${1:-}; [ $# = 0 ] || shift; fi
+_caretaker_once=
+if [ "$_caretaker_about" = once ]; then _caretaker_once=$1 _caretaker_about=$2; shift; fi
+if [ "$_caretaker_about" = machines ] || [ -n "$_caretaker_once" ]; then _caretaker_command=${1:-}; [ $# = 0 ] || shift; fi
 [ "${CARETAKER_GUARD:-}" = off ] && exit 0
 
 _caretaker_here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
@@ -62,6 +65,15 @@ computer() {
   [ ! -r "$_caretaker_data/name" ] || IFS= read -r _caretaker_computer_ <"$_caretaker_data/name"
   [ -n "$_caretaker_computer_" ] || { _caretaker_computer_=$(uname -n); _caretaker_computer_=${_caretaker_computer_%%.*}; }
   printf '%s' "$_caretaker_computer_"
+}
+
+# Where a page for the person's yes is set up: how to get it. docs/guards.md, part 11.
+page_for() { [ ! -s "$_caretaker_data/once" ] || printf 'your person can agree to it on their page: caretaker guard ask -- %s' "$1"; }
+# handed_over <command>: the way over the page first, then the command for a terminal
+handed_over() {
+  _caretaker_way=$(page_for "$1")
+  if [ -n "$_caretaker_way" ]; then printf '%s. Or give them' "$_caretaker_way"; else printf 'give your person'; fi
+  printf ' this command, for a terminal on %s: %s' "$(computer)" "$1"
 }
 
 # Kept for 7 days, without the command line: many commands hide their error output.
@@ -350,6 +362,7 @@ judge_programs() {
   # a line for each number that was asked about, or the answer is not whole
   [ $_caretaker_answered_for = $_caretaker_asked_for ] || refuse 'the list of programs did not come' "$_caretaker_not_listed"
   _caretaker_judged=${_caretaker_judged%"$_caretaker_nl"}
+  [ -z "$_caretaker_once" ] || { found_programs "$1" "$2"; return; }
   [ -n "$_caretaker_judged" ] || return 0
   printf '%s\n' "$_caretaker_judged" | grep -qv "${_caretaker_tab}own${_caretaker_tab}" || return 0
 
@@ -360,12 +373,17 @@ judge_programs() {
   if [ "$_caretaker_unknown" = "$_caretaker_total" ]; then
     _caretaker_said=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $3 }')
     _caretaker_numbers=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '{ printf " %s", $1 }')
-    refuse 'nobody knows who started it' "nothing was ended. Nothing says who started $_caretaker_said. If it has to go, give your person this command, for a terminal on $(computer): kill${2:+ $2}$_caretaker_numbers"
+    refuse 'nobody knows who started it' "nothing was ended. Nothing says who started $_caretaker_said. If it has to go, $(handed_over "kill${2:+ $2}$_caretaker_numbers")"
   fi
   _caretaker_said=$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '$2 != "own" { if (++n <= 8) printf "%s%s %s (%s)", (n > 1 ? ", " : ""), $1, $3, $4 } END { if (n > 8) printf " and %d more", n - 8 }')
   _caretaker_are=is
   [ "$_caretaker_others" = 1 ] || _caretaker_are=are
   _caretaker_end="Leave them, or tell your person."
+  # a page helps only with what a yes may end
+  if [ -z "$_caretaker_own" ] && ! printf '%s\n' "$_caretaker_judged" | awk -F '\t' '$4 ~ /^(another user|the agent itself|not known|a password question.*)$/ { found = 1 } END { exit !found }'; then
+    _caretaker_way=$(page_for "kill${2:+ $2}$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '{ printf " %s", $1 }')")
+    [ -z "$_caretaker_way" ] || _caretaker_end="$_caretaker_end If it has to go, $_caretaker_way"
+  fi
   [ -z "$_caretaker_own" ] || _caretaker_end="End yours alone: kill${2:+ $2}$_caretaker_own"
   refuse "$(printf '%s\n' "$_caretaker_judged" | awk -F '\t' '$2 != "own" { print $4; exit }')" "nothing was ended. $_caretaker_others of these $_caretaker_are not yours: $_caretaker_said. $_caretaker_end"
 }
@@ -734,6 +752,9 @@ judge_folders() {
 
 # ---- containers: docs/guards.md, part 3 ----
 
+# whether the person's yes on a page may let it through: docs/guards.md, part 11
+_caretaker_agreeable=
+
 # `docker` is the program; `options` are the words before the verb that say which docker is meant, one a line
 docker_() {
   set -f
@@ -744,9 +765,10 @@ docker_() {
   within "$_caretaker_work/out" caller "$@"
 }
 
-# container <id or name>: prints nothing when it may be touched, else its name and whose it is.
+# container <id or name>: prints nothing when it may be touched by _caretaker_verb, else its name and whose it is.
+# Who started it last may stop it: a line of `started` counts only while the container's StartedAt is still the one in it.
 container() {
-  docker_ inspect --type container --format '{{.Id}}{{"\t"}}{{.Name}}{{"\t"}}{{index .Config.Labels "'"$_caretaker_label"'"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\t"}}{{index .Config.Labels "devcontainer.local_folder"}}{{range .Mounts}}{{if eq .Type "bind"}}{{"\t"}}{{.Source}}{{end}}{{end}}' "$1"
+  docker_ inspect --type container --format '{{.Id}} {{.State.StartedAt}}{{"\t"}}{{.Name}}{{"\t"}}{{index .Config.Labels "'"$_caretaker_label"'"}}{{"\t"}}{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\t"}}{{index .Config.Labels "devcontainer.local_folder"}}{{range .Mounts}}{{if eq .Type "bind"}}{{"\t"}}{{.Source}}{{end}}{{end}}' "$1"
   _caretaker_answered=$?
   if [ $_caretaker_answered != 0 ]; then
     [ $_caretaker_answered != 126 ] || { printf '%s\tcircle\t\n' "$1"; return; }
@@ -754,16 +776,21 @@ container() {
     return
   fi
   sed 's/<no value>//g' "$_caretaker_work/out" >"$_caretaker_work/one" || { printf '%s\tsilent\t\n' "$1"; return; }
-  awk -F '\t' -v asked="$1" -v mine=" $_caretaker_owned " -v written="$_caretaker_data/containers" -v copy="$_caretaker_copy" -v repo="$_caretaker_repo" '
+  awk -F '\t' -v asked="$1" -v mine=" $_caretaker_owned " -v written="$_caretaker_data/containers" -v started="$_caretaker_data/started" -v verb="$_caretaker_verb" -v copy="$_caretaker_copy" -v repo="$_caretaker_repo" '
     function inside(path, root) { return root != "" && path != "" && (path == root || index(path, root "/") == 1) }
     NR == 1 {
       name = $2; sub(/^\//, "", name); owner = $3
-      while ((getline line < written) > 0) { split(line, w, "\t"); if (w[1] == $1) owner = w[2] }
-      if (owner != "") { if (!index(mine, " " owner " ")) print name "\tanother\t"; exit }
+      split($1, id, " ")
+      while ((getline line < written) > 0) { split(line, w, "\t"); if (w[1] == id[1]) owner = w[2] }
+      starter = ""
+      if (id[2] != "") while ((getline line < started) > 0) { split(line, s, "\t"); if (s[1] == id[1] && s[5] == id[2]) { starter = s[2]; break } }
+      own = starter != "" && index(mine, " " starter " ")
+      if (own && (verb == "stop" || verb == "kill" || verb == "restart")) exit
+      if (owner != "") { if (!index(mine, " " owner " ")) print name "\t" (own ? "started" : "another") "\t"; exit }
       for (i = 4; i <= NF; i++) if (inside($i, copy)) exit
       if (repo != "") { folders = 0; for (i = 4; i <= NF; i++) if ($i != "") { folders++; if (inside($i, repo)) exit }
         if (!folders && asked == name) exit }
-      print name "\tnobody\t" ($4 != "" ? $4 : $5) }' "$_caretaker_work/one"
+      print name "\t" (own ? "mine" : starter != "" ? "theirs" : "nobody") "\t" ($4 != "" ? $4 : $5) }' "$_caretaker_work/one"
 }
 
 # judge_containers <verb> <command for the person> <names, one a line>
@@ -781,6 +808,7 @@ judge_containers() {
   _caretaker_copy=$(linked_copy)
   _caretaker_repo=
   ! on only_agents || _caretaker_repo=$(repository)
+  [ -z "$_caretaker_once" ] || { found_containers "$_caretaker_verb" "$@"; return; }
   _caretaker_foreign=
   for _caretaker_name in "$@"; do
     _caretaker_one=$(container "$_caretaker_name")
@@ -791,11 +819,21 @@ judge_containers() {
   _caretaker_foreign=${_caretaker_foreign%%"$_caretaker_nl"*}
   _caretaker_name=${_caretaker_foreign%%"$_caretaker_tab"*} _caretaker_foreign=${_caretaker_foreign#*"$_caretaker_tab"}
   _caretaker_whose=${_caretaker_foreign%%"$_caretaker_tab"*} _caretaker_folder=${_caretaker_foreign#*"$_caretaker_tab"}
+  _caretaker_only='Yours started it last, so you may stop it, but not remove it.'
+  if [ -n "$_caretaker_agreeable" ]; then _caretaker_offer="If it has to go, $(handed_over "$_caretaker_told")"
+  else _caretaker_offer="If it has to go, give your person this command, for a terminal on $(computer): $_caretaker_told"; fi
   case $_caretaker_whose in
     circle) circle ;;
     silent) _caretaker_said="Docker did not answer, so nobody knows whose $_caretaker_name is. Try again." ;;
-    another) _caretaker_said="The container $_caretaker_name is another conversation's. Leave it, or tell your person." ;;
-    *) _caretaker_said="Nothing says who started the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. If it has to go, give your person this command, for a terminal on $(computer): $_caretaker_told" ;;
+    another)
+      _caretaker_said="The container $_caretaker_name is another conversation's. Leave it, or tell your person."
+      _caretaker_way=
+      [ -z "$_caretaker_agreeable" ] || _caretaker_way=$(page_for "$_caretaker_told")
+      [ -z "$_caretaker_way" ] || _caretaker_said="$_caretaker_said If it has to go, $_caretaker_way" ;;
+    started) _caretaker_said="The container $_caretaker_name was made by another conversation. $_caretaker_only Leave it, or tell your person." _caretaker_whose=another ;;
+    mine) _caretaker_said="Nothing says who made the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. $_caretaker_only $_caretaker_offer" _caretaker_whose=nobody ;;
+    theirs) _caretaker_said="Nothing says who made the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. Another conversation started it last. $_caretaker_offer" _caretaker_whose=nobody ;;
+    *) _caretaker_said="Nothing says who started the container $_caretaker_name${_caretaker_folder:+, of $_caretaker_folder}. $_caretaker_offer" ;;
   esac
   refuse "$_caretaker_whose container" "nothing was $_caretaker_done_. $_caretaker_said"
 }
@@ -831,6 +869,7 @@ do_docker() {
     [ $# -gt 0 ] && shift
   done
   start_work || refuse 'no room' "$_caretaker_no_room"
+  case $_caretaker_verb in stop | kill | restart) _caretaker_agreeable=1 ;; esac
   judge_containers $_caretaker_verb "$_caretaker_typed" "$_caretaker_names"
 }
 
@@ -841,25 +880,30 @@ do_compose() {
   compose '' "docker-compose $(quoted_words "$@")" "$@"
 }
 
+# As in pass.sh: what can be read only once, so that whoever looks into it takes it from the real command.
+a_pipe() { case $1 in - | /dev/stdin | /dev/fd/* | /proc/*/fd/*) return 0 ;; esac; [ -p "$1" ]; }
+piped() { case $1 in - | /dev/stdin) _caretaker_piped='from standard input' ;; *) ! a_pipe "$1" || _caretaker_piped='through a pipe' ;; esac; }
+
 # compose <"compose" and a line break for `docker compose`, else nothing> <as typed> <its words>
 compose() {
   _caretaker_plugin=$1 _caretaker_typed=$2
   shift 2
   # Compose means the project of the folder it is typed in, so the offered command begins there
   _caretaker_typed="cd $(quote "$(pwd -P)") && $_caretaker_typed"
-  _caretaker_which= _caretaker_project=${COMPOSE_PROJECT_NAME:-} _caretaker_piped=0
+  _caretaker_which= _caretaker_project=${COMPOSE_PROJECT_NAME:-} _caretaker_piped=
   while [ $# -gt 0 ]; do
     case $1 in
       -f | --file | -p | --project-name | --project-directory | --env-file | --profile)
         case $1:${2:-} in
-          -f:- | --file:- | -f:/dev/stdin | --file:/dev/stdin) _caretaker_piped=1 ;;
+          -f:* | --file:* | --env-file:*) piped "${2:-}" ;;
           -p:* | --project-name:*) _caretaker_project=${2:-} ;;
         esac
         _caretaker_which="$_caretaker_which$1$_caretaker_nl${2:-}$_caretaker_nl"; shift; [ $# -gt 0 ] && shift ;;
       --ansi | --progress | --parallel) shift; [ $# -gt 0 ] && shift ;;
       -*)
         case $1 in
-          -f- | --file=- | --file=/dev/stdin) _caretaker_piped=1 ;;
+          --file=* | --env-file=*) piped "${1#*=}" ;;
+          -f?*) piped "${1#-f}" ;;
           --project-name=*) _caretaker_project=${1#*=} ;;
           -p?*) _caretaker_project=${1#-p} ;;
         esac
@@ -884,11 +928,11 @@ compose() {
   start_work || refuse 'no room' "$_caretaker_no_room"
   set -f
   IFS=$_caretaker_nl
-  if [ $_caretaker_piped = 1 ]; then
+  if [ -n "$_caretaker_piped" ]; then
     # the file is on the input, which stays for the real command: only the project's name says which containers
     unset IFS
     set +f
-    [ -n "$_caretaker_project" ] || refuse 'compose from standard input' "nothing was stopped. The Compose file comes from standard input, which the guard leaves to Docker, so it cannot tell which containers these are. Name the project with -p."
+    [ -n "$_caretaker_project" ] || refuse "compose $_caretaker_piped" "nothing was stopped. The Compose file comes $_caretaker_piped, which the guard leaves to Docker, so it cannot tell which containers these are. Name the project with -p."
     set -f
     IFS=$_caretaker_nl
     set -- "$_caretaker_docker" $_caretaker_options ps -aq --no-trunc --filter "label=com.docker.compose.project=$_caretaker_project"
@@ -1293,6 +1337,7 @@ judge_machines() {
   refuse "$_caretaker_host is off" "nothing was run, because $_caretaker_host is off and \`$_caretaker_command\` would reach for it and could start it; go on without it and leave it off, it comes back when your person opens it."
 }
 
+[ -z "$_caretaker_once" ] || . "$_caretaker_here/found.sh" || exit 2
 case $_caretaker_about in
   machines) judge_machines "$@" ;;
   kill) do_kill "$@" ;;

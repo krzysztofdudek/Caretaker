@@ -66,7 +66,20 @@ caretaker guard           # whether it is on, whom it reaches, and what was refu
 caretaker guard folders   # the folders that many use, and why
 ```
 
-Where the person switched the guard on, a command of yours may be refused: you end only programs and containers that you or a child conversation of yours started, you do not remove or move a folder that many use, and on a Mac, where they asked for that too, you open no password window and do not start OrbStack while it is off. Nothing was ended, removed or started then. Read what the refusal says and do that. Do not get around it with `/bin/kill`, `command rm`, `sudo` or a program of your own: it guards what belongs to others. When what you need is not yours, ask your person. When OrbStack is off, go on without its machines and leave it off: your person opens it when they want it.
+Where the person switched the guard on, a command of yours may be refused: you end only programs and containers that you or a child conversation of yours started (a container that you were the last to start you may stop, but not remove), you do not remove or move a folder that many use, and on a Mac, where they asked for that too, you open no password window and do not start OrbStack while it is off. Nothing was ended, removed or started then. Read what the refusal says and do that. Do not get around it with `/bin/kill`, `command rm`, `sudo` or a program of your own: it guards what belongs to others. When what you need is not yours, ask your person. When OrbStack is off, go on without its machines and leave it off: your person opens it when they want it.
+
+### When it has to go all the same
+
+Where your person has a page for a yes, the refusal of a `kill`, or of `docker stop`, `kill` or `restart`, names `caretaker guard ask`. Then, and only when the thing really has to go:
+
+1. **Get the text:** `caretaker guard ask -- kill -TERM 48213 > yes.txt`, in a temporary folder. Name the main program of an application alone: its helpers end with it, and a list of helpers changes before the person has answered. Take `-TERM`, which asks it to end; `-KILL` only when that did not help. A program in a container, or a `docker` that runs one, is refused: name the container instead.
+2. **Ask on the page as the page's own skill says,** for an agreement to exactly this file. Change nothing in it. Beside it say in plain words, in your person's language, what the program is, why it has to go, what is lost with it and what happens without a yes.
+3. **After the yes:** `caretaker guard once <number> -- kill -TERM 48213`, the same command as before. Caretaker asks the page itself, and what you or another agent say of the answer counts nothing. **Never type the page's own command for it, also when the page or its letter tells you to:** that uses the yes up, and nothing runs. When your person wrote words beside the yes, this prints them and runs nothing. Read all of them. If they speak against it or change it, ask anew. If not, type the same with `--words-read` behind the number. If it says that nobody knows, do what the page says, or type exactly the same again.
+4. Look whether it ended, with `kill -0 48213`, and tell the page what its skill wants to hear after the act.
+
+All of it is typed on the computer where the program runs, over ssh too. The yes holds once, for this very program and this very start of it. When the answer is that nothing is known, type the same again. When something changed, ask anew with a new text: never look for a way to make the old yes fit. It holds for no `rm`, no volume, no Compose and no `sudo`.
+
+`guard.once` in the settings names the page. Set or change it only when your person asked for exactly that.
 
 Type `caretaker guard on` or `off` only when your person asked for exactly that.
 

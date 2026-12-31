@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0 (2026-12-31)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- With the guard on, you can let an agent end a program or stop a container that is not its own, for example from your phone. The agent asks on a page of yours. There you read what it is, whose it is, on which computer, and what is lost. Caretaker asks the page itself whether you agreed to exactly that, and lets the command through once. An agent's word is not enough, and a yes never holds for removing. As installed this is off: `docs/guards.md`, part 11, says how to name your page under `guard.once` in the settings.
+- `caretaker guard` lists what was let through in the last 7 days. `caretaker check` says for 7 days that such a page was set or changed.
+
+### Changed
+
+- With the guard on, the agent that started a container last may stop or restart it, also when another conversation made it. Only the conversation that made it may remove it. When you start the container by hand, or Docker does after a restart of the computer, that right ends. For containers that agents started before this update it begins with their next start.
+
+### Fixed
+
+- With the guard on, `docker compose -f <(…) up` works again. The guard read the piped file first, and Compose found it empty.
+
 ## 0.9.0 (2026-12-31)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.
