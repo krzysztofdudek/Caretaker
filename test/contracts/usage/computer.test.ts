@@ -67,14 +67,15 @@ const suite = (it: Case<Rig>) => {
     if (found.programs.some((p) => p.responsible !== null)) assert.ok(memory_free! <= memory_left! + memory! / 50, `${memory_free} free, ${memory_left} left`);
     else assert.equal(memory_free, memory_left);
   }));
-  test(...it('the person is told by two figures and nothing else, and a look after it works', async ({ computer }) => {
+  test(...it('the person is told by three facts and nothing else, and a look after it works', async ({ computer }) => {
     const about = await computer.about();
     const person = await computer.person();
     if (about.system === 'linux') assert.equal(person, null);
     else {
-      assert.deepEqual(Object.keys(person!).sort(), ['idle_seconds', 'locked']);
+      assert.deepEqual(Object.keys(person!).sort(), ['display_held', 'idle_seconds', 'locked']);
       assert.ok(person!.idle_seconds === null || (Number.isInteger(person!.idle_seconds) && person!.idle_seconds >= 0));
       assert.ok(person!.locked === null || typeof person!.locked === 'boolean');
+      assert.ok(person!.display_held === null || typeof person!.display_held === 'boolean');
     }
     await look(computer);
   }));
@@ -185,7 +186,7 @@ test('real computer: a Mac finds which program asked for a service, a few questi
 });
 
 /** What an invented /proc says of a program. `at`: where its arguments and environment lie, which is never twice the same. */
-type Said = { start: number; at: number; name?: string; argv: string[]; environ: string[]; folder: string; group: string; mb: number; ticks: number };
+type Said = { start: number; at: number; name?: string; argv: string[]; environ: string[]; folder: string; group: string; mb: number; ticks: number; kernel?: boolean };
 
 function invented(t: TestContext) {
   const proc = mkdtempSync(join(tmpdir(), 'caretaker-proc-'));
@@ -196,7 +197,7 @@ function invented(t: TestContext) {
     rmSync(at, { recursive: true, force: true });
     mkdirSync(at);
     const fields = Array<string | number>(50).fill(0);
-    Object.assign(fields, { 0: 'S', 1: 1, 11: said.ticks, 19: said.start }, Object.fromEntries([23, 24, 25, 42, 43, 44, 45, 46, 47, 48].map((i) => [i, said.at && said.at + i])));
+    Object.assign(fields, { 0: 'S', 1: 1, 6: said.kernel ? 0x200000 : 0, 11: said.ticks, 19: said.start }, Object.fromEntries([23, 24, 25, 42, 43, 44, 45, 46, 47, 48].map((i) => [i, said.at && said.at + i])));
     writeFileSync(join(at, 'stat'), `${number} (${said.name ?? 'node'}) ${fields.join(' ')}\n`);
     writeFileSync(join(at, 'cmdline'), said.argv.map((word) => `${word}\0`).join(''));
     writeFileSync(join(at, 'environ'), said.environ.join('\0'));
@@ -210,10 +211,11 @@ function invented(t: TestContext) {
   program(42, films);
   const computer = linuxComputer({ clock: systemClock() }, { proc });
   return {
+    computer,
     films,
     program,
-    seen: async (groups = false) => {
-      const { name, script, marks, folder, group, memory, cpu } = (await look(computer, groups)).programs.find((p) => p.number === 42)!;
+    seen: async (groups = false, anew = false) => {
+      const { name, script, marks, folder, group, memory, cpu } = (await computer.look({ groups, memory: anew }))!.programs.find((p) => p.number === 42)!;
       return { name, script, marks, folder, group, memory, cpu };
     },
   };
@@ -248,7 +250,17 @@ test('real computer: a look with groups reads all of a program anew, and one bet
   const later = { ...films, argv: ['node', 'renamed.mjs'], folder: '/code/garden', group: 'garden.scope', mb: 3, ticks: 250 };
   program(42, later);
   assert.deepEqual(await seen(), { ...FILMS, group: 'garden.scope', cpu: 2.5 });
+  // what it holds is read anew also between them, when that is asked for
+  assert.deepEqual(await seen(false, true), { ...FILMS, group: 'garden.scope', cpu: 2.5, memory: 3 * 1024 ** 2 });
   const now = { ...FILMS, script: 'renamed.mjs', folder: '/code/garden', group: 'garden.scope', memory: 3 * 1024 ** 2, cpu: 2.5 };
   assert.deepEqual(await seen(true), now);
   assert.deepEqual(await seen(), now);
+});
+
+test('real computer: a thread of the kernel is told as one, and nothing else is', async (t) => {
+  const { computer, films, program } = invented(t);
+  program(7, { ...films, group: '', kernel: true });
+  program(8, { ...films, group: '' });
+  const found = (await look(computer)).programs;
+  assert.deepEqual([7, 8].map((number) => found.find((p) => p.number === number)!.kernel ?? false), [true, false]);
 });

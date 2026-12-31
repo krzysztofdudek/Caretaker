@@ -1,5 +1,6 @@
 # What runs on a Mac, asked of the system itself. It stays, and answers each line on stdin with one line of JSON: "look"
-# with what runs, "person" with how long nobody has touched the computer and whether its screen is locked.
+# with what runs, "person" with how long nobody has touched the computer, whether its screen
+# is locked and whether its display is held on.
 # Its arguments are what `SERVICE` and `QUESTIONS` below take, then the names of the variables that say whose a program
 # is; no other variable leaves it.
 import ctypes, json, os, re, struct, subprocess, sys
@@ -220,10 +221,14 @@ def computer():
             'machine': None if virtual is None else virtual == 1}
 
 
+# the types of a hold that keeps the display on; the second is the older name of the first
+DISPLAY = ('PreventUserIdleDisplaySleep', 'NoDisplaySleepAssertion')
+
+
 class Registry:
-    """The system's registry of devices, which also says whose session is on the screen. It asks nobody for a permission
-    and opens no window, where the calls of the window server ask for one; and it tells when something was touched, never
-    what."""
+    """The system's registry of devices, which also says whose session is on the screen, and which holds on sleep stand. It
+    asks nobody for a permission and opens no window, where the calls of the window server ask for one; and it tells when
+    something was touched, never what, and that the display is held, never by whom."""
     UTF8, WHOLE_64 = 0x08000100, 4
 
     def __init__(self):
@@ -245,10 +250,12 @@ class Registry:
                 (self.core.CFBooleanGetValue, ctypes.c_bool, [thing]),
                 (self.core.CFNumberGetTypeID, ctypes.c_ulong, []),
                 (self.core.CFNumberGetValue, ctypes.c_bool, [thing, ctypes.c_long, thing]),
+                (self.kit.IOPMCopyAssertionsStatus, ctypes.c_int, [ctypes.POINTER(thing)]),
                 (self.core.CFRelease, None, [thing])):
             function.restype, function.argtypes = gives, takes
         self.names = {name: self.core.CFStringCreateWithCString(None, name.encode(), self.UTF8) for name in (
-            'HIDIdleTime', 'IOConsoleUsers', 'IOConsoleLocked', 'kCGSSessionUserIDKey', 'kCGSSessionOnConsoleKey', 'CGSSessionScreenIsLocked')}
+            'HIDIdleTime', 'IOConsoleUsers', 'IOConsoleLocked', 'kCGSSessionUserIDKey', 'kCGSSessionOnConsoleKey', 'CGSSessionScreenIsLocked',
+            *DISPLAY)}
         self.root = self.kit.IORegistryGetRootEntry(0)
         self.touched = self.kit.IOServiceGetMatchingService(0, self.kit.IOServiceMatching(b'IOHIDSystem'))
 
@@ -271,6 +278,21 @@ class Registry:
         finally:
             self.core.CFRelease(value)
 
+    def held(self):
+        """Whether some program keeps the display from sleeping; None when the system does not say. What macOS holds itself
+        is of a type of its own."""
+        levels = ctypes.c_void_p()
+        if self.kit.IOPMCopyAssertionsStatus(ctypes.byref(levels)) != 0 or not levels:
+            return None
+        try:
+            # a type that nobody holds stands there with 0, or not at all
+            values = [self.core.CFDictionaryGetValue(levels, self.names[name]) for name in DISPLAY]
+            found = [self.plain(value) for value in values if value]
+            # one that stands there and cannot be read is not nobody's hold
+            return True if any(found) else None if None in found else False
+        finally:
+            self.core.CFRelease(levels)
+
     def own(self, sessions):
         """Of the person's own session on the screen, whether it is named as locked; None when it is not on the screen."""
         if self.core.CFGetTypeID(sessions) != self.core.CFArrayGetTypeID():
@@ -291,10 +313,11 @@ class Registry:
         idle = self.told(self.touched, 'HIDIdleTime', self.plain)
         # the session names the lock only while it is on, so an open screen is told by the other sign
         locked = True if own['locked'] is True else False if self.told(self.root, 'IOConsoleLocked', self.plain) is False else None
-        return {'idle_seconds': None if idle is None or idle < 0 else idle // 10**9, 'locked': locked}
+        return {'idle_seconds': None if idle is None or idle < 0 else idle // 10**9, 'locked': locked,
+                'display_held': self.held()}
 
 
-NOBODY = {'idle_seconds': None, 'locked': None}
+NOBODY = {'idle_seconds': None, 'locked': None, 'display_held': None}
 registry = None
 
 

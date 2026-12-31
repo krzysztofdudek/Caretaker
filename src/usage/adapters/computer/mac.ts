@@ -96,7 +96,7 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
     },
     about: async () => ({ system: 'mac', lacks: (await tools(AbortSignal.timeout(10_000))).python ? null : 'python3' }),
     async person() {
-      return await inTurn<Sitting>('person') ?? { idle_seconds: null, locked: null };
+      return await inTurn<Sitting>('person') ?? { idle_seconds: null, locked: null, display_held: null };
     },
     async look({ runs = [] }) {
       const found = await inTurn<Answer>('look');

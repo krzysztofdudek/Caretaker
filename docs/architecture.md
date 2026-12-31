@@ -152,8 +152,8 @@ type T3     = { titles(ids: string[]): Promise<Record<string, string> | null>;
 type Others = { now(address: string): Promise<Now | null>; past(address: string, last: string): Promise<Past | 'older' | null>;   // older: its door answers, and knows no past
                 next(address: string): Promise<Next[] | null> };
 // src/usage/ports
-type Computer     = { look(what: { groups: boolean }): Promise<Look | null>;
-                      person(): Promise<{ idle_seconds: number | null; locked: boolean | null } | null> };   // null: Linux
+type Computer     = { look(what: { groups: boolean; memory?: boolean }): Promise<Look | null>;  // memory: read anew, where it is not
+                      person(): Promise<Sitting | null> };   // null: Linux. Sitting: design part 7
 type Containers   = { running(): Promise<Container[] | null | 'none'>; fallen(): Promise<boolean> };   // none: no Docker runs here
 type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null>;   // here: the command lease is there
                       out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null> };
@@ -216,6 +216,8 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 `tell` leaves out every taker that is not of the kind `conversation` or has an `on`, and every place `in` memory. `heard` holds the conversations whose note the hook has taken.
 
 **The sleep in `/state`.** Two clocks are compared: when the time of day moved over 5 seconds away from `steady`, all is forgotten. That finds a sleep on Linux, a machine that stood still and a time that was set. On a Mac `steady` goes on through a sleep (as Node's source has it; the Macs that were asked had not slept since their start, so it is not tried), and there `clock.slept` tells. It starts a program, so it is asked only when a wait came over 5 seconds late or a question took over 6.5 seconds. When it cannot say it, there was no sleep. `door(path, forwardedFor, from)` gets the `Host` and the `Origin` of the call in `from`: `/state` asks for this computer's own name and port (`namesThis`), the other questions only that no web page can be behind a call without `X-Forwarded-For` (`maybeAPage`).
+
+**The sums of `/state`** are made in `src/usage/domain/sums.ts` from each look that the app makes anyway, between the minutes too, and the app hands them to what answers `/state`: the areas `usage` and `state` do not know each other, so their form stands in `src/shared/domain/forms.ts`. They count the programs with a tally of their own, so a minute's line is not touched. A look less than 2 seconds after the last is left to the next one, unless the computer slept between, and one more than 30 seconds after it, or after a sleep, gives no `cpu`. That time is measured by the clock that nobody sets. The owners of a look go on with it: nothing is read for it after a wait that another look may have changed, so the cards are read before the look. What a tally has seen under a program that the look no longer has is forgotten with it. What each program used, the ended ones too, is emptied with each line, and by the count of `/state` at each look. Which container is whose is kept from the last line. On Linux a look between two minutes reads memory anew only when it is asked for (`memory`), which is when a door is set.
 
 **The files between the service and the hook,** below `data/`. `<name>` is the first 24 hex digits of the SHA-256 of the conversation's id.
 

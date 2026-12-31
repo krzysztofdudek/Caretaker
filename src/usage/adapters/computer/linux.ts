@@ -64,10 +64,12 @@ function groupsBelow(root: string, path = ''): Group[] {
 
 type Kept = Pick<Program, 'name' | 'script' | 'run' | 'folder' | 'marks' | 'memory'> & { image: string | null; command: string };
 
+// the flag of a thread of the kernel (PF_KTHREAD), which has none of these and begins nothing else
+const isKernel = (fields: string[]) => (Number(fields[6]) & 0x200000) !== 0;
+
 /** What a program is now, by where its code, arguments and environment lie: another one begun under the same number lies elsewhere. null: hidden. */
 function imageOf(name: string, fields: string[]): string | null {
-  // the flag of a thread of the kernel, which has none of these and begins nothing else
-  if (Number(fields[6]) & 0x200000) return name;
+  if (isKernel(fields)) return name;
   const places = [23, 24, 25, 42, 43, 44, 45, 46, 47, 48].map((i) => fields[i]);
   return places[2] === '0' || places[2] === undefined ? null : `${name} ${places.join(' ')}`;
 }
@@ -104,6 +106,12 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
     }
   }
 
+  const memoryAt = (at: string): number | null => {
+    const status = textOf(`${at}/status`);
+    // a thread of the kernel has none of these lines and holds nothing
+    return status === null ? null : kilo((figure(status, 'RssAnon') ?? 0) + (figure(status, 'RssShmem') ?? 0) + (figure(status, 'VmSwap') ?? 0));
+  };
+
   function readAt(at: string, name: string, image: string | null, before: Kept | undefined, runs: string[]): Kept {
     const line = textOf(`${at}/cmdline`) ?? '';
     const argv = line ? line.replace(/\0$/, '').split('\0') : [name];
@@ -116,19 +124,17 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
         return [one.slice(0, equals), one.slice(equals + 1)];
       }).filter(([mark]) => MARKS.includes(mark!)));
     }
-    const status = textOf(`${at}/status`);
     return {
       image,
       command,
       ...commandOf(argv, ask(() => readlinkSync(`${at}/exe`)), runs),
       folder: ask(() => readlinkSync(`${at}/cwd`)),
       marks: marks ?? null,
-      // a thread of the kernel has none of these lines and holds nothing
-      memory: status === null ? null : kilo((figure(status, 'RssAnon') ?? 0) + (figure(status, 'RssShmem') ?? 0) + (figure(status, 'VmSwap') ?? 0)),
+      memory: memoryAt(at),
     };
   }
 
-  function programAt(number: number, boot: number, seen: typeof known, { groups, runs }: { groups: boolean; runs: string[] }): Program | null {
+  function programAt(number: number, boot: number, seen: typeof known, { groups, runs, memory }: { groups: boolean; runs: string[]; memory: boolean }): Program | null {
     const at = `${proc}/${number}`;
     const stat = textOf(`${at}/stat`);
     if (stat === null) return null;
@@ -142,6 +148,7 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
     const image = imageOf(name, fields);
     let kept = known.get(key);
     if (groups || !kept || image === null || kept.image !== image) kept = readAt(at, name, image, kept, runs);
+    else if (memory) kept = { ...kept, memory: memoryAt(at) };
     seen.set(key, kept);
 
     const { image: _, command: __, ...told } = kept;
@@ -151,6 +158,7 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
       responsible: null,
       started: boot + starttime! / HZ,
       ...told,
+      ...isKernel(fields) && { kernel: true as const },
       // it can be moved at any time, and a new group has to have its ceiling at once
       group: /^0::\/(.*)$/m.exec(textOf(`${at}/cgroup`) ?? '')?.[1] ?? null,
       cpu: (utime! + stime!) / HZ,
@@ -161,12 +169,12 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
   return {
     about: async () => ({ system: 'linux', lacks: null }),
     person: async () => null,
-    async look({ groups, runs = [] }) {
+    async look({ groups, runs = [], memory = false }) {
       const listed = ask(() => readdirSync(proc));
       const boot = figure(textOf(`${proc}/stat`), 'btime');
       if (listed === null || boot === null) return null;
       const seen: typeof known = new Map();
-      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen, { groups, runs })).filter((p) => p !== null);
+      const programs = listed.filter((name) => /^\d+$/.test(name)).map((name) => programAt(Number(name), boot, seen, { groups, runs, memory })).filter((p) => p !== null);
       if (!programs.some((p) => p.number === process.pid)) return null;
       known = seen;
 

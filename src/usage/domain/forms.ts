@@ -25,6 +25,8 @@ export type Program = {
   run?: string | null;
   folder: string | null;
   group: string | null;
+  /** A thread of the Linux kernel. */
+  kernel?: true;
   /** Only the variables that say whose a program is, and LEASE_RUN. null: the system hides them. */
   marks: Record<string, string> | null;
   /** Seconds so far. */

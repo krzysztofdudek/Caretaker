@@ -10,6 +10,7 @@ import answers from '../saved/state/answers.json' with { type: 'json' };
 import gone from '../saved/state/gone.json' with { type: 'json' };
 import late from '../saved/state/late.json' with { type: 'json' };
 import nothingAsked from '../saved/state/nothing-asked.json' with { type: 'json' };
+import personFilm from '../saved/state/person-film.json' with { type: 'json' };
 import personAway from '../saved/state/person-away.json' with { type: 'json' };
 import refused from '../saved/state/refused.json' with { type: 'json' };
 import unknown from '../saved/state/unknown.json' with { type: 'json' };
@@ -18,6 +19,14 @@ const HERE = 'http://127.0.0.1:3773', THERE = 'https://builder.example.net';
 const BOTH = [{ what: 't3', address: HERE }, { what: 't3', on: 'Builder', address: THERE }];
 const LATE: Reply = { ms: null, why: 'late' }, UNMADE: Reply = { ms: null, why: 'unmade' };
 const OWN = { host: '127.0.0.1:4747' };
+// the examples from before `use`: what they hold has to stay word for word, and `use` has examples of its own
+const released = ({ use: _, person, ...rest }: State) => {
+  if (!person) return { ...rest, person };
+  const { display_held: __, ...before } = person;
+  return { ...rest, person: before };
+};
+/** The person at the screen, with no film and no call. */
+const sat = (idle_seconds: number | null, locked: boolean | null): Sitting => ({ idle_seconds, locked, display_held: locked === null ? null : false });
 
 const set = async (world: World, settings: object) => {
   const { store } = world.ports;
@@ -27,7 +36,7 @@ const set = async (world: World, settings: object) => {
 async function open(settings: object = {}): Promise<World> {
   const world = await openWorld({ description: busyDay });
   Object.assign(world.questions.replies, { [HERE]: { ms: 41 }, [THERE]: { ms: 212 } });
-  world.computer.sits = { idle_seconds: 12, locked: false };
+  world.computer.sits = sat(12, false);
   await set(world, { door: { port: 4747 }, answers: BOTH, ...settings });
   return world;
 }
@@ -39,8 +48,8 @@ const CASES: { name: string; saved: unknown; replies?: Record<string, Reply>; si
   { name: 'late', saved: late, replies: { [THERE]: LATE } },
   { name: 'refused', saved: refused, replies: { [HERE]: { ms: null, why: 'refused' } } },
   { name: 'gone', saved: gone, replies: { [THERE]: { ms: null, why: 'gone' } } },
-  { name: 'unknown', saved: unknown, replies: { [THERE]: UNMADE }, sits: { idle_seconds: null, locked: null } },
-  { name: 'person-away', saved: personAway, sits: { idle_seconds: 5400, locked: true } },
+  { name: 'unknown', saved: unknown, replies: { [THERE]: UNMADE }, sits: sat(null, null) },
+  { name: 'person-away', saved: personAway, sits: sat(5400, true) },
   { name: 'nothing-asked', saved: nothingAsked, sits: null, settings: { answers: [] } },
 ];
 for (const one of CASES) {
@@ -51,7 +60,7 @@ for (const one of CASES) {
     await world.move({ to: '08:01' });
     Object.assign(world.questions.replies, one.replies);
     await world.move({ to: '08:03' });
-    assert.deepEqual(await state(world), one.saved);
+    assert.deepEqual(released(await state(world)), one.saved);
   });
 }
 
@@ -259,7 +268,7 @@ test('this computer alone is told, also when the caller stands in `for`', async 
   await world.move({ to: '08:03' });
   for (const from of ['192.0.2.7', '127.0.0.1', '']) assert.equal(await world.app.door('/state', from, OWN), null, from);
   assert.notEqual(await world.app.door('/now', '192.0.2.7'), null);
-  assert.deepEqual(await state(world), answers);
+  assert.deepEqual(released(await state(world)), answers);
 });
 
 test('the answer comes out of memory, and nothing is written for it', async () => {
@@ -269,7 +278,7 @@ test('the answer comes out of memory, and nothing is written for it', async () =
   const { store } = world.ports;
   const none = async (): Promise<never> => { throw new Error('the store was used'); };
   Object.assign(store, { read: none, readFrom: none, write: none, append: none });
-  assert.deepEqual(await state(world), answers);
+  assert.deepEqual(released(await state(world)), answers);
   assert.equal(world.read.size, 0);
 });
 
@@ -304,7 +313,7 @@ test('the figures of the person are never told when they are older than 10 secon
   const never = Promise.withResolvers<Sitting | null>();
   world.computer.person = () => never.promise;
   await world.move({ to: '08:04' });
-  assert.deepEqual((await state(world)).person, { at: at('08:03:00'), idle_seconds: null, locked: null });
+  assert.deepEqual((await state(world)).person, { at: at('08:03:00'), idle_seconds: null, locked: null, display_held: null });
 });
 
 test('the list of what to ask: what is left out, and what is refused with a sentence', () => {
@@ -329,4 +338,12 @@ test('the list of what to ask: what is left out, and what is refused with a sent
     [[BOTH[0], { what: 't3', address: THERE }], '`answers` holds "t3" twice on the same computer'],
   ];
   for (const [value, said] of wrong) assert.equal(read(value), said);
+});
+
+test('a film or a call on a Mac: the display is held', async () => {
+  const world = await open();
+  world.computer.sits = { ...sat(1900, false), display_held: true };
+  await world.move({ to: '08:03' });
+  const { use: _, ...rest } = await state(world);
+  assert.deepEqual(rest, personFilm);
 });

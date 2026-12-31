@@ -1,5 +1,5 @@
 // Asks whether the person's programs answer and whether the person is there, and holds it in memory for the door.
-import type { Reply, Sitting, State } from '../../shared/domain/forms.ts';
+import type { Reply, Sitting, State, Use } from '../../shared/domain/forms.ts';
 import type { Asked } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
@@ -21,7 +21,8 @@ export type Watching = {
   begin(keep: (error: unknown) => void): void;
   /** Leaves for `check` what has not answered once. */
   note(): Promise<void>;
-  told(): State;
+  /** `use`: the sums of the newest look, as whoever measures holds them. */
+  told(use: Use | null): State;
 };
 
 /** `wanted`: what the settings of now ask, null without a door. `person`: null on a computer that does not tell of it. */
@@ -90,7 +91,7 @@ export function watching({ clock, store, questions, person }: { clock: Clock; st
   async function sitting(): Promise<void> {
     while (tells && wanted()) {
       const found = await person();
-      seen = found && { at: clock.now(), idle_seconds: found.idle_seconds, locked: found.locked };
+      seen = found && { at: clock.now(), ...found };
       tells = found !== null;
       if (tells) await clock.wait(PERSON_EVERY_MS);
     }
@@ -110,6 +111,6 @@ export function watching({ clock, store, questions, person }: { clock: Clock; st
       const waits = never.get(keyOf(one));
       return waits?.reply && clock.now() - waits.since >= NEVER_MS ? [{ ...one, since: waits.since, reply: waits.reply }] : [];
     })),
-    told: () => state(clock.now(), (wanted() ?? []).map((one) => ({ one, heard: known.get(keyOf(one)) })), seen),
+    told: (use) => state(clock.now(), (wanted() ?? []).map((one) => ({ one, heard: known.get(keyOf(one)) })), seen, use),
   };
 }

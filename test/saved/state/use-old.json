@@ -1,0 +1,10 @@
+{"form": 1,
+ "at": "2031-03-10T14:06:00.000Z",
+ "answers": [],
+ "person": {"at": "2031-03-10T14:06:00.000Z", "idle_seconds": 12, "locked": false, "display_held": false},
+ "use": {"at": "2031-03-10T14:05:00.000Z",
+  "jobs": {"cpu": null, "memory": null},
+  "agents": {"cpu": null, "memory": null},
+  "person": {"cpu": null, "memory": null},
+  "system": {"cpu": null, "memory": null},
+  "unknown": {"cpu": null, "memory": null}}}

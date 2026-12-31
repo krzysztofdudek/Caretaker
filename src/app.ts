@@ -1,4 +1,4 @@
-import type { Card, Minute, Now, NextAnswer, Past, State, Went } from './shared/domain/forms.ts';
+import type { Card, Minute, Now, NextAnswer, Past, State, Use, Went } from './shared/domain/forms.ts';
 import { admits, GB, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
@@ -202,6 +202,8 @@ export function makeApp(given: Ports, zone: string): App {
   const watched = watching({ clock: ports.clock, store: ports.store, questions: ports.questions, person: () => ports.computer.person() }, () => (held?.door ? held.answers : null));
 
   let brakes: ReturnType<typeof braking> | null = null;
+  // the sums of the service's newest look, for /state
+  let sums = (): Use | null => null;
 
   const about = async (settings: Settings) => ({ settings, minute: await lastMinute(ports.store, ports.clock.now()) });
 
@@ -226,6 +228,7 @@ export function makeApp(given: Ports, zone: string): App {
     },
     async run() {
       const measure = measuring({ ...ports, others });
+      sums = measure.sums;
       // the newest minute, held here so that the loop of pausing reads no file each second
       let newest: Minute | null = null;
       const line: typeof measure.line = async (...given) => {
@@ -369,7 +372,7 @@ export function makeApp(given: Ports, zone: string): App {
     next,
     async door(path, forwardedFor, from = {}) {
       // whether somebody sits here is told to this computer alone, whoever `for` names
-      if (path === '/state') return forwardedFor === undefined && from.origin === undefined && namesThis(from.host, held?.door?.port) ? watched.told() : null;
+      if (path === '/state') return forwardedFor === undefined && from.origin === undefined && namesThis(from.host, held?.door?.port) ? watched.told(sums()) : null;
       if (forwardedFor === undefined && maybeAPage(from)) return null;
       const span = pastAsked(path);
       const route = path === '/now' ? now : path === '/next' ? next : span ? () => before(span) : null;

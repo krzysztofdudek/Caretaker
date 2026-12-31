@@ -194,7 +194,7 @@ With 1 it answers "Attic runs an earlier Caretaker, which tells only of now. Its
 
 ```
 $ caretaker check
-Caretaker 0.8.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.9.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -344,12 +344,33 @@ Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as
 
 - **A sleep of the computer** is nobody's silence. After one, all that was known is forgotten and a question that was on its way does not count. The next one is asked 10 seconds later, when programs and network are there again, and a silence begins anew with it. The same holds when the time of day jumps by more than 5 seconds and the computer's own clock saw nothing of it, as when a machine stood still with its host or somebody set the time. When a Mac cannot say in time whether it slept, it did not: that happens on a choked one, and just then a silence must not be forgotten.
 - **What is old is not told.** An answer older than 60 seconds, as right after a sleep, comes with its `at` and `null` in the rest.
-- **The person.** On a Mac `person` holds the seconds since the last key or movement of the mouse, and whether the screen is locked, read every 5 seconds and never told when older than 10. What cannot be read is `null`, and while somebody else is signed in at the screen both are. Never which key, and never which program. On Linux `person` is `null`.
-- **What never answered** in the 10 minutes or more since the service began or the setting changed is named by `caretaker check`, with the reason where one is known.
-- **Who may ask:** this computer alone. A call with `X-Forwarded-For` gets 404, also from an address in `for`. So does one with an `Origin`, which a web page sends, and one whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the port of the door, as from a web page whose name was led to this computer. Who can still ask: other accounts of this computer, containers that reach its loopback address, and whoever comes through a plain tunnel and writes such a `Host`. `names` changes nothing. No title, project or program of a conversation is in it.
-- **Not in it,** on purpose: processor and memory. The queue measures those itself, and two that steer by different figures would work against each other.
+- **The person.** On a Mac `person` holds three things, read every 5 seconds and never told when older than 10. What cannot be read is `null`, and while somebody else is signed in at the screen all three are. Never which key, and never which program. On Linux `person` is `null`.
 
-**What it costs,** measured with two addresses, one of them silent, over two minutes each: Caretaker's own program took 0.092 % of a core with it and 0.083 % without on Linux, 0.150 % and 0.125 % on a Mac. A question to an address takes about 0.2 ms of processor, both ends counted. Reading the person takes 0.04 ms of the helper that runs on a Mac anyway. No program is started for a question, and what was found is not written to the disk; only when the list of what never answered changes, one small file is. On a Mac `sysctl` is started when a wait or a question ends seconds late, to ask whether the computer slept.
+| Field | What it says |
+|---|---|
+| `idle_seconds` | since the last key or movement of the mouse |
+| `locked` | whether the screen is locked |
+| `display_held` | whether some program keeps the display from sleeping, as a film or a video call does: `PreventUserIdleDisplaySleep` or `NoDisplaySleepAssertion`. What keeps only the computer awake, as `caffeinate -i` does, does not count, and neither does what macOS holds itself (`InternalPreventDisplaySleep`) |
+
+- **What they miss, and where they err.** Clicks that a program posts set the idle time back, so an agent that clicks looks like a person. That is a mistake to the safe side, and a locked screen means nobody. A program that keeps the display on for its own ends day and night looks like a person too. Somebody who works on this computer over screen sharing is not seen. Whether the microphone is in use is not asked, because asking the system makes it consult the permission service; so a call with sound alone, in which nobody touches anything, is a known gap: it looks like nobody there.
+- **What never answered** in the 10 minutes or more since the service began or the setting changed is named by `caretaker check`, with the reason where one is known.
+- **Who takes what now.** `use` holds the processor, in cores, and the memory, in bytes, of five kinds. It is for people to read: the queue steers by none of it.
+
+| In `use` | What stands in it |
+|---|---|
+| `jobs` | jobs of the queue, also those that an agent handed in |
+| `agents` | what conversations run outside the queue, and a container whose label names a conversation |
+| `person` | the person's programs: everything else that nothing says an agent began, also what a person types in a terminal of a thread, and Caretaker itself. On Linux it is what runs in `user.slice`, so programs of other people who are signed in are in it. On a Mac it is all that the person's account runs, Apple's own helpers included |
+| `system` | on Linux the kernel's threads, `init.scope` and `system.slice`, so also a service of the system that somebody set up for themselves. What else stands outside every group, as all does on a Linux without them, is in `unknown`. On a Mac `null`: the figures of other accounts, which most of the system runs as, cannot be read |
+| `unknown` | what the computer uses less the four above |
+
+- **A container or a virtual machine** is a job's or a conversation's where part 2 says so: the label of the queue or `container_label`, or the conversation or job that asked for the machine. All other containers, also one of a project, and all other virtual machines are in `unknown`, because nothing says whose they are. That holds too for a machine of an application that no agent works below, where the minute's line stands under the application's name, and for every program of an application named under `machines`: what runs inside is split only in the line of the minute, from what that machine said, and it is older than these sums may be. Containers are asked once a minute, so one that is newer is in `unknown` until then.
+- **Together** they are what the computer uses. Two things break that: memory that several programs share is counted with each, so the four can be more than the computer says and `unknown` is then 0, and on a Mac footprints count packed parts at full size. On a Mac `unknown` is large, because it holds the system.
+- **How fresh.** They come from the looks at the programs, so `cpu` is the mean since the look before, a few seconds. `at` is the time of the look. Older than 30 seconds every figure is `null`, and before the first look `use` is `null`. After a sleep, and in the first look, `cpu` is `null`. With `measure.programs` off no look comes between the minutes, so the figures are mostly `null`. Without a door nothing is summed.
+- **Who may ask:** this computer alone. A call with `X-Forwarded-For` gets 404, also from an address in `for`. So does one with an `Origin`, which a web page sends, and one whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` with the port of the door, as from a web page whose name was led to this computer. Who can still ask: other accounts of this computer, containers that reach its loopback address, and whoever comes through a plain tunnel and writes such a `Host`. `names` changes nothing. No title, project or program of a conversation is in it.
+- **Nothing to steer by.** The queue measures processor and memory itself, and two that steer by different figures would work against each other. `use` is here only because it names whose the figures are, which the queue cannot tell, for a person to read.
+
+**What it costs,** measured with two addresses, one of them silent, over two minutes each: Caretaker's own program took 0.092 % of a core with it and 0.083 % without on Linux, 0.150 % and 0.125 % on a Mac. A question to an address takes about 0.2 ms of processor, both ends counted. Reading the person takes 0.04 ms of the helper that runs on a Mac anyway. No program is started for a question, and what was found is not written to the disk; only when the list of what never answered changes, one small file is. On a Mac `sysctl` is started when a wait or a question ends seconds late, to ask whether the computer slept. The sums of `use`, with a door set, took Caretaker's own program from 0.78 % of a core to 0.90 % on Linux with about 300 programs, over five minutes side by side, and no memory that could be seen. Most of it is reading each program's memory between the minutes. On a Mac with about 900 programs, counting and summing took 0.9 ms of processor at a look, and asking whether the display is held 0.05 ms more of the helper every 5 seconds.
 
 ## Away
 
@@ -388,13 +409,16 @@ A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. Th
 
 `born` of a place is when its folder was made, in seconds, or `null` where the disk does not tell; then it counts as not made since. The `folder` of a place is `null` for a container in which no repository is mounted, and for the one place that says that Docker does not answer. `machine` is `null` when that could not be found out. The `title` of a program, a container or a machine is its name, and `programs` of the smaller ones is how many lines were folded.
 
-`/state` lies in no file. `data/unanswered.json` holds what never answered, for `check`. `answers` has one entry for each of the settings, in their order; one that was not asked yet has `null` in `at` and in all that follows, and with nothing to ask the list is empty. `person` is `null` where the computer does not tell of it, and until it was first read. An example of each case is in `test/saved/state/`:
+`/state` lies in no file. `data/unanswered.json` holds what never answered, for `check`. `answers` has one entry for each of the settings, in their order; one that was not asked yet has `null` in `at` and in all that follows, and with nothing to ask the list is empty. `person` is `null` where the computer does not tell of it, and until it was first read. `use` is `null` until the first look. An example of each case is in `test/saved/state/`:
 
 ```
 {"form":1,"at":"2030-05-02T12:32:05.000Z","answers":[
    {"what":"t3","on":null,"at":"2030-05-02T12:32:01.000Z","ms":41,"since":null,"why":null,"why_since":null},
    {"what":"t3","on":"Builder","at":"2030-05-02T12:32:01.000Z","ms":null,"since":"2030-05-02T12:31:21.000Z","why":"late","why_since":"2030-05-02T12:31:21.000Z"}],
- "person":{"at":"2030-05-02T12:32:03.000Z","idle_seconds":12,"locked":false}}
+ "person":{"at":"2030-05-02T12:32:03.000Z","idle_seconds":12,"locked":false,"display_held":false},
+ "use":{"at":"2030-05-02T12:32:02.000Z",
+   "jobs":{"cpu":8.0,"memory":6442450944},"agents":{"cpu":1.2,"memory":3221225472},"person":{"cpu":0.6,"memory":9663676416},
+   "system":{"cpu":null,"memory":null},"unknown":{"cpu":1.1,"memory":8589934592}}}
 ```
 
 No older data exists. Later versions only add fields. A line that cannot be read, or is no line of this form, is left out and stays in its file.
@@ -403,8 +427,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.8.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.8.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.9.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.9.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -448,4 +472,7 @@ Found out on one Mac with macOS 27:
 - The reading of the disk counts a clone and a hard link once, where `du` counts the clone again.
 - The system's registry (`IOKit`) says how long nobody touched anything (`HIDIdleTime`), whose session is on the screen and whether it is locked. It answers in a quarter of a millisecond, also to a program that has no session of its own, and the log of the permission service (`tccd`) has no line about the program that asked. Tried on two Macs, both with a locked screen. The calls of the window server do not do: `CGSessionCopyCurrentDictionary` gave nothing to a program of the queue, and `CGEventSourceSecondsSinceLastEventType` made the window server ask the permission service.
 
-Believed, not tried: that an open screen is told as `IOConsoleLocked` with a no; anything else is `null`. That a Mac may ask the person about the local network when `answers` or `look_at` names an address there; this computer's own address and a private network such as a tailnet are none. That the last sleep and wake stand in `kern.sleeptime` and `kern.waketime`; they were zero on a Mac that had not slept. That containers are inside the program of the virtual machines. That no window appears: nobody watched the screen.
+- `IOPMCopyAssertionsStatus` of IOKit says in 0.14 ms which kinds of holds on sleep stand, without a name of a program. Seen with a locked screen and no film: no hold on the display.
+- The registry seems to keep for a keyboard and a trackpad by itself how long ago its last report came (`IOHIDEventDriver`, `DebugState`, `LastReportTime`, in nanoseconds), and telling it raised nothing. On one Mac the trackpad's stayed within 0.1 s of `HIDIdleTime` over four readings and an untouched keyboard's showed the time since the start; on another the keyboard's was 5 s older than `HIDIdleTime`. Not proved: that a click a program posts leaves it alone, that an external or a wireless device tells it, and what set `HIDIdleTime` back those 5 s. Nothing uses it, and Apple documents none of it.
+
+Believed, not tried: that a program that keeps the display on is told by those two names. Believed, not tried: that an open screen is told as `IOConsoleLocked` with a no; anything else is `null`. That a Mac may ask the person about the local network when `answers` or `look_at` names an address there; this computer's own address and a private network such as a tailnet are none. That the last sleep and wake stand in `kern.sleeptime` and `kern.waketime`; they were zero on a Mac that had not slept. That containers are inside the program of the virtual machines. That no window appears: nobody watched the screen.

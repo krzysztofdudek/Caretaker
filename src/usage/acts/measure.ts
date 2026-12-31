@@ -1,5 +1,5 @@
 // Looks, and writes the line of a minute and the reading of the disk.
-import { madeSince, type Card, type DiskReading, type Minute, type Busiest, type Run } from '../../shared/domain/forms.ts';
+import { madeSince, type Card, type DiskReading, type Minute, type Busiest, type Run, type Use } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
@@ -8,6 +8,7 @@ import type { T3 } from '../../shared/ports/t3.ts';
 import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
 import { clocksOf, minuteOf, named, runsSeen, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
+import { sidesOf, sumsOf, type Sides } from '../domain/sums.ts';
 import { count, newTally } from '../domain/tally.ts';
 import { CONVERSATION_MARKS } from '../domain/minute.ts';
 import { busiestIn, runsIn, wholesIn, type Looked, type Whole } from '../domain/runs.ts';
@@ -36,8 +37,13 @@ const LATE_MS = 15_000;
 const ANSWERS_MOST = 2;
 /** A longer time between two lines has a sleep or a stop in it, and says nothing of what Caretaker takes. */
 const SAMPLE_MOST_S = 5 * 60;
+/** Two looks closer than this say too little of the processor for the sums of `/state`, and further apart they span a sleep or a stop. */
+const SUMS_LEAST_MS = 2000;
+const SUMS_MOST_MS = 30_000;
 
 type Conversation = Known & { folder: string | null; sessions: Set<string> };
+/** A look, whose its programs are, and those of them that stand below a server of Codex with several conversations. */
+type Sorted = Looked & { shared: Set<number> };
 
 export function measuring(ports: Measuring) {
   const tally = newTally();
@@ -82,11 +88,11 @@ export function measuring(ports: Measuring) {
   /** What `pause.runs` adds to the list, as the settings said at the last line. */
   let more: string[] = [];
   /** The last look as the pause needs it; null when the last one failed. */
-  let looked: Looked | null = null;
+  let looked: Sorted | null = null;
   /** Each program's seconds of processor at the last two looks. */
   let spent: { at: number; of: Map<string, number> }[] = [];
   /** What each used between those, by the newest look that `runs` made; and the runs it found. */
-  let used: { cores: Map<string, number>; runs: Run[] } = { cores: new Map(), runs: [] };
+  let used: { looked: Looked | null; cores: Map<string, number>; runs: Run[] } = { looked: null, cores: new Map(), runs: [] };
   /** The names of the containers, by their ids, as the last line saw them. */
   let names = new Map<string, string>();
 
@@ -124,6 +130,30 @@ export function measuring(ports: Measuring) {
 
   const cards = () => cardsIn(ports.store);
 
+  /** The sums of `/state`, made only while there is a door that could tell them. */
+  let sums: Use | null = null;
+  let summing: { system: 'linux' | 'mac'; machines: string[] } | null = null;
+  /** A count of its own, so that the one of the minute is not touched. */
+  const recent = newTally();
+  /** `steady`: a clock that nobody sets, so a step of the time of day does not stop the count. */
+  let counted: { steady: number; cpu: number | null } | null = null;
+  let sides: Sides = new Map();
+  function summed(look: Look, { owners, steady, slept }: { owners: Looked['owners']; steady: number; slept: boolean }): void {
+    // a clock that stands through a sleep shows no time between these two, and the look after one has to be told anyway
+    if (!summing || (!slept && counted && steady - counted.steady < SUMS_LEAST_MS)) return;
+    count(recent, look, owners);
+    const used = [...recent.used.values()];
+    recent.used = new Map();
+    const passed = !slept && counted && steady - counted.steady <= SUMS_MOST_MS ? steady - counted.steady : null;
+    const { cpu, memory_used } = look.computer;
+    sums = sumsOf({
+      at: look.at, ...summing, seconds: passed === null ? null : passed / 1000,
+      cpu: passed === null || cpu === null || counted!.cpu === null ? null : Math.max(0, cpu - counted!.cpu),
+      memory: memory_used, programs: look.programs, used, containers: sides,
+    });
+    counted = { steady, cpu };
+  }
+
   /** A service that starts again knows what was written down of programs that show no mark, so they keep their conversation. */
   let recalled = false;
   async function recall(): Promise<void> {
@@ -147,7 +177,6 @@ export function measuring(ports: Measuring) {
     }
   }
   /** Those below a server of Codex that holds several conversations: none of them can be named as theirs. */
-  let shared = new Set<number>();
   function sharing(programs: Look['programs'], known: Card[]): Set<number> {
     const byNumber = new Map(programs.map((p) => [p.number, p]));
     const several = new Set(programs.filter((p) => agentOf(p) === 'codex'
@@ -162,11 +191,11 @@ export function measuring(ports: Measuring) {
     }).map((p) => p.number));
   }
 
-  function tallied(look: Look, known: Card[]): void {
-    shared = sharing(look.programs, known);
+  /** Gives back the owners of this look, for whoever goes on with it after a wait. */
+  function tallied(look: Look, known: Card[]): Looked['owners'] {
     const found = owners(look.programs, known, remembered);
     count(tally, look, found);
-    looked = { programs: look.programs, owners: found, self: look.self };
+    looked = { programs: look.programs, owners: found, self: look.self, shared: sharing(look.programs, known) };
     clocked(look);
     for (const owner of found.values()) {
       if (!owner || owner.terminal) continue;
@@ -176,6 +205,7 @@ export function measuring(ports: Measuring) {
       for (const session of owner.sessions) it.sessions.add(session);
     }
     for (const card of known) conversations.get(card.conversation)?.sessions.add(card.session);
+    return found;
   }
 
   const projectOf = async (folder: string | null) => (folder === null ? null : (await ports.repositories.of(folder))?.project ?? null);
@@ -196,7 +226,7 @@ export function measuring(ports: Measuring) {
     unmarked() {
       return looked && looked.programs.flatMap((p) => {
         const owner = looked!.owners.get(p.number);
-        if (!owner || owner.terminal || shared.has(p.number) || owner.conversation.startsWith('folder:') || CONVERSATION_MARKS.some((mark) => p.marks?.[mark])) return [];
+        if (!owner || owner.terminal || looked!.shared.has(p.number) || owner.conversation.startsWith('folder:') || CONVERSATION_MARKS.some((mark) => p.marks?.[mark])) return [];
         return [{ number: p.number, started: p.started, conversation: owner.conversation }];
       });
     },
@@ -206,19 +236,26 @@ export function measuring(ports: Measuring) {
       return [...new Set([...looked?.owners.values() ?? []].flatMap((one) => (one && !one.terminal && !one.conversation.startsWith('folder:') ? [one.conversation] : [])))];
     },
 
+    /** The sums of the newest look; null before the first, and without a door. */
+    sums: () => sums,
+
     /** A look at the programs alone, between two lines. */
     async look(): Promise<void> {
       await recall();
-      const look = await ports.computer.look({ groups: false, runs: more });
+      // the cards first: the brake looks beside this, and nothing may come between a look and its owners
+      const known = await cards();
+      const look = await ports.computer.look({ groups: false, runs: more, memory: summing !== null });
       if (look) {
+        const at = ports.clock.steady();
         steady(look);
-        tallied(look, await cards());
+        summed(look, { owners: tallied(look, known), steady: at, slept: false });
       }
       else looked = null;
     },
 
     /** Looks at the programs anew: what can be paused, busiest first since the call before; null when it could not look. */
     async runs() {
+      const known = await cards();
       const look = await ports.computer.look({ groups: false, runs: more });
       if (!look) {
         looked = null;
@@ -226,17 +263,18 @@ export function measuring(ports: Measuring) {
       }
       steady(look);
       // not counted into the minute: a count out of turn would count some time twice
-      looked = { programs: look.programs, owners: owners(look.programs, await cards(), remembered), self: look.self };
+      const its: Sorted = { programs: look.programs, owners: owners(look.programs, known, remembered), self: look.self, shared: sharing(look.programs, known) };
+      looked = its;
       const before = clocked(look);
       const seconds = before ? (look.at - before.at) / 1000 : 0;
       const cores = new Map(spent.at(-1)!.of.entries().map(([key, cpu]) => [key, seconds > 0 ? Math.max(0, cpu - (before!.of.get(key) ?? cpu)) / seconds : 0]));
-      used = { cores, runs: runsIn(looked!, cores, conversations) };
+      used = { looked: its, cores, runs: runsIn(its, cores, conversations) };
       return used.runs;
     },
 
     /** Who used the most at the look `runs` made last; null when it failed. */
     busiest(by: 'cores' | 'programs'): Busiest | null {
-      return looked && busiestIn(looked, used.cores, used.runs, names, conversations, by);
+      return looked && used.looked && busiestIn(used.looked, used.cores, used.runs, names, conversations, by);
     },
 
     /** The groups that are whole, judged at the newest look, whether of `look`, `line` or `runs`; null when it failed. */
@@ -255,26 +293,31 @@ export function measuring(ports: Measuring) {
     /** The line since the one before; null when nothing could be written. The first call only begins the count. */
     async line(settings: Settings, { endedAt }: { endedAt?: number } = {}): Promise<Minute | null> {
       more = settings.pause.runs;
+      summing = settings.door ? { system: (await ports.computer.about()).system, machines: Object.values(settings.machines).map((one) => one.program) } : null;
+      if (!summing) sums = null;
       await recall();
+      const known = await cards();
       const look = await ports.computer.look({ groups: true, runs: more });
       if (!look) {
         looked = null;
         await ports.store.write('data/alive.json', JSON.stringify({ at: ports.clock.now(), cores: null, memory: null }));
         return null;
       }
+      const at = ports.clock.steady();
       steady(look);
-      const known = await cards();
+      const owned = tallied(look, known);
       const self = look.programs.find((p) => p.number === look.self);
       const passed = before ? (look.at - before.at) / 1000 : 0;
       const sample = self === undefined || self.cpu === null || own === null || passed < 1 || passed > SAMPLE_MOST_S
         ? null : { seconds: passed, cores: (self.cpu - own) / passed, memory: self.memory };
       own = self?.cpu ?? null;
       await ports.store.write('data/alive.json', JSON.stringify({ at: look.at, ...ofHour(look.at, sample) }));
-      tallied(look, known);
       const found = await ports.containers.running();
       const containers = found === 'none' ? [] : found;
       const late = ports.clock.now() - look.at;
       names = new Map((containers ?? []).map((c) => [c.id, c.name]));
+      if (containers) sides = sidesOf(containers, settings.container_label);
+      summed(look, { owners: owned, steady: at, slept: endedAt !== undefined });
       await askQueue(runsSeen(look, containers));
       const previous = before;
       before = { clocks: clocksOf(look, found === 'none' ? null : containers, previous?.clocks ?? null), at: look.at, late };

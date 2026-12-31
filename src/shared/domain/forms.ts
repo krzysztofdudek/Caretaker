@@ -191,7 +191,12 @@ export type Unsaid = 'unmade' | 'certificate' | 'elsewhere' | 'in front';
 export type Why = 'late' | 'refused' | 'gone' | null;
 
 /** Seconds since the computer was last touched, and whether its screen is locked; never what was touched. */
-export type Sitting = { idle_seconds: number | null; locked: boolean | null };
+/** `display_held`: some program keeps the display from sleeping. */
+export type Sitting = { idle_seconds: number | null; locked: boolean | null; display_held: boolean | null };
+
+/** Cores and bytes; null where it was not measured. */
+export type Figures = { cpu: number | null; memory: number | null };
+export type Use = { at: string; jobs: Figures; agents: Figures; person: Figures; system: Figures; unknown: Figures };
 
 /** What the door answers to /state. */
 export type State = {
@@ -199,4 +204,5 @@ export type State = {
   at: string;
   answers: { what: string; on: string | null; at: string | null; ms: number | null; since: string | null; why: Why; why_since: string | null }[];
   person: ({ at: string } & Sitting) | null;
+  use: Use | null;
 };

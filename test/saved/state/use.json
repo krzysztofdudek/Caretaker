@@ -1,0 +1,10 @@
+{"form": 1,
+ "at": "2031-03-10T14:05:00.000Z",
+ "answers": [],
+ "person": {"at": "2031-03-10T14:05:00.000Z", "idle_seconds": 12, "locked": false, "display_held": false},
+ "use": {"at": "2031-03-10T14:05:00.000Z",
+  "jobs": {"cpu": 7.828, "memory": 3233036632},
+  "agents": {"cpu": 3.918, "memory": 2148557390},
+  "person": {"cpu": 1.37, "memory": 18334779179},
+  "system": {"cpu": 0, "memory": 0},
+  "unknown": {"cpu": 0.885, "memory": 9254580781}}}

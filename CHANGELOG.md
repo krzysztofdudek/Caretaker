@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 (2026-12-31)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `/state` has the new field `use`: the processor and memory of queue jobs, of agents, of your own programs, of the system, and of all that cannot be told, each without names. On a Mac the system's part cannot be read, so it is `null` and is part of what cannot be told.
+- On a Mac `person` in `/state` has the new field `display_held`. It is `true` while a program keeps the display on, for example during a film or a video call. A call with sound alone is not seen.
+
 ## 0.8.0 (2026-12-31)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

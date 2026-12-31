@@ -53,6 +53,8 @@ export function count(tally: Tally, look: Look, owners: Map<number, Owner | null
     const entry = tally.used.get(key);
     tally.used.set(key, { program, owner: owners.get(program.number) ?? null, cpu: (entry?.cpu ?? 0) + cpu, reaped: (entry?.reaped ?? 0) + reaped });
   }
+  // only those of this look are ever asked for again: what was seen under one that is gone went to its heir above
+  for (const key of tally.seen.keys()) if (!now.has(key)) tally.seen.delete(key);
   tally.last = now;
   tally.at = look.at;
 }
