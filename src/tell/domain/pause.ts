@@ -1,5 +1,5 @@
 // What is said about pauses and ceilings: docs/pausing.md, parts 5 and 6. Pure.
-import type { Agent, Minute, Paused, Reached, Sign } from '../../shared/domain/forms.ts';
+import type { Agent, Minute, Paused, Reached, Sign, Taker } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import type { Said } from './computer.ts';
 import { clean, moment } from './words.ts';
@@ -233,13 +233,28 @@ export function reached(before: PauseNotes, one: Reached, named: Named, settings
   return { memory, words };
 }
 
+/** What this computer's own lines hold the most of; null when the machines of one program together use more. */
+function busiestHere({ takers }: Minute, { machines }: Settings): Taker | null {
+  const programs = new Map<string | null, number>();
+  let most: Taker | null = null;
+  for (const t of takers) {
+    if (t.on === null && t.kind !== 'machine') {
+      if (!most || (t.cpu ?? 0) > (most.cpu ?? 0)) most = t;
+      continue;
+    }
+    const program = t.title !== null && t.kind === 'machine' ? t.title : machines[t.on ?? '']?.program ?? null;
+    programs.set(program, (programs.get(program) ?? 0) + (t.cpu ?? 0));
+  }
+  return Math.max(0, ...programs.values()) > (most?.cpu ?? 0) ? null : most;
+}
+
 /** Once a minute: a container that fills the processor, and what was said that is over now. `since`: since when the processor sign stands. */
 export function filled(before: PauseNotes, minute: Minute, since: number | null, free: number | null, settings: Settings, now: number, zone: string): { memory: PauseNotes; words: Said[] } {
   const memory = structuredClone(before);
   const words: Said[] = [];
   const computer = settings.name ?? minute.computer.name;
   if (!settings.tell.pause || !settings.tell.next) return { memory: { ...memory, series: {}, crowded: {}, filled: null }, words };
-  const busiest = [...minute.takers].sort((a, b) => (b.cpu ?? 0) - (a.cpu ?? 0))[0];
+  const busiest = busiestHere(minute, settings);
   // not known is not over: only figures that were known and free for a while say so
   if (memory.filled && free !== null && now - free >= OVER) {
     const { name, since: from } = memory.filled;

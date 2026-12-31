@@ -1,9 +1,10 @@
 // Every text of design part 4 but `check`.
-import { madeSince, type ByProject, type DiskReading, type Minute, type Now, type Place, type Project, type Taker, type Where, type WhyNot } from '../../shared/domain/forms.ts';
+import { madeSince, partOf, type ByProject, type DiskReading, type Minute, type Now, type Past, type Place, type Project, type Taker, type Where, type WhyNot } from '../../shared/domain/forms.ts';
 import { GB } from '../../shared/domain/settings.ts';
+import { PAST_MOST_MS, spanOf, type Span } from './past.ts';
 
 /** A question about the figures. */
-export type Asked = { what: 'now' | 'disk' | 'by project'; last: { ms: number; said: string } | null; on: string | null; json: boolean };
+export type Asked = { what: 'now' | 'disk' | 'by project'; last: Span | null; on: string | null; json: boolean };
 export type Typed = { what: 'refused'; said: string } | { what: 'help' } | { what: 'check'; installed?: true } | Asked;
 
 export type About = {
@@ -20,7 +21,7 @@ export type About = {
 export type Answer = { text: string; code: 0 | 1 | 2 };
 
 const HINT = 'caretaker --help lists what I know.';
-const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+const LAST_MOST_MS = 60 * 86_400_000;
 /** After this long without a new line the service is taken not to run. */
 const OLD_MS = 3 * 60_000;
 const FIRST_LINE_MS = 10_000;
@@ -35,7 +36,7 @@ export function typedOf(words: string[]): Typed {
   // what install/up asks: whether the service it started has looked
   if (words.length === 2 && words[0] === 'check' && words[1] === '--installed') return { what: 'check', installed: true };
   if (words.length === 1 && words[0] === '--help') return { what: 'help' };
-  let last: { ms: number; said: string } | null = null, on: string | null = null, json = false, disk = false, byProject = false;
+  let last: Span | null = null, on: string | null = null, json = false, disk = false, byProject = false;
   for (let i = 0; i < words.length; i++) {
     const word = words[i]!, value = words[i + 1];
     if (word === '--json') json = true;
@@ -49,15 +50,13 @@ export function typedOf(words: string[]): Typed {
       on = value;
       i++;
     } else if (word === '--last') {
-      const found = /^([1-9]\d*)([mhd])$/.exec(value ?? '');
-      if (!found) return refused(`--last needs a time, such as 8h. ${HINT}`);
-      const ms = Number(found[1]) * UNITS[found[2] as keyof typeof UNITS];
-      if (ms > 60 * UNITS.d) return refused(`--last goes up to 60d. ${HINT}`);
-      last = { ms, said: `${found[1]} ${found[2]}` };
+      last = spanOf(value);
+      if (!last) return refused(`--last needs a time, such as 8h. ${HINT}`);
+      if (last.ms > LAST_MOST_MS) return refused(`--last goes up to 60d. ${HINT}`);
       i++;
     } else return refused(`I do not know ${line(word)}. ${HINT}`);
   }
-  if (on !== null && last) return refused(`--on answers only for now, so not with --last. ${HINT}`);
+  if (on !== null && last && last.ms > PAST_MOST_MS) return refused(`--last goes up to 1d together with --on. ${HINT}`);
   if (disk && (byProject || last)) return refused(`--disk goes with neither --last nor --by. ${HINT}`);
   return { what: disk ? 'disk' : byProject ? 'by project' : 'now', last, on, json };
 }
@@ -66,7 +65,8 @@ const HELP = `caretaker              who takes this computer now, most first
 caretaker --last 8h    the mean of that time, in m, h or d, up to 60d
 caretaker --by project the same, one line for each project
 caretaker --disk       what takes the disk, folder by folder
-caretaker --on Attic   another computer, by its name in look_at or machines; only now
+caretaker --on Attic   another computer, by its name in look_at or machines.
+                       With --last its past, up to 1d
 caretaker --json       with any of them, the same as data
 caretaker check        whether it works
 caretaker agents       which agents stand, and why. With --json
@@ -123,8 +123,13 @@ function who(t: Taker): string {
       return on + after([t.title === null ? 'a container' : `container ${line(t.title)}`, project], null);
     }
     case 'machine': {
-      const name = line(t.title ?? 'a virtual machine');
-      return t.on === null ? name : `${name}, beside what stands above of ${line(t.on)}`;
+      const program = line(t.title ?? 'a program');
+      switch (partOf(t)) {
+        case 'own': return `${line(t.on ?? 'a virtual machine')}, ${t.nameless ? 'in sum: it tells no names' : 'all else that runs there'}`;
+        case 'others': return `other machines and Docker of ${program}, in sum`;
+        case 'rest': return `the rest of ${program}: its own work and the cache of its machines`;
+        case 'rest and others': return `the rest of ${program}: what other machines and its Docker take is not known`;
+      }
     }
     case 'program': return on + line(t.title ?? 'a program');
     case 'smaller': return 'smaller ones';
@@ -146,13 +151,24 @@ function diskOf(disk: DiskReading | null, places: (p: Place) => boolean): number
   return own.length ? sum(own.map((p) => p.bytes)) : undefined;
 }
 
+function spoken(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 function heading(minute: Minute, { last }: Asked, zone: string): string {
   const c = minute.computer;
-  const minutes = Math.round(minute.seconds / 60);
-  const measured = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-  const when = last ? `the last ${last.said}, of which ${measured} were measured` : `the minute to ${clock(minute.at, zone)}`;
+  const when = last ? `the last ${last.said}, of which ${spoken(minute.seconds)} were measured` : `the minute to ${clock(minute.at, zone)}`;
   const gb = (bytes: number | null) => figure(bytes === null ? null : bytes / GB, 0);
   return `${line(c.name)}, ${when}: ${figure(c.cpu, 1)} of ${figure(c.cores, 0)} cores, ${figure(c.memory_used === null ? null : c.memory_used / GB, 1)} of ${gb(c.memory)} GB of memory, ${gb(c.disk_free)} GB of disk free.`;
+}
+
+/** Its own line, where it was measured. */
+function freeMemory({ computer: { memory_free: free, memory_free_seconds: seconds, memory_left: left } }: Minute, { last }: Asked): string[] {
+  if (free === null || free === undefined) return [];
+  const gb = (bytes: number) => `${(bytes / GB).toFixed(0)} GB`;
+  if (last) return [`Free memory: ${gb(free)} on average${seconds === undefined ? '' : ` over the ${spoken(seconds)} that were measured`}.`];
+  return [`Free memory: ${gb(free)}.${left === null || left === free ? '' : ` The Mac's own measure says ${gb(left)}: it also counts memory that programs hold now and macOS could compress.`}`];
 }
 
 function takers(minute: Minute, disk: DiskReading | null): string[] {
@@ -292,8 +308,8 @@ function diskText(disk: DiskReading, minute: Minute | null, about: About, name: 
   ];
 }
 
-/** `now` is null when the computer that `--on` names did not answer. */
-export function answer(now: Now | null, typed: Typed, about: About): Answer {
+/** `now` is null when the computer that `--on` names did not answer, and `older` when it knows no past. */
+export function answer(now: Past | 'older' | null, typed: Typed, about: About): Answer {
   if (typed.what === 'refused') return { text: typed.said, code: 2 };
   if (typed.what === 'help') return { text: HELP, code: 0 };
   // `check` is answered by whoever can look at the service
@@ -304,6 +320,9 @@ export function answer(now: Now | null, typed: Typed, about: About): Answer {
     return { text: `No computer ${line(on)} in the settings. ${names.length ? `There are: ${names.join(', ')}.` : 'There are none.'}`, code: 2 };
   }
   if (now === null) return { text: on === null ? 'Nothing is measured yet.' : `${line(on)} does not answer at ${line(about.computers[on]!)}.`, code: 1 };
+
+  if (now === 'older') return { text: `${line(on!)} runs an earlier Caretaker, which tells only of now. Its past can be asked for once it is updated there.`, code: 1 };
+  if ('wait' in now) return { text: `${line(on!)} has just been asked for its past. Ask again in ${Math.ceil(now.wait)} s.`, code: 1 };
 
   const { minute, disk } = now;
   const read = typed.what === 'disk' ? disk : minute;
@@ -325,5 +344,5 @@ export function answer(now: Now | null, typed: Typed, about: About): Answer {
   if (typed.what === 'disk') return { text: [...stale, ...diskText(disk!, minute, about, minute?.computer.name ?? on ?? 'This computer')].join('\n'), code };
   const rows = typed.what === 'by project' ? projectTable(minute!, disk) : takers(minute!, disk);
   const tail = disk && typed.what === 'now' ? ['', `The disk was read at ${clock(disk.at, about.zone)}. \`caretaker --disk\` lists the folders.`] : [];
-  return { text: [...stale, heading(minute!, typed, about.zone), '', ...rows, ...tail].join('\n'), code };
+  return { text: [...stale, heading(minute!, typed, about.zone), ...freeMemory(minute!, typed), '', ...rows, ...tail].join('\n'), code };
 }

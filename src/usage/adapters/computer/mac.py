@@ -208,11 +208,14 @@ def computer():
     # what programs hold for themselves and what is wired, without the cache of files; packed and swapped out parts at
     # their own size, as a program's footprint counts them
     pages, count = Pages(), ctypes.c_uint32(ctypes.sizeof(Pages) // 4)
-    used = None
+    used = free = None
     if lib.host_statistics64(lib.mach_host_self(), 4, ctypes.byref(pages), ctypes.byref(count)) == 0:
         used = (pages.internal - pages.purgeable + pages.wired + pages.uncompressed) * os.sysconf('SC_PAGE_SIZE')
+        # what holds packed parts takes its own size here; the cache of files the system gives back by itself
+        held = (max(0, pages.internal - pages.purgeable) + pages.wired + pages.compressor) * os.sysconf('SC_PAGE_SIZE')
+        free = None if memory is None else max(0, memory - held)
     virtual = number('kern.hv_vmm_present')
-    return {'cpu': busy(), 'memory': memory, 'memory_used': used,
+    return {'cpu': busy(), 'memory': memory, 'memory_used': used, 'memory_free': free,
             'memory_left': None if memory is None or left is None else memory * left // 100,
             'machine': None if virtual is None else virtual == 1}
 

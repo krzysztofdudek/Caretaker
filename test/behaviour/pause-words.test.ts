@@ -89,3 +89,17 @@ test('a ceiling that was reached is told to the next in line at once, and its ag
   assert.deepEqual(still.words, []);
   assert.match(filled(still.memory, minute(line({ programs: 40 })), null, null, DEFAULTS, at('14:31:00'), 'UTC').words[0]!.text, /is below its ceiling of 10,000 programs again\. It is over\.$/);
 });
+
+test('what the machines of one program use counts as one, and a container inside one is never named as one of this computer', () => {
+  const settings = { ...DEFAULTS, machines: { Builder: { address: 'https://builder.example.net', program: 'VM Host' } } };
+  const box = (more: Partial<Taker>) => line({ kind: 'machine', conversation: null, title: null, agent: null, project: null, ...more });
+  const machines = [
+    line({ kind: 'container', on: 'Builder', conversation: null, title: 'db', project: 'alice/db', cpu: 3 }),
+    box({ on: 'Builder', cpu: 2 }), box({ on: 'Builder', title: 'VM Host', cpu: 2 }),
+  ];
+  const own = line({ kind: 'container', conversation: null, title: 'garden-db', project: 'alice/garden', cpu: 4 });
+  const words = (...takers: Taker[]) => filled(newPauseNotes(), minute(...takers), at('14:29:00'), null, settings, at('14:30:00'), 'UTC').words.map((word) => word.text);
+  assert.deepEqual(words(...machines), []);
+  assert.deepEqual(words(...machines, own), []);
+  assert.match(words(...machines, { ...own, cpu: 7.5 })[0]!, /the container garden-db \(alice\/garden\) uses the most, 7\.5 of 14 cores/);
+});

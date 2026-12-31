@@ -13,7 +13,7 @@ import { MARKS } from './linux.ts';
 
 type Told = Pick<Program, 'name' | 'script' | 'run'>;
 type Found = Omit<Program, 'name' | 'script' | 'group'> & { path: string | null; comm: string; argv?: string[] | null };
-type Answer = { programs: Found[]; computer: { cpu: number | null; memory: number | null; memory_used: number | null; memory_left: number | null; machine: boolean | null } };
+type Answer = { programs: Found[]; computer: { cpu: number | null; memory: number | null; memory_used: number | null; memory_free: number | null; memory_left: number | null; machine: boolean | null } };
 
 const HELPER = path.join(import.meta.dirname, 'mac.py');
 // Apple's framework runs a virtual machine, and what belongs to one, as such services
@@ -120,7 +120,7 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
       return {
         at: clock.now(),
         self: process.pid,
-        computer: { name: hostname(), cores: availableParallelism(), ...found.computer, disk: disk && disk.blocks * disk.bsize, disk_free: disk && disk.bavail * disk.bsize, host: null },
+        computer: { name: hostname(), cores: availableParallelism(), ...found.computer, disk: disk && disk.blocks * disk.bsize, disk_free: disk && disk.bavail * disk.bsize, shared: null, host: null },
         programs: list,
         groups: [],
       };

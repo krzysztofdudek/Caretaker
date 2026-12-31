@@ -116,3 +116,16 @@ test('the queue\'s waiting program is its job\'s by its group, though no mark sa
     assert.deepEqual(takers.filter((t) => t.kind !== 'not known').map((t) => [t.kind, t.run, t.most]), [['job', 'ab12', most]]);
   }
 });
+
+test('the time of a job that ended before the minute was over is the job\'s, though its group and its clock are gone', () => {
+  const group = 'user.slice/engineroom.slice/engineroom-0a.slice/engineroom-ab12-9f3c.scope';
+  const job = (cpu: number): Program => ({ ...program(2, 1, cpu), group });
+  const begun = look(100_000, 50, [program(1, 0, 1)]);
+  const running = look(105_000, 70, [program(1, 0, 1), { ...job(18), started: 101 }]);
+  const after = look(110_000, 72, [program(1, 0, 1)]);
+  const tally = newTally();
+  count(tally, begun, new Map());
+  count(tally, running, new Map());
+  const { takers } = lineOf(running, after, tally);
+  assert.equal(takers.find((t) => t.run === 'ab12')!.cpu, 1.8);
+});

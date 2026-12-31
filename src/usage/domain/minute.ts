@@ -30,13 +30,13 @@ export type Counted = {
 /** Whose a group was, and the programs that were seen in it as its own, by `programKey`. */
 export type Wholes = Map<string, { conversation: string; members: Set<string> }>;
 
-export type Clocks = { computer: number | null; groups: Map<string, number | null>; containers: Map<string, number | null> | null };
+export type Clocks = { computer: number | null; shared?: number | null; groups: Map<string, number | null>; containers: Map<string, number | null> | null };
 
 /** The clocks of this look. What the line before knew and this one missed stays as not known. */
 export function clocksOf(look: Look, containers: Container[] | null, before: Clocks | null): Clocks {
   const groups = new Map<string, number | null>([...before?.groups.keys() ?? []].map((path) => [path, null]));
   for (const g of look.groups) groups.set(g.path, g.cpu);
-  return { computer: look.computer.cpu, groups, containers: containers && new Map(containers.map((c) => [c.id, c.cpu])) };
+  return { computer: look.computer.cpu, shared: look.computer.shared?.cpu ?? null, groups, containers: containers && new Map(containers.map((c) => [c.id, c.cpu])) };
 }
 
 export const CONVERSATION_MARKS = ['T3CODE_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'COPILOT_AGENT_SESSION_ID'];
@@ -218,7 +218,8 @@ export function minuteOf(counted: Counted): Minute {
       counts = false;
     } else if (run) {
       to = jobLine(run);
-      counts = !jobOf(program.group);
+      // the group of a job that has ended is gone, and with it the clock that would count this
+      counts = !jobGroups.some((g) => program.group !== null && within(program.group, g.path));
     } else if (group) {
       to = group.line;
       counts = false;
@@ -249,8 +250,11 @@ export function minuteOf(counted: Counted): Minute {
   }
 
   const total = gone(look.computer.cpu, before.computer);
+  const { shared } = look.computer;
+  const sharedCpu = gone(shared?.cpu ?? null, before.shared ?? null);
   const computer: Computer = {
     ...look.computer, name: counted.name, cpu: total === null ? null : rounded(total / seconds),
+    shared: shared ? { ...shared, cpu: sharedCpu === null ? null : rounded(sharedCpu / seconds) } : null,
   };
   // Who waits for an ended program need not be in the group or container that already counted its time, so the lines can
   // hold more than the computer used. What is too much is taken from the time of ended programs alone, never from others.

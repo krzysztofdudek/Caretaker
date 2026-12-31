@@ -7,10 +7,10 @@ export type Store = {
   /** One more line, whole or not at all. */
   append(name: string, line: string): Promise<void>;
   /**
-   * The whole lines from the byte `from` on, at most about 1 MB of them, and the byte at which the next call goes on. A file
+   * The whole lines from the byte `from` on, at most about 1 MB of them, or `most` bytes where a line ends in those, and the byte at which the next call goes on. A file
    * that is shorter than `from` is read from its beginning. null: there is none.
    */
-  readFrom(name: string, from: number): Promise<{ text: string; next: number } | null>;
+  readFrom(name: string, from: number, most?: number): Promise<{ text: string; next: number } | null>;
   /** Without its first `lines` lines, whole or not at all; the rest stays byte for byte. Nothing happens when there is none. */
   shorten(name: string, lines: number): Promise<void>;
   /** The names in a folder, sorted; none when there is no such folder. */

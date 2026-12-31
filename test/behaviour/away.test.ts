@@ -20,7 +20,7 @@ async function open(description: WorldDescription, settings: object = {}) {
 }
 
 test('a machine and a host that are away for more than a day: no word, `check` names it once with since when and ends with 0, and it goes on by itself', async () => {
-  const { world, heard, to, typed } = await open(quiet, { host: BUILDER });
+  const { world, heard, to, typed } = await open({ ...quiet, activities: [{ from: '00:00', to: '47:59', name: 'VM Host', as: 'machine', cores: 0.5, memoryGb: 8 }] }, { host: BUILDER });
   await to('08:30');
   await world.move({ silent: 'Builder' });
   await to('33:00');

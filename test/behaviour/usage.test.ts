@@ -189,7 +189,8 @@ test('a computer gives out no more than it has, and the printed lines add up to 
   const world = await open();
   for (const hour of ['09:35', '10:03', '11:58', '14:15']) {
     await world.move({ to: hour });
-    const [first, , ...rows] = (await typed(world.app, [])).text.split('\n');
+    const [first, ...below] = (await typed(world.app, [])).text.split('\n');
+    const rows = below.slice(below.indexOf('') + 1);
     const [, cpu, cores, memory] = /([\d.]+) of (\d+) cores, ([\d.]+) of/.exec(first!)!.map(Number);
     assert.ok(cpu! <= cores!, first);
     const lines = rows.slice(1, rows.indexOf('')).map((row) => /^ *([\d.]+) +([\d.]+) GB/.exec(row)!);
@@ -275,7 +276,7 @@ test('a machine that runs Caretaker is shown by its conversations, and what is l
   const { takers } = await minute(world);
   assert.deepEqual(taking(takers, { on: 'Builder', kind: 'conversation', project: 'alice/import' }), [[4, 2]]);
   assert.deepEqual(taking(takers, { kind: 'machine', title: 'VM Host' }), [[0.5, 8]]);
-  assert.match(await said(world), /VM Host, beside what stands above of Builder/);
+  assert.match(await said(world), /the rest of VM Host: what other machines and its Docker take is not known/);
   await world.move({ silent: 'Builder' });
   await world.move({ to: '14:42' });
   assert.deepEqual(taking((await minute(world)).takers, { kind: 'program', title: 'VM Host' }), [[4.5, 10]]);
@@ -285,7 +286,7 @@ test('check says that it works, and says each thing that does not', async () => 
   const world = await open();
   await world.move({ to: '09:35' });
   const well = await typed(world.app, ['check']);
-  assert.match(well.text, /^Caretaker 0\.7\.2 works on Attic\. Last minute 09:35, disk 09:01\./);
+  assert.match(well.text, /^Caretaker 0\.8\.0 works on Attic\. Last minute 09:35, disk 09:01\./);
   assert.equal(well.code, 0);
   const before = await world.ports.store.read('config/settings.json');
   await world.ports.store.write('config/settings.json', '{"limits":{"core":3}}');

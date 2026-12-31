@@ -3,7 +3,8 @@
 export type Kind = 'conversation' | 'terminal' | 'job' | 'container' | 'machine' | 'program' | 'smaller' | 'not known';
 export type Agent = 'claude' | 'codex' | 'copilot' | 'cursor' | 'antigravity';
 
-export type Host = { name: string; memory: number | null; memory_left: number | null; disk_free: number | null };
+/** `name` is null where no names are told. */
+export type Host = { name: string | null; memory: number | null; memory_left: number | null; disk_free: number | null };
 
 export type Computer = {
   name: string;
@@ -11,10 +12,17 @@ export type Computer = {
   cpu: number | null;
   memory: number | null;
   memory_used: number | null;
+  /** What can still be given out before anything is compressed or swapped out; a line of an earlier version has none. */
+  memory_free?: number | null;
+  /** Of a mean: the seconds in which `memory_free` was measured, where that is not all of them. */
+  memory_free_seconds?: number;
+  /** The system's own measure of how far it is from running short; the limits and signs go by it. */
   memory_left: number | null;
   disk: number | null;
   disk_free: number | null;
   machine: boolean | null;
+  /** What all that run in the same Linux as this machine use, itself included; null where nobody shares it. */
+  shared?: { cpu: number | null; memory_used: number | null } | null;
   host: Host | null;
 };
 
@@ -32,7 +40,19 @@ export type Taker = {
   memory_files: number | null;
   programs: number | null;
   most: string | null;
+  /** Of a machine whose door tells no names: this line is all that is known of it. */
+  nameless?: true;
+  part?: Part;
 };
+
+/**
+ * What a line of the kind `machine` holds: what else one machine uses, what others in its Linux use, or the rest of the
+ * program, without those others or with them, because nobody told of them.
+ */
+export type Part = (typeof PARTS)[number];
+const PARTS = ['own', 'others', 'rest', 'rest and others'] as const;
+/** A line of an earlier version has no `part`, and its rest holds the others; one of a later version may have another. */
+export const partOf = ({ part, on, title }: Taker): Part => PARTS.find((one) => one === part) ?? (title === null ? 'own' : on === null ? 'others' : 'rest and others');
 
 export type Minute = { at: string; seconds: number; computer: Computer; takers: Taker[] };
 
@@ -64,6 +84,8 @@ export type DiskReading = { at: string; total: number | null; free: number | nul
 export type Card = { session: string; conversation: string; agent: Agent; program: number; started: number; at: number };
 
 export type Now = { form: 1; minute: Minute | null; disk: DiskReading | null };
+/** What the door answers to /past: the mean of a time as its minute, or in how many seconds to ask again. */
+export type Past = Now | { form: 1; wait: number };
 /** `limit`: of a word about an account's limit, so that one limit is told once where two computers see it. */
 export type Next = { id: string; at: string; text: string; over: string | null; limit?: { agent: Agent; kind: string | null; back: number } };
 export type NextAnswer = { form: 1; next: Next[] };

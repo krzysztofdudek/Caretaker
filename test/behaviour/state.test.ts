@@ -247,7 +247,7 @@ test('/state is told only to a caller that names this computer with the port of 
   for (const host of ['127.0.0.1:4747', 'localhost:4747', 'LOCALHOST:4747', '[::1]:4747']) assert.equal(await told({ host }), true, host);
   for (const host of [undefined, '', '127.0.0.1', 'localhost:4748', 'evil.example:4747', 'localhost.evil.example:4747', '127.0.0.1:4747.example']) assert.equal(await told({ host }), false, host);
   for (const origin of ['https://evil.example', 'http://127.0.0.1:4747', 'null']) assert.equal(await told({ ...OWN, origin }), false, origin);
-  assert.notEqual(await world.app.door('/now', undefined, { host: 'evil.example' }), null);
+  assert.equal(await world.app.door('/now', undefined, { host: 'evil.example' }), null);
   await set(world, { door: { port: 80 } });
   await world.move({ to: '08:05' });
   // a caller leaves out the port that is the usual one

@@ -13,7 +13,7 @@ const taker = (cpu: number | null, gb: number | null, more: Partial<Taker>): Tak
 });
 const minute: Minute = {
   at: '2030-05-02T14:32:00.000Z', seconds: 60,
-  computer: { name: 'Attic', cores: 14, cpu: 9.6, memory: 48 * GB, memory_used: 27.1 * GB, memory_left: 9 * GB, disk: 460 * GB, disk_free: 61.2 * GB, machine: false, host: null },
+  computer: { name: 'Attic', cores: 14, cpu: 9.6, memory: 48 * GB, memory_used: 27.1 * GB, memory_free: 22 * GB, memory_left: 38 * GB, disk: 460 * GB, disk_free: 61.2 * GB, machine: false, host: null },
   takers: [
     taker(0.9, 0.7, { kind: 'smaller', programs: 14 }),
     taker(0.4, 0.9, { kind: 'not known' }),
@@ -22,7 +22,9 @@ const minute: Minute = {
     taker(1.6, 3.0, { kind: 'job', conversation: 'films', title: 'Films in order', agent: 'claude', project: 'alice/films', most: 'cargo' }),
     taker(0.9, 2.7, { conversation: 'import', on: 'Builder', agent: 'codex', project: 'alice/import', most: 'python3 load.py' }),
     taker(0.4, 1.1, { conversation: 'garden', agent: 'claude', project: 'alice/garden', most: 'tsc' }),
-    taker(0.16, 3.1, { kind: 'machine', on: 'Builder', title: 'VM Host' }),
+    taker(0.08, 1.2, { kind: 'machine', part: 'others', title: 'VM Host' }),
+    taker(0.04, 0.5, { kind: 'machine', on: 'Builder' }),
+    taker(0.04, 1.4, { kind: 'machine', part: 'rest', on: 'Builder', title: 'VM Host' }),
     taker(0.24, 0.6, { kind: 'container', title: 'garden-db', project: 'alice/garden' }),
   ],
 };
@@ -51,6 +53,7 @@ test('who takes the computer', () => {
   // the sample's DISK column also has places for the two other conversations
   const places = [...disk.places.filter((p) => p.conversation !== 'films' || p.in === 'memory'), order(11), place(1.2, { conversation: 'import' }), place(3.4, { conversation: 'garden' })];
   assert.deepEqual(ask('', { ...now, disk: { ...disk, places } }), { code: 0, text: `Attic, the minute to 14:32: 9.6 of 14 cores, 27.1 of 48 GB of memory, 61 GB of disk free.
+Free memory: 22 GB. The Mac's own measure says 38 GB: it also counts memory that programs hold now and macOS could compress.
 
 CORES   MEMORY     DISK  WHO
   4.2   6.3 GB  11.0 GB  “Films in order”, claude, alice/films: node test/run.mjs
@@ -59,7 +62,9 @@ CORES   MEMORY     DISK  WHO
   0.8   8.7 GB           Photo Editor
   0.4   1.1 GB   3.4 GB  claude, alice/garden: tsc
   0.2   0.6 GB           container garden-db, alice/garden
-  0.2   3.1 GB           VM Host, beside what stands above of Builder
+  0.1   1.2 GB           other machines and Docker of VM Host, in sum
+  0.0   1.4 GB           the rest of VM Host: its own work and the cache of its machines
+  0.0   0.5 GB           Builder, all else that runs there
   0.9   0.7 GB           14 smaller ones
   0.4   0.9 GB           whose: not known
 
@@ -110,7 +115,29 @@ test('the first minute, a service that does not run, and a computer that does no
 test('what is not understood is refused', () => {
   assert.deepEqual(ask('--lsat 1h'), { code: 2, text: 'I do not know --lsat. caretaker --help lists what I know.' });
   assert.deepEqual(ask('--on Atic', null), { code: 2, text: 'No computer Atic in the settings. There are: Attic.' });
-  for (const words of ['--last', '--last 61d', '--on Attic --last 1h', '--by folder']) assert.equal(ask(words).code, 2, words);
+  for (const words of ['--last', '--last 61d', '--on Attic --last 3d', '--last 25h --on Attic', '--by folder']) assert.equal(ask(words).code, 2, words);
+});
+
+test('free memory is one figure where both measures agree, a mean over a time, and no line where it was not measured', () => {
+  const said = (words: string, more: Partial<Minute['computer']>) => ask(words, { ...now, minute: { ...minute, computer: { ...minute.computer, ...more } } }).text.split('\n')[1];
+  assert.equal(said('', { memory_left: 22 * GB }), 'Free memory: 22 GB.');
+  assert.equal(said('--last 8h', {}), 'Free memory: 22 GB on average.');
+  assert.equal(said('--by project', { memory_left: null }), 'Free memory: 22 GB.');
+  for (const missing of [null, undefined]) assert.equal(said('', { memory_free: missing }), '');
+  // the lines of an earlier version have no such figure, and count for nothing in the mean
+  const { memory_free, ...earlier } = minute.computer;
+  assert.equal(meanOf([{ ...minute, computer: earlier }, minute])!.computer.memory_free, memory_free);
+  assert.equal(meanOf([{ ...minute, computer: earlier }])!.computer.memory_free, null);
+});
+
+test('the past of another computer, one that knows no past, and one that has just been asked', () => {
+  const hours = { ...now, minute: { ...minute, seconds: 7 * 3600 + 52 * 60 } };
+  assert.ok(ask('--last 8h --on Attic', hours).text.startsWith('Attic, the last 8 h, of which 7 h 52 min were measured: 9.6 of 14 cores'));
+  const said = (given: Parameters<typeof answer>[0]) => answer(given, typedOf(['--on', 'Attic', '--last', '8h']), about);
+  assert.deepEqual(said('older'), { code: 1, text: 'Attic runs an earlier Caretaker, which tells only of now. Its past can be asked for once it is updated there.' });
+  assert.deepEqual(said({ form: 1, wait: 12 }), { code: 1, text: 'Attic has just been asked for its past. Ask again in 12 s.' });
+  assert.deepEqual(said(null), { code: 1, text: `Attic does not answer at ${about.computers.Attic}.` });
+  assert.deepEqual(ask('--on Attic --last 3d'), { code: 2, text: '--last goes up to 1d together with --on. caretaker --help lists what I know.' });
 });
 
 test('the mean of a time says how much was measured, and projects are summed without a part', () => {

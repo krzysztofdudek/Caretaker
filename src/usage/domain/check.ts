@@ -2,7 +2,7 @@
 import type { Agent, DiskReading, Minute } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 
-export const VERSION = '0.7.2';
+export const VERSION = '0.8.0';
 
 /** What the service leaves each minute to say that it runs, and what it took itself: the mean of the last hour, over the `seconds` of it that were measured. */
 export type Alive = { at: number; cores: number | null; memory: number | null; seconds?: number };
@@ -23,6 +23,8 @@ export type Seen = {
   hooked: Agent[];
   /** The other computers that did not answer: name, address, and since when the service knows that. */
   silent: [name: string, address: string, since: number | null][];
+  /** The machines that answered while no program here has the name that the settings give. */
+  unfound: { name: string; program: string }[];
   /** What the telling says does not work. */
   telling: string[];
   /** What is only said, and makes nothing wrong. */
@@ -75,6 +77,7 @@ export function checked(seen: Seen): { text: string; code: 0 | 1 } {
     const from = since === null ? '' : `, since ${day(since) === day(at) ? '' : `${day(since)} `}${clock(since)}`;
     also.push(`${name} does not answer at ${address}${from}.`);
   }
+  for (const { name, program } of seen.unfound) also.push(`What ${name} takes is not shown as its own: no program here is called ${program}, as \`machines\` says.`);
   if (minute?.computer.machine && !settings.host) also.push('What the host has left is not known: set `host`.');
   for (const agent of new Set(minute?.takers.flatMap((t) => (t.on === null && t.kind === 'conversation' && t.agent ? [t.agent] : [])))) {
     const left = !settings.tell.agent || (Array.isArray(settings.tell.agent) && !settings.tell.agent.includes(agent));

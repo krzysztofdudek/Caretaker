@@ -321,6 +321,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     const used = programs.reduce((sum, p) => sum + p.memory!, 0) + files;
     const { computer: described } = description;
     const short = description.memoryLeft.find((m) => at(firstDay, m.from) <= now && now < at(firstDay, m.to));
+    const left = short ? (described.memoryGb * GB * short.percent) / 100 : described.memoryGb * GB - used;
     const taken = description.disk.filter((d) => at(firstDay, d.from) <= now && now < at(firstDay, d.to)).reduce((sum, d) => sum + d.takesGb, 0);
     return {
       at: now,
@@ -331,7 +332,8 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
         cpu: activities.reduce((sum, a) => sum + spent(a, now), 0) + programs.reduce((sum, p) => sum + (p.number < 1000 ? p.cpu! : 0), 0) + 0.2 * awake(start, now),
         memory: described.memoryGb * GB,
         memory_used: used,
-        memory_left: short ? (described.memoryGb * GB * short.percent) / 100 : described.memoryGb * GB - used,
+        memory_free: left,
+        memory_left: left,
         disk: described.diskGb * GB,
         disk_free: (described.diskFreeGb - taken) * GB,
         machine: false,
@@ -452,7 +454,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const dated = (name: string) => () => void dates.set(name, clock.now());
   ports.store = {
     read: (name) => under.read(name),
-    readFrom: (name, from) => under.readFrom(name, from),
+    readFrom: (name, from, most) => under.readFrom(name, from, most),
     list: (folder) => under.list(folder),
     stamp: (name) => under.stamp(name),
     write: (name, text) => noting(under.write(name, text).then(dated(name))),
@@ -712,8 +714,8 @@ async function writePast(store: Store, description: WorldDescription, firstDay: 
     seconds,
     computer: {
       name: computer.name, cores: computer.cores, cpu: background.reduce((sum, a) => sum + a.cores, 0),
-      memory: computer.memoryGb * GB, memory_used: background.reduce((sum, a) => sum + a.memoryGb * GB, 0), memory_left: null,
-      disk: computer.diskGb * GB, disk_free: computer.diskFreeGb * GB, machine: false, host: null,
+      memory: computer.memoryGb * GB, memory_used: background.reduce((sum, a) => sum + a.memoryGb * GB, 0), memory_free: null, memory_left: null,
+      disk: computer.diskGb * GB, disk_free: computer.diskFreeGb * GB, machine: false, host: null, shared: null,
     },
     takers: background.map((a) => ({
       kind: a.as === 'container' ? 'container' : 'program', on: null, conversation: null, run: null, title: a.container ?? a.name, agent: null,

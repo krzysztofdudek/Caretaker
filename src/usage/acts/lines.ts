@@ -1,6 +1,17 @@
 // The lines in the store.
 import type { DiskReading, Minute } from '../../shared/domain/forms.ts';
 import type { Store } from '../../shared/ports/store.ts';
+import { newMean } from '../domain/mean.ts';
+
+const isFigure = (value: unknown) => value === null || typeof value === 'number';
+
+/** Whether it is a line of minutes or hours. One that is JSON and something else is as damaged as half a line. */
+function isMinute(line: unknown): line is Minute {
+  const { at, seconds, computer, takers } = (line ?? {}) as Partial<Minute>;
+  return typeof at === 'string' && Number.isFinite(Date.parse(at)) && Number.isFinite(seconds)
+    && typeof computer === 'object' && computer !== null && isFigure(computer.cpu)
+    && Array.isArray(takers) && takers.every((t: Partial<Minute['takers'][number]> | null) => typeof t?.kind === 'string' && isFigure(t.cpu) && isFigure(t.memory));
+}
 
 /** The lines of a file that can be read; a damaged one is left out and stays. */
 export function lines<T>(text: string | null): T[] {
@@ -15,11 +26,11 @@ export function lines<T>(text: string | null): T[] {
 }
 
 /** The last line that can be read, without reading what stands before it. */
-function lastLine<T>(text: string | null): T | null {
+function lastLine(text: string | null): Minute | null {
   for (let end = text?.length ?? 0; end > 0;) {
     const start = text!.lastIndexOf('\n', end - 1);
-    const [found] = lines<T>(text!.slice(start + 1, end));
-    if (found !== undefined) return found;
+    const [found] = lines<unknown>(text!.slice(start + 1, end));
+    if (isMinute(found)) return found;
     end = start;
   }
   return null;
@@ -29,24 +40,57 @@ function lastLine<T>(text: string | null): T | null {
  * The lines of a file, oldest first, a part of it at a time. What the service holds at once decides what it takes for good:
  * V8 keeps the emptied pages of a peak, and a day or a month here has tens of megabytes.
  */
-export async function* each<T>(store: Store, name: string): AsyncGenerator<T> {
+export async function* each<T>(store: Store, name: string, most?: number): AsyncGenerator<T> {
   for (let from = 0; ;) {
-    const part = await store.readFrom(name, from);
+    const part = await store.readFrom(name, from, most);
     if (!part || part.next <= from) return;
-    yield* lines<T>(part.text);
+    // one line at a time, or a whole part of it would lie there made into objects
+    for (let start = 0, end; (end = part.text.indexOf('\n', start)) >= 0; start = end + 1) yield* lines<T>(part.text.slice(start, end));
     from = part.next;
   }
 }
 
-/** All lines of the files of a folder whose names are not before `from`, oldest first. All at once, so for a typed command and never for the service. */
-export async function since<T>(store: Store, folder: string, from: string): Promise<T[]> {
-  const all: T[] = [];
-  for (const name of await store.list(folder)) if (name >= from) all.push(...lines<T>(await store.read(`${folder}/${name}`)));
-  return all;
+/** The same for a file of minutes or hours. */
+export async function* minutesIn(store: Store, name: string, most?: number): AsyncGenerator<Minute> {
+  for await (const line of each<unknown>(store, name, most)) if (isMinute(line)) yield line;
 }
 
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const monthOf = (ms: number) => new Date(ms).toISOString().slice(0, 7);
+
+const HOUR_MS = 3_600_000;
+/** The minutes are kept at least that long. */
+export const MINUTES_MS = 48 * HOUR_MS;
+
+/** A day of a busy computer is 19 MB: read in full parts it leaves the service three times as much larger. */
+const SMALL_PART = 1 << 16;
+
+/** The mean of the last `ms`: the minutes that are kept, and before them the hours. No line is held. */
+export async function lastMean(store: Store, at: number, ms: number): Promise<Minute | null> {
+  const from = at - ms;
+  const mean = newMean();
+  let first = at;
+  for (const name of await store.list('data/minutes')) {
+    if (name < `${dayOf(from)}.jsonl`) continue;
+    for await (const line of minutesIn(store, `data/minutes/${name}`, SMALL_PART)) {
+      const end = Date.parse(line.at);
+      if (!(end > from)) continue;
+      first = Math.min(first, end - line.seconds * 1000);
+      mean.add(line);
+    }
+  }
+  if (ms <= MINUTES_MS) return mean.made();
+  // an hour counts only when all of it lies before the first minute that is kept
+  const before = Math.floor(first / HOUR_MS) * HOUR_MS;
+  for (const name of await store.list('data/hours')) {
+    if (name < `${monthOf(from)}.jsonl`) continue;
+    for await (const line of minutesIn(store, `data/hours/${name}`, SMALL_PART)) {
+      const end = Date.parse(line.at);
+      if (end > from && end <= before) mean.add(line);
+    }
+  }
+  return mean.made();
+}
 
 /** Of each store and folder the file that was read last: how far, and the last line that could be read. */
 const reached = new WeakMap<Store, Map<string, { file: string; next: number; last: Minute | null }>>();
@@ -62,7 +106,7 @@ async function lastOf(store: Store, folder: string, file: string): Promise<Minut
     if (!part) return null;
     // a file that became shorter is another one, and is read from its beginning
     if (part.next < next) last = null;
-    last = lastLine<Minute>(part.text) ?? last;
+    last = lastLine(part.text) ?? last;
     if (part.next === next) break;
     next = part.next;
   }

@@ -14,7 +14,7 @@ caretaker                       # now, most first
 caretaker --last 8h             # the mean of that time, in m, h or d, up to 60d
 caretaker --by project          # one line for each project
 caretaker --disk                # the folders, and what each grew by in a day
-caretaker --on <computer>       # another computer named in the settings, only now
+caretaker --on <computer>       # another computer named in the settings; with --last its past, up to 1d
 caretaker --json                # with any of these, for a program
 caretaker check                 # whether it works, and what to do when it does not
 caretaker --help

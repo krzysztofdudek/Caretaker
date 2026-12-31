@@ -39,6 +39,9 @@ const suite = (it: Case<Rig>) => {
     await cut('data/jobs/big.tsv', `${'x'.repeat(99)}\n`.repeat(20_000));
     const part = (await store.readFrom('data/jobs/big.tsv', 0))!;
     assert.ok(part.next > 0 && part.next <= 1 << 20 && part.next % 100 === 0 && part.text.length === part.next);
+    // a smaller part when asked, and a full one where no line ends in it
+    assert.deepEqual(await store.readFrom('data/jobs/big.tsv', 100, 250), { text: `${'x'.repeat(99)}\n`.repeat(2), next: 300 });
+    assert.deepEqual((await store.readFrom('data/jobs/big.tsv', 0, 50))!.next, part.next);
   }));
   test(...it('a file loses its first lines and nothing else', async ({ store, cut }) => {
     const name = 'data/disk/a.jsonl';

@@ -56,8 +56,16 @@ const suite = (it: Case<Rig>) => {
     if (process.platform === 'darwin' && mine === null) assert.deepEqual(found.groups, []);
     const group = mine === null ? { cpu: 1, memory: 1 } : found.groups.find((g) => g.path === mine);
     assert.ok(group && group.cpu! > 0 && group.memory! > 0);
-    const { cpu, cores, memory, memory_left, disk, disk_free } = found.computer;
+    const { cpu, cores, memory, memory_free, memory_left, disk, disk_free } = found.computer;
     assert.ok(cpu! > 0 && cores! > 0 && memory_left! > 0 && memory_left! < memory! && disk_free! < disk!);
+    assert.ok(memory_free! > 0 && memory_free! < memory!);
+    const { shared, memory_used } = found.computer;
+    // null where nobody shares its Linux; else what all of them use, this one included, counted at another moment
+    if (shared) assert.ok(shared.cpu! > 0 && shared.memory_used! > memory_used! / 2 && shared.memory_used! < memory! * 2);
+    else assert.equal(shared, null);
+    // a Mac tells its own measure in whole percent, and counts in it what programs hold; elsewhere there is one figure
+    if (found.programs.some((p) => p.responsible !== null)) assert.ok(memory_free! <= memory_left! + memory! / 50, `${memory_free} free, ${memory_left} left`);
+    else assert.equal(memory_free, memory_left);
   }));
   test(...it('the person is told by two figures and nothing else, and a look after it works', async ({ computer }) => {
     const about = await computer.about();
@@ -86,7 +94,7 @@ contract('simulated', 'computer', () => ({
   computer: simulatedComputer({
     at: 1_930_000_000_000,
     self: 10,
-    computer: { name: 'Attic', cores: 14, cpu: 100, memory: 48e9, memory_used: 20e9, memory_left: 9e9, disk: 494e9, disk_free: 65e9, machine: false, host: null },
+    computer: { name: 'Attic', cores: 14, cpu: 100, memory: 48e9, memory_used: 20e9, memory_free: 9e9, memory_left: 9e9, disk: 494e9, disk_free: 65e9, shared: null, machine: false, host: null },
     programs: [
       program(1, { name: 'init', marks: null, folder: null }),
       program(10, {}),

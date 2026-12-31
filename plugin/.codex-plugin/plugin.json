@@ -1,6 +1,6 @@
 {
   "name": "caretaker",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "Hands an agent the note Caretaker left for its conversation when it takes too much processor, memory or disk, once, after its next command. Notes which session each agent runs, so that what it takes is counted to it. Its skill says how to ask what takes the computer. It does nothing where Caretaker is not installed.",
   "author": {
     "name": "Caretaker"

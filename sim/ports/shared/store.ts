@@ -18,13 +18,14 @@ export function simulatedStore(pace?: Pace): SimulatedStore {
     done,
     // a name that leads out still rejects, and a day has so many reads that one more promise each counts
     read: (name) => new Promise((resolve) => resolve(files.get(storeName(name)) ?? null)),
-    async readFrom(name, from) {
+    async readFrom(name, from, most = 1 << 20) {
       const text = files.get(storeName(name));
       if (text === undefined) return null;
       const bytes = Buffer.from(text);
       const start = from > bytes.length ? 0 : from;
-      const part = bytes.subarray(start, start + (1 << 20));
+      const part = bytes.subarray(start, start + most);
       const end = part.lastIndexOf(10) + 1;
+      if (!end && part.length === most && most < 1 << 20) return this.readFrom(name, start);
       return { text: part.toString('utf8', 0, end), next: start + (end || (part.length === 1 << 20 ? part.length : 0)) };
     },
     async write(name, text) {

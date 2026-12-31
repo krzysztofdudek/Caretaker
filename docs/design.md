@@ -52,7 +52,18 @@ An agent's program that nothing names is a conversation of its own, known by its
 - **Everything else** stands under the name of its program: "Browser". Often the person's own takes most.
 - **What a Mac runs for another program,** such as a virtual machine made with Apple's framework, counts to the one that asked for it, where the Mac tells which. A machine that nothing says who asked for is not counted with an application below which agents work: it has its own line, "a virtual machine, begun from T3 Code". An application with no agent below it, such as VM Host, keeps its machine in its line.
 
-**A virtual machine and its host are one computer.** The host sees the machine as one program. When the machine runs Caretaker too and is named under `machines`, the host asks it and shows its conversations in place of that total. What is left stays in one line for that program, also when it runs several machines. The machine asks its `host` how much memory and disk is left there, and goes by the smaller share. Without a `host` it says that what the host has left is not known.
+**A virtual machine and its host are one computer.** The host sees the machine as one program. When the machine runs Caretaker too and is named under `machines`, the host asks it and splits that total, so that a reader learns whose it is:
+
+| Line | What stands in it |
+|---|---|
+| on Builder: codex, alice/import: python3 load.py | each conversation, terminal, job and container that the machine names |
+| Builder, all else that runs there | what else the machine itself uses, by its own total |
+| Builder, in sum: it tells no names | all that the machine uses, when its door tells no names. No title, project, folder or program reaches the host: only figures, the kind of each line, ids that name nothing, and the computer's own name |
+| other machines and Docker of VM Host, in sum | what others in the same Linux use. A machine can tell it where several share one Linux, as in OrbStack, whose clocks count for all of them. It knows no names. One that `machines` does not name, or that does not answer, is in it. The sum may be a few tenths of a core too low: the clock of the whole Linux counts in ticks and misses short work, while each machine's own clock is exact |
+| the rest of VM Host: its own work and the cache of its machines | what is left of the program |
+| the rest of VM Host: what other machines and its Docker take is not known | the same with those others in it: no machine told of them, or one that answered may not share that Linux. Over a time it stands so when a part of that time did not know them |
+
+While the machines say that they use nothing, the program keeps its plain line. `program` in `machines` is the name of the application. Its machines often run in a helper that answers for itself, so "VM Host Helper" counts to "VM Host" too, and the lines carry the name from the settings. When a machine answers and no program of that name runs here, `caretaker check` says so, but not while it could be among the smaller ones. No word and no pause goes by these parts: there the machines of one program count as one. The machine asks its `host` how much memory and disk is left there, and goes by the smaller share. Without a `host` it says that what the host has left is not known.
 
 ## 3. Measured or not known
 
@@ -60,6 +71,11 @@ Every figure is a number or `null`, and `null` is printed as "not known". What t
 
 - **Processor:** in cores, over the minute.
 - **Memory:** what programs hold for themselves, packed and swapped out parts included, without the cache of files. With what is packed or swapped out, that can be more than the computer has.
+- **Free memory:** two figures, because two questions are asked of it.
+  - `memory_free`, "free memory" in print, is how much more can be begun before anything is packed or swapped out. It is all of the memory but what programs hold there now, what the system never gives out, and what holds packed parts. The cache of files counts as free, because the system gives it back by itself. A queue for heavy commands sets memory aside by the same figure.
+  - `memory_left` is the system's own measure of how far it is from running short. The limits of part 5 and the signs of [pausing.md](pausing.md) go by it. Open: whether the limits should go by `memory_free` instead. That is decided when some days of its figures are there. On a Mac it is `kern.memorystatus_level`: all that is neither the system's own nor packed already. So it counts as left also what programs hold now, because that could still be packed, and it stays high while nothing is free any more.
+  - On Linux both are `MemAvailable`. On a Mac with 32 GB, of which nothing was swapped out, `memory_free` was 14.1 GB and `memory_left` 27.5 GB at the same moment.
+  - `memory` less `memory_used` is neither, 12.3 GB there: `memory_used` counts what is packed at its full size.
 - **Disk:** blocks really taken, each counted once. Read once an hour with low priority, for a minute at most, and at once when the free space falls under 40 GB. Only folders that Caretaker knows: working copies, repositories, folders of conversations, scratch folders of sessions, containers, and `folders` in the settings. On Linux a file under 1 MB that shares its blocks with another counts in full. On a Mac it never opens a folder that would raise a window.
 - **Files that lie in memory,** such as `/tmp` on many Linux computers, take no disk. The reading lists them apart. On Linux they count to the memory of whoever wrote them. What a finished conversation left there is "whose: not known" in the minute, and named in the reading: it also lists the ten largest folders at the top of each file system in memory, from 0.1 GB, with "whose: not known" where no session names them.
 - **Time in which the computer slept** is in no line. A look that comes late because the computer is overloaded is counted.
@@ -77,6 +93,7 @@ It exits with 0 when it answered, 1 when it could not or something does not work
 ```
 $ caretaker
 Attic, the minute to 14:32: 9.6 of 14 cores, 27.1 of 48 GB of memory, 61 GB of disk free.
+Free memory: 22 GB. The Mac's own measure says 38 GB: it also counts memory that programs hold now and macOS could compress.
 
 CORES   MEMORY     DISK  WHO
   4.2   6.3 GB  11.0 GB  “Films in order”, claude, alice/films: node test/run.mjs
@@ -85,12 +102,16 @@ CORES   MEMORY     DISK  WHO
   0.8   8.7 GB           Photo Editor
   0.4   1.1 GB   3.4 GB  claude, alice/garden: tsc
   0.2   0.6 GB           container garden-db, alice/garden
-  0.2   3.1 GB           VM Host, beside what stands above of Builder
+  0.1   1.2 GB           other machines and Docker of VM Host, in sum
+  0.0   1.4 GB           the rest of VM Host: its own work and the cache of its machines
+  0.0   0.5 GB           Builder, all else that runs there
   0.9   0.7 GB           14 smaller ones
   0.4   0.9 GB           whose: not known
 
 The disk was read at 14:05. `caretaker --disk` lists the folders.
 ```
+
+The second line has one figure where both are the same, as on Linux: "Free memory: 22 GB." With `--last` it is "Free memory: 22 GB on average.", or, when it was measured for a part of that time only, "Free memory: 22 GB on average over the 5 h 10 min that were measured." Where that is under a half of the measured time, or it was not measured at all, as in lines of an earlier version, there is no such line.
 
 Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among the smaller ones. Programs of the system whose memory nobody may read, as on a Mac, and which use under 0.1 core, are one line too: "226 programs of the system", with their cores and "not known". The title is that of T3's thread; without one a conversation is called by its agent and project.
 
@@ -98,7 +119,7 @@ Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among
 |---|---|
 | `caretaker --last 8h` | the mean of that time, in `m`, `h` or `d`, up to `60d`. Its first line says how much was measured: "Attic, the last 8 h, of which 5 h 10 min were measured: …" |
 | `caretaker --by project` | the same, one line for each project |
-| `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. Only now, so not with `--last` |
+| `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. With `--last` its past, up to `1d` |
 | `--json` with any of them | the form of part 8 |
 | `caretaker tidy`, `caretaker jobs` | [the page of the second piece](tidying-and-jobs.md) |
 | `caretaker agents` | [who stands, and why](standing-agents.md) |
@@ -156,11 +177,24 @@ Attic, the minute to 11:07: …
 
 **Refused,** with 2: `caretaker --lsat 1h` prints "I do not know --lsat. caretaker --help lists what I know." An unknown computer: "No computer Atic in the settings. There are: Attic." One that does not answer ends with 1: "Attic does not answer at https://attic.example.net."
 
+**The past of another computer** is made there: the mean of the time comes back, never the lines it is made of. Who may ask, and whether names are told, is the same as for now. It is bounded, because it costs the computer that is asked:
+
+- up to a day, because what is read for it leaves the service larger: about 6 MB after 8 hours of a busy Mac, 13 after a day, 34 after two;
+- one question at a time, and after each a rest 49 times as long as the answer took, a minute at most, so that this stays at about 2 % of a core. The same question within the same minute gets the same answer and costs nothing;
+- at most 200 lines, those that took the most. What is beyond is with the smaller ones, also with `--by project`. A line with a figure that is not known always stays.
+
+```
+$ caretaker --last 8h --on Attic
+Attic, the last 8 h, of which 7 h 52 min were measured: 6.3 of 14 cores, …
+```
+
+With 1 it answers "Attic runs an earlier Caretaker, which tells only of now. Its past can be asked for once it is updated there." and "Attic has just been asked for its past. Ask again in 12 s." With 2: "--last goes up to 1d together with --on. caretaker --help lists what I know."
+
 ### Whether it works
 
 ```
 $ caretaker check
-Caretaker 0.7.2 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.8.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -182,7 +216,7 @@ It ends with 0. When something does not work, it ends with 1 and says each thing
 
 A word that waits for another computer (`"elsewhere"`) is something that does not work only while no computer has ever asked. After that the one that asks is away, and it is only said.
 
-It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer, with since when; that a word waits since an hour while nobody has asked for it since another; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask." And: "t3 on Builder has not answered once since 14:05 at https://builder.example.net: its certificate is not accepted."
+It also says, and still ends with 0: what is switched off; what Caretaker's own program took over the last hour, and when that is over its limit of part 10; which other computer does not answer, with since when; that a word waits since an hour while nobody has asked for it since another; and "Notes cannot reach codex: its hook has not run yet. With the plugin installed, it runs after the first command of a new conversation; in Codex allow it under /hooks." And: "The door answers no other computer: set `for`, the addresses that may ask." And: "What Builder takes is not shown as its own: no program here is called VM Box, as `machines` says." And: "t3 on Builder has not answered once since 14:05 at https://builder.example.net: its certificate is not accepted."
 
 ## 5. Writing to the agent
 
@@ -283,7 +317,7 @@ Beside these, `tell.jobs` and `tell.disk` are true, and `tidy` and `jobs` are as
 
 `look_at` holds names and addresses, `{"Studio": "https://studio.example.net"}`, and `host` one address. `machines` also names the program on this computer in which the machine runs: `{"Builder": {"address": "https://builder.example.net", "program": "VM Host"}}`.
 
-**The door** lets another computer ask. `"door": {"port": 4747, "names": false, "for": null}` answers on this computer's loopback address only: `GET /now` with the figures, and `GET /next` with the words for the next in line. Only a computer that names this one in `look_at` asks `/next`, so only that counts as asked for. What brings it to a private network is somebody else's program, such as `tailscale serve`. A private network often holds computers of other people too, so `for` names the ones that may ask, by their addresses: `"for": ["192.0.2.7", "2001:db8::7"]`. Everybody else gets 404, as for a door that is not there; without `for` that is everybody but this computer. The address is the last one in `X-Forwarded-For`, which that program writes; what stands before it came from the caller. A call without that header comes from this computer itself and is answered. So the program in front has to write it, as `tailscale serve` does for http and https; one that only passes bytes on, such as a tunnel, would let everybody in. A computer that has two addresses may come with either: name both. It answers with the numbers and without titles, projects, folders and names of programs until `names` is `true` and `for` says to whom; the words for the next in line then say "a conversation of claude". Every other request gets 404. Nothing but these questions, and the ones that `answers` names, is sent to another computer.
+**The door** lets another computer ask. `"door": {"port": 4747, "names": false, "for": null}` answers on this computer's loopback address only: `GET /now` with the figures, `GET /past?last=8h` with their mean over a time, and `GET /next` with the words for the next in line. Only a computer that names this one in `look_at` asks `/next`, so only that counts as asked for. What brings it to a private network is somebody else's program, such as `tailscale serve`. A private network often holds computers of other people too, so `for` names the ones that may ask, by their addresses: `"for": ["192.0.2.7", "2001:db8::7"]`. Everybody else gets 404, as for a door that is not there; without `for` that is everybody but this computer. The address is the last one in `X-Forwarded-For`, which that program writes; what stands before it came from the caller. A call without that header comes from this computer itself, or from a machine or container that reaches its loopback address, and is answered, but not when a web page may have made it: one with an `Origin`, or with a `Host` that somebody could own on the internet. An address, a name without a dot, and one that ends in `.local`, `.internal`, `.localhost` or `.home.arpa` are nobody's to own. So the program in front has to write it, as `tailscale serve` does for http and https; one that only passes bytes on, such as a tunnel, would let everybody in. A computer that has two addresses may come with either: name both. It answers with the numbers and without titles, projects, folders and names of programs, an agent's too, until `names` is `true` and `for` says to whom; the words for the next in line then say "a conversation of claude". Every other request gets 404. A question that fails gets 500 without a reason, and the service goes on. Nothing but these questions, and the ones that `answers` names, is sent to another computer.
 
 **Whether the person's programs still answer.** A queue for heavy commands on this computer slows itself down when they do not. Caretaker sees, the queue decides. For that the door also has `GET /state`, short and out of memory, which a program may ask every 10 seconds. What is asked stands in `answers`:
 
@@ -328,16 +362,20 @@ A virtual machine, its Docker or another computer may be switched off for hours 
 
 ## 8. The forms
 
-`data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, that of `/state` stands below, with `null` for what is not there yet; with `--last` the minute is the mean. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
+`data/minutes/<day>.jsonl`, one line a minute; `data/hours/<month>.jsonl`, the same form for an hour. `at` is the end, `seconds` what was measured of it. The answer of `--json` and of `/now` is `{"form":1,"minute":…,"disk":…}`, that of `/next` `{"form":1,"next":[{"id","at","text","over"}]}`, that of `/state` stands below, with `null` for what is not there yet; with `--last` the minute is the mean. `/past` answers in the form of `/now`, or `{"form":1,"wait":12}` with the seconds to wait. `--by project --json` gives `{"form":1,"at":…,"seconds":…,"projects":[{"project","cpu","memory","disk"}]}`.
 
 ```
 {"at":"2030-05-02T12:32:00.000Z","seconds":60,
  "computer":{"name":"Attic","cores":14,"cpu":9.6,"memory":51539607552,"memory_used":29098403430,
-   "memory_left":9663676416,"disk":493921239040,"disk_free":65498251264,"machine":false,"host":null},
+   "memory_free":23622320128,"memory_left":40802189312,"disk":493921239040,"disk_free":65498251264,"machine":false,"host":null},
  "takers":[{"kind":"conversation","on":null,"conversation":"5f0c…","run":null,"title":"Films in order",
    "agent":"claude","project":"alice/films","folder":"/home/alice/trees/films/order",
    "cpu":4.2,"memory":6764573491,"memory_files":1932735283,"programs":21,"most":"node test/run.mjs"}]}
 ```
+
+`shared` of a computer is `{"cpu","memory_used"}` of all that run in the same Linux as this machine, itself included, and `null` where it shares its Linux with nobody or that is not known. A taker of the kind `machine` has three forms: `on` alone is what else that machine uses; `title` alone, a program, is what others in its Linux use; both are the rest of the program beside what those machines said. `part` says which it is, also where no names are told: `own`, `others`, `rest`, or `rest and others` for a rest that holds the others because nobody told of them. A line of an earlier version has none, and its rest is `rest and others`. `nameless` is on the line of a machine that tells no names. In a mean `memory_free_seconds` stands beside `memory_free` when that was measured for a part of the time only.
+
+Without names `title`, `agent`, `project`, `folder` and `most` are `null`, a conversation is a hash, another machine is "machine 1", numbered anew in each answer, and the `name` of the host is `null`. The computer's own name stays. Only fields that are named for it go out.
 
 A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. The last three are Docker's own count and are in no sum. `file` is the largest file over 100 MB that came since the reading before: `{"file":"~/…/take-2.mov","bytes":…}` or `null`. A file named in `folders`, such as the disk of a virtual machine, counts by its own record and is not opened.
 
@@ -359,14 +397,14 @@ A place may also be of the kind `swap`, `images`, `volumes` or `build cache`. Th
  "person":{"at":"2030-05-02T12:32:03.000Z","idle_seconds":12,"locked":false}}
 ```
 
-No older data exists. Later versions only add fields. A line that cannot be read is left out and stays in its file.
+No older data exists. Later versions only add fields. A line that cannot be read, or is no line of this form, is left out and stays in its file.
 
 ## 9. Setting it up and taking it off
 
 ```
 $ install/up
-Caretaker 0.7.2 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.7.2 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.8.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.8.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -386,7 +424,7 @@ While a timer, an agent of launchd or the person's cron starts a job through `ca
 | Caretaker falls | The system starts it again, and it knows what it told whom. If it fell while telling, `then.command` may get a word twice and a notification may show twice; a T3 thread is asked first whether it has it. |
 | Its own record of matters is damaged | The file is put aside and it begins anew. A conversation may get one note again. |
 
-**What it costs:** Caretaker's own program stays under 4 % of one core and under 150 MB with 20 conversations. Measured on Linux: about 0.8 % when the computer is quiet, and 1.9 to 2.6 % over an hour with several hundred programs. The short programs it starts, such as git and python3, come on top while they run: they are in neither the limit nor the figure of `check`.
+**What it costs:** Caretaker's own program stays under 4 % of one core and under 150 MB with 20 conversations. Measured on Linux: about 0.8 % when the computer is quiet, and 1.9 to 2.6 % over an hour with several hundred programs. With the door asked for the past once a minute it took 0.12 % of a core more for 8 hours and 0.23 % more for a day, and 1 MB more memory, over a day of 4 MB. The short programs it starts, such as git and python3, come on top while they run: they are in neither the limit nor the figure of `check`.
 
 ## 11. How one sees that it works
 

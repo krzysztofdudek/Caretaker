@@ -3,11 +3,10 @@ import type { Card, Minute } from '../../shared/domain/forms.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { Program } from '../domain/forms.ts';
 import { meanOf } from '../domain/mean.ts';
-import { dayOf, each, lastHour, lines, monthOf } from './lines.ts';
+import { dayOf, lastHour, lines, minutesIn, MINUTES_MS, monthOf } from './lines.ts';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-const MINUTES_MS = 2 * DAY_MS;
 export const LINES_MS = 60 * DAY_MS;
 const CARD_MS = 30 * DAY_MS;
 
@@ -23,7 +22,7 @@ export async function writeHours(store: Store, at: number): Promise<void> {
   const first = `${dayOf(Math.max(after, at - MINUTES_MS))}.jsonl`;
   for (const name of await store.list('data/minutes')) {
     if (name < first) continue;
-    for await (const minute of each<Minute>(store, `data/minutes/${name}`)) {
+    for await (const minute of minutesIn(store, `data/minutes/${name}`)) {
       const hour = hourOf(Date.parse(minute.at));
       if (hour > after && hour < hourOf(at)) (hours.get(hour) ?? hours.set(hour, []).get(hour)!).push(minute);
     }

@@ -76,6 +76,21 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
   /** By number and start. What is dear to read is read again when it became another program, and at each look with groups. */
   let known = new Map<string, Kept>();
   let virtual: boolean | null = null;
+  let laidOver: boolean | null = null;
+
+  /** Seconds and bytes of all that run in this Linux, where others than this machine do. null: nobody else, or it is not told. */
+  function sharedFigures(meminfo: string | null): { cpu: number | null; memory_used: number | null } | null {
+    // a real computer's outermost group has no memory of its own
+    if (!existsSync(`${CGROUP}/memory.current`)) return null;
+    // where something is laid over these files, they speak of this machine alone
+    laidOver ??= / \/proc\/(stat|meminfo) /.test(textOf(`${PROC}/self/mountinfo`) ?? ' /proc/stat ');
+    if (laidOver) return null;
+    const clocks = /^cpu +(.*)$/m.exec(textOf(`${PROC}/stat`) ?? '')?.[1]?.split(' ').map(Number);
+    // user, nice, system, irq and softirq; what a host took away was used by nobody here
+    const cpu = clocks ? [0, 1, 2, 5, 6].reduce((total, i) => total + clocks[i]!, 0) / HZ : null;
+    const swapped = sum(figure(meminfo, 'SwapTotal'), -(figure(meminfo, 'SwapFree') ?? Number.NaN));
+    return { cpu, memory_used: kilo(sum(figure(meminfo, 'AnonPages'), figure(meminfo, 'Shmem'), swapped)) };
+  }
 
   async function isVirtual(): Promise<boolean | null> {
     // a real computer's outermost group has no memory of its own
@@ -171,10 +186,12 @@ export function linuxComputer({ clock }: { clock: Clock }, { proc = PROC }: { pr
           cpu: total.cpu,
           memory: kilo(figure(meminfo, 'MemTotal')),
           memory_used: sum(total.memory, swapped),
+          memory_free: kilo(figure(meminfo, 'MemAvailable')),
           memory_left: kilo(figure(meminfo, 'MemAvailable')),
           disk: disk && disk.blocks * disk.bsize,
           disk_free: disk && disk.bavail * disk.bsize,
           machine: virtual,
+          shared: sharedFigures(meminfo),
           host: null,
         },
         programs,

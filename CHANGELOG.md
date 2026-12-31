@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0 (2026-12-31)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `caretaker` says how much memory is free: what can still be given out before anything is compressed or swapped out. On a Mac the system's own measure stands beside it. It is much higher, because it also counts memory that programs hold now and macOS could compress. `--json` has the new field `memory_free`; `memory_left` stays what it was, and the limits still go by it.
+- What a virtual machine takes is split further. What else a named machine uses stands under its name, and what is left of the program says what is in it. Where several machines share one Linux, as in OrbStack, a machine that runs this version tells what the others and Docker take in sum.
+- `caretaker --last 8h --on <computer>` tells the past of another computer, up to a day back, to whoever may ask it for now. That computer has to run this version too. It answers one question at a time and rests a while after it.
+- `caretaker check` says when a machine under `machines` answers and no program here has the name that the settings give.
+
+### Changed
+
+- A door without names now tells only figures and the computer's own name. The agent of a conversation, the names of other machines and the name of the host are no longer told. On its host, a machine behind such a door is one line with its sums.
+- The door refuses a web page that was led to this computer. Programs on this computer, its machines and `tailscale serve` are answered as before.
+
+### Fixed
+
+- With `"program": "OrbStack"` under `machines`, the machine's own conversations were not taken off the program's line, because the machines run in "OrbStack Helper". On some days they were counted twice.
+- The processor time of a queue job that ended within the minute stood as "whose: not known". It now stands on the job's line.
+- A damaged line among the measured minutes could stop the service. It is left out now.
+
 ## 0.7.2 (2026-12-31)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

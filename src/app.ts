@@ -1,4 +1,4 @@
-import type { Card, Minute, Now, NextAnswer, State, Went } from './shared/domain/forms.ts';
+import type { Card, Minute, Now, NextAnswer, Past, State, Went } from './shared/domain/forms.ts';
 import { admits, GB, tellsNames, type Settings } from './shared/domain/settings.ts';
 import type { Clock } from './shared/ports/clock.ts';
 import type { Others } from './shared/ports/others.ts';
@@ -43,16 +43,18 @@ import { check } from './usage/acts/check.ts';
 import { cardsIn } from './usage/acts/cards.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
 import { measuring } from './usage/acts/measure.ts';
+import { past } from './usage/acts/past.ts';
 import { damagedSince, serviceSettings } from './usage/acts/settings.ts';
 import { sparing } from './usage/acts/sparing.ts';
 import { typedOf } from './usage/domain/answer.ts';
+import { pastAsked, type Span } from './usage/domain/past.ts';
 import { withoutNames } from './usage/domain/without-names.ts';
 import type { Computer } from './usage/ports/computer.ts';
 import type { Containers } from './usage/ports/containers.ts';
 import type { Disk } from './usage/ports/disk.ts';
 import type { Queue } from './usage/ports/queue.ts';
 import type { Repositories } from './usage/ports/repositories.ts';
-import { namesThis } from './state/domain/caller.ts';
+import { maybeAPage, namesThis } from './state/domain/caller.ts';
 import { unanswered } from './state/acts/unanswered.ts';
 import { watching } from './state/acts/watching.ts';
 import type { Questions } from './state/ports/questions.ts';
@@ -91,7 +93,7 @@ export type App = {
   now(): Promise<Now>;
   next(): Promise<NextAnswer>;
   /** What the door answers to a path; null for a path it does not have and for a caller the settings do not name. */
-  door(path: string, forwardedFor: string | undefined, from?: From): Promise<Now | NextAnswer | State | null>;
+  door(path: string, forwardedFor: string | undefined, from?: From): Promise<Now | Past | NextAnswer | State | null>;
 };
 
 const RHYTHM_MS = 5000;
@@ -184,9 +186,15 @@ export function makeApp(given: Ports, zone: string): App {
   };
 
   const namesTold = async () => tellsNames(await settingsNow());
-  const now = async (): Promise<Now> => {
-    const all: Now = { form: 1, minute: await lastMinute(ports.store, ports.clock.now()), disk: await lastDisk(ports.store) };
+  const told = async (minute: Minute | null): Promise<Now> => {
+    const all: Now = { form: 1, minute, disk: await lastDisk(ports.store) };
     return await namesTold() ? all : withoutNames(all);
+  };
+  const now = async (): Promise<Now> => told(await lastMinute(ports.store, ports.clock.now()));
+  const pastOf = past(ports);
+  const before = async (span: Span): Promise<Past> => {
+    const found = await pastOf(span);
+    return 'wait' in found ? { form: 1, ...found } : told(found.minute);
   };
   const next = async (): Promise<NextAnswer> => ({ form: 1, next: await waiting(ports, await namesTold(), zone) });
 
@@ -362,7 +370,9 @@ export function makeApp(given: Ports, zone: string): App {
     async door(path, forwardedFor, from = {}) {
       // whether somebody sits here is told to this computer alone, whoever `for` names
       if (path === '/state') return forwardedFor === undefined && from.origin === undefined && namesThis(from.host, held?.door?.port) ? watched.told() : null;
-      const route = path === '/now' ? now : path === '/next' ? next : null;
+      if (forwardedFor === undefined && maybeAPage(from)) return null;
+      const span = pastAsked(path);
+      const route = path === '/now' ? now : path === '/next' ? next : span ? () => before(span) : null;
       return route && admits(await settingsNow(), forwardedFor) ? route() : null;
     },
   };

@@ -114,7 +114,7 @@ Once it goes on, an unread note says instead: "`node --test` stood still for 32 
 
 - a sign has led to pauses again and again for 10 minutes;
 - a conversation without a ceiling has over 2,500 programs, or one has reached its ceiling (part 6);
-- **a container fills the processor:** the `processor` sign stands, and of all lines of the last minute a container that belongs to no job used the most.
+- **a container fills the processor:** the `processor` sign stands, and of all lines of the last minute a container of this computer that belongs to no job used the most. The machines of one program count as one line there, with all that runs in them.
 
 > Caretaker, a program, on Attic at 14:39: since 14:29 the disk has had almost no room for file descriptions, again and again. 7 runs stood for some seconds each, most often `node --test` (“Films in order”, claude). `caretaker pauses` lists them.
 

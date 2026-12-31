@@ -50,5 +50,6 @@ export function patient({ others, clock, store }: { others: Others; clock: Clock
     return said;
   }
 
-  return { now: (address) => ask('now', address), next: (address) => ask('next', address) };
+  // only a person asks for the past, and waits for it
+  return { now: (address) => ask('now', address), past: (address, last) => others.past(address, last), next: (address) => ask('next', address) };
 }

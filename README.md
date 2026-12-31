@@ -5,6 +5,7 @@ Five agents work on your laptop, the fan howls, and none of them says it is thei
 ```
 $ caretaker
 Attic, the minute to 09:35: 12.5 of 14 cores, 30.1 of 48 GB of memory, 45 GB of disk free.
+Free memory: 18 GB.
 
 CORES   MEMORY     DISK  WHO
   6.2   2.7 GB   2.0 GB  “Films in order”, claude, alice/films: node run.mjs
