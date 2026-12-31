@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2 (2026-12-31)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- After the computer had been off or asleep, you could be told that a job which runs every few hours or more often, Caretaker's own tidying included, had not run, although its next turn had not come yet. Tidying that waits out the first hour now shows in `caretaker jobs` as `waits`.
+
 ## 0.7.1 (2026-12-31)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

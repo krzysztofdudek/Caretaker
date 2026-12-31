@@ -37,6 +37,8 @@ export type Memory = {
   at?: number;
   /** All the seconds that were counted. */
   awake: number;
+  /** The seconds counted since the computer last started or woke. */
+  unbroken?: number;
   /** The last time the disk was too full for lines to be trusted. */
   blind: number;
   /** Since when a source has not answered. */
@@ -88,6 +90,10 @@ export type Row = {
 
 const FAILED_S = 75 * 60, CANNOT_S = 15 * 60, NEVER_S = 75 * 60, DOWN_S = 20 * 60, FALLS_S = 10 * 60, LEAST_S = 3600, FULL = 1 * GB, STUCK_S = 86_400;
 const SETTLED_MS = 5 * 60_000;
+/** More time than this between two looks that no minute measured is a sleep or a time switched off. A look itself is late by less. */
+const GAP_S = 90;
+/** A job of up to this interval waits for its next hour after a break; a longer one seldom finds the computer awake that long. */
+const CHANCE_S = 6 * 3600, DEAD_INTERVALS = 4;
 
 /** The unit of a job: several may start the same one. */
 type Found = { source: Source; units: Unit[] };
@@ -114,6 +120,8 @@ export function judge(before: Memory, off: Off, seen: Seen): { memory: Memory; o
   const memory = structuredClone(before);
   const after = structuredClone(off);
   const { now, settings } = seen;
+  const gone = before.at === undefined ? 0 : (now - before.at) / 1000 - seen.awake;
+  memory.unbroken = gone > GAP_S ? 0 : (before.unbroken ?? 0) + seen.awake;
   memory.at = now;
   memory.awake += seen.awake;
   if (seen.diskFree !== null && seen.diskFree < FULL) memory.blind = now;
@@ -264,6 +272,12 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
   const atLeast = (since: number) => job.least === since || job.downLeast === since;
 
   const fallingSince = job.broken?.state === 'falls' ? job.broken.since : null;
+  /**
+   * Whether the next hour on the clock has had its chance since the computer last started or woke. `awake`: the seconds
+   * in all since the job should have run. What was already told stays.
+   */
+  const hadItsChance = (state: Broken['state'], since: number, awake: number) => every === null || every > CHANCE_S
+    || memory.unbroken! >= every + 600 || awake >= DEAD_INTERVALS * every || (job.broken?.state === state && job.broken.since === since);
   const trouble = (): Pick<Broken, 'state' | 'since' | 'code' | 'means'> | null => {
     if (fallingFrom !== null) return { state: 'falls', since: fallingSince ?? fallingFrom, code: null, means: null };
     if (job.down && job.down.awake >= DOWN_S) return { state: 'down', since: job.down.since, code: null, means: null };
@@ -280,10 +294,11 @@ function judgeOne(name: string, job: Job, known: boolean, unit: Unit | null, run
       return job.broken;
     }
     if (job.stuck && job.stuck.awake >= STUCK_S) return { state: 'late', since: job.stuck.since, code: null, means: null };
-    if (job.quiet && every !== null && now - job.quiet.since > Math.max(2 * every + 600, LEAST_S) * 1000 && job.quiet.awake > Math.max(1.5 * every + 600, LEAST_S)) {
+    if (job.quiet && every !== null && now - job.quiet.since > Math.max(2 * every + 600, LEAST_S) * 1000 && job.quiet.awake > Math.max(1.5 * every + 600, LEAST_S)
+      && hadItsChance('late', last!, job.quiet.awake)) {
       return { state: 'late', since: last!, code: null, means: null };
     }
-    if (job.due && job.due.since <= now && Math.round(job.due.awake) >= NEVER_S) return { state: 'never ran', since: job.due.since, code: null, means: null };
+    if (job.due && job.due.since <= now && Math.round(job.due.awake) >= NEVER_S && hadItsChance('never ran', job.due.since, job.due.awake)) return { state: 'never ran', since: job.due.since, code: null, means: null };
     return null;
   };
 

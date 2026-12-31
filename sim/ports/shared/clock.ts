@@ -17,10 +17,13 @@ export type SimulatedClock = Clock & {
   suspend(until: number): void;
   /** Somebody sets the time of day: `passed` does not move. */
   jump(ms: number): void;
+  /** The computer has started just now: `passed` counts from here, under a new name. */
+  boot(): void;
 };
 
 export function simulatedClock(start: number): SimulatedClock {
   let now = start, jumped = 0, asleep = 0, asks = 0;
+  let booted = start, boots = 1;
   let next = Promise.withResolvers<void>();
   const waiting: { at: number; done: () => void }[] = [];
   const woke: number[] = [];
@@ -35,7 +38,11 @@ export function simulatedClock(start: number): SimulatedClock {
     now: () => now,
     steady: () => now - start - jumped - asleep,
     slept: async (since) => woke.some((at) => at > since),
-    passed: async () => ({ boot: 'start-1', seconds: (now - jumped - start) / 1000 }),
+    passed: async () => ({ boot: `start-${boots}`, seconds: (now - jumped - booted) / 1000 }),
+    boot() {
+      booted = now - jumped;
+      boots++;
+    },
     jump(ms) {
       jumped += ms;
       set(now + ms);

@@ -150,6 +150,98 @@ test('tidying that is put off round after round for a day is heard of', async ()
   assert.match(day.heard[0]!, /the job caretaker-tidy, of every 1 h, has not run since/);
 });
 
+/** The last round at 12:35, as on the computer where this was seen. */
+async function roundAt1235() {
+  const day = await open(jobsOf([]), { tidy: {} });
+  await day.to('12:35');
+  await day.typed('tidy now');
+  await day.to('13:23');
+  const putOff = async () => (await day.world.ports.store.read('data/jobs/own-2031-03.tsv'))!.split('\n').filter((line) => line.includes('\tput off\t') && Number(line.split('\t')[0]) * 1000 > Date.parse('2031-03-10T13:23:00Z')).length;
+  return { ...day, putOff };
+}
+const WAITS = /^waits +caretaker-tidy +1 h .*: the computer started or woke within the hour$/m;
+
+test('a computer that was off for hours: the round that is due in the hour after waits, says so once, and nobody is told', async () => {
+  const day = await roundAt1235();
+  await day.world.move({ off: '16:27' });
+  await day.to('16:40');
+  const before = (await day.typed('jobs')).text;
+  await day.to('17:35');
+  assert.deepEqual(day.heard, []);
+  assert.match(before, WAITS);
+  await day.to('17:40');
+  assert.match((await day.typed('jobs')).text, /^works +caretaker-tidy/m);
+  assert.deepEqual(day.heard, []);
+  assert.equal(await day.putOff(), 1);
+});
+
+test('the same after a sleep of hours', async () => {
+  const day = await roundAt1235();
+  await day.world.move({ suspend: '16:27' });
+  await day.to('16:40');
+  assert.match((await day.typed('jobs')).text, WAITS);
+  await day.to('17:40');
+  assert.match((await day.typed('jobs')).text, /^works +caretaker-tidy/m);
+  assert.deepEqual(day.heard, []);
+  assert.equal(await day.putOff(), 1);
+});
+
+/** An hourly job on the hour, last run at 12:00; the computer is off from 12:55 to 16:05. */
+async function offOverItsHours(...after: string[]) {
+  const day = await open(jobsOf(['08:00', '09:00', '10:00', '11:00', '12:00', ...after].map((at) => ({ at, job: 'copy', every: '1h', code: 0 }))));
+  await day.to('12:55');
+  await day.world.move({ off: '16:05' });
+  return day;
+}
+
+test('an hourly job that waits for its next hour after a start is not late', async () => {
+  const day = await offOverItsHours('17:00');
+  await day.to('18:00');
+  assert.deepEqual(day.heard, []);
+});
+
+test('one that is dead after such a start is told once its next hour had its chance', async () => {
+  const day = await offOverItsHours();
+  await day.to('17:14');
+  assert.deepEqual(day.heard, []);
+  await day.to('17:25');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  assert.match(day.heard[0]!, /at 17:2\d\. Began: [Tt]he job copy, of every 1 h, has not run since 12:00/);
+});
+
+test('one that was told as late stays so over a sleep, and no end of it is told', async () => {
+  const day = await offOverItsHours();
+  await day.to('17:25');
+  await day.world.move({ suspend: '19:00' });
+  await day.to('19:30');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  assert.match((await day.typed('jobs')).text, /^late +copy/m);
+});
+
+test('a computer that is started again and again does not hide a dead job: four intervals awake tell it', async () => {
+  const day = await offOverItsHours();
+  // awake since 12:00: 55 minutes, and then 50 between each two starts
+  for (const [to, off] of [['16:55', '17:00'], ['17:50', '17:55'], ['18:45', '18:50']]) {
+    await day.to(to!);
+    await day.world.move({ off: off! });
+  }
+  await day.to('19:00');
+  assert.deepEqual(day.heard, []);
+  await day.to('19:40');
+  assert.equal(day.heard.length, 1, day.heard.join('\n'));
+  assert.match(day.heard[0]!, /the job copy, of every 1 h, has not run since 12:00/);
+});
+
+test('a job of 6 hours whose first time passed while the computer was off has until its next one', async () => {
+  const at = (hour: string) => Date.parse(`2031-03-10T${hour}:00Z`);
+  const due = { name: 'trim', always: false, on: true, wrapped: null, last: null, next: at('13:00'), every: 6 * 3600, well: null, code: null, up: null, starts: null };
+  const day = await open({ ...jobsOf([]), jobs: { runs: [], units: [due], changes: [{ at: '19:00', name: 'trim', set: { last: at('19:00'), well: true, next: null } }], shut: [] } });
+  await day.to('12:55');
+  await day.world.move({ off: '16:05' });
+  await day.to('20:00');
+  assert.deepEqual(day.heard, []);
+});
+
 test('after a time with no Docker the clock of a container that is back is not taken for what it used in one minute', async () => {
   const day = await open({ ...quiet, machines: [] });
   const containers = (day.world.ports.containers as unknown as { state: { list: unknown } }).state;

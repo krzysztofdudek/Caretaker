@@ -118,6 +118,8 @@ export type Move =
   | { run: string }
   | { end: string }
   | { suspend: string }
+  /** Switched off until that hour: it starts again, and the service with it. */
+  | { off: string }
   | { silent: Side }
   | { answers: Side }
   | { hold: Operation }
@@ -596,7 +598,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
     const lines: string[] = [];
     const named = 'run' in one ? one.run : 'end' in one ? one.end : null;
     if (named !== null && unknown(named)) return [unknown(named)!];
-    const hour = 'to' in one ? one.to : 'suspend' in one ? one.suspend : null;
+    const hour = 'to' in one ? one.to : 'suspend' in one ? one.suspend : 'off' in one ? one.off : null;
     if (hour !== null && !(at(firstDay, hour) >= clock.now())) return [`It is ${hourOf(clock.now())}; ${hour} is no later time of this day.`];
     journal.push(one);
     if ('to' in one) await advance(at(firstDay, one.to), lines);
@@ -605,6 +607,15 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
       sleeps.push({ from: clock.now(), to: until });
       await advance(until, lines);
       lines.push(`The computer slept until ${one.suspend}.`);
+    } else if ('off' in one) {
+      const until = at(firstDay, one.off);
+      sleeps.push({ from: clock.now(), to: until });
+      kill();
+      clock.drop();
+      clock.suspend(until);
+      clock.boot();
+      await serve();
+      lines.push(`The computer was off until ${one.off}.`);
     } else if ('run' in one) await run(one.run, lines);
     else if ('end' in one) {
       const mine = activities.filter((a) => a.conversation === one.end && live(a, clock.now()));

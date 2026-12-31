@@ -249,14 +249,19 @@ export function makeApp(given: Ports, zone: string): App {
       let woke = began - (await ports.clock.passed()).seconds * 1000;
       // counted from the last round that was written down: a service that starts anew begins no new hour
       const last = (await seenBefore(ports.store)).clock?.last.at ?? null;
-      let roundDue = Math.max(began + SOON_MS, woke + HOUR_MS, last === null ? 0 : Math.min(last, began) + HOUR_MS);
+      // not put past the hour after a start here: the round does that itself, and writes down that it waits
+      let roundDue = Math.max(began + SOON_MS, last === null ? 0 : Math.min(last, began) + HOUR_MS);
       const tidy = async (settings: Settings, name: string) => {
         // where the repositories are is known from the last reading of the disk
         const places = (await lastDisk(ports.store))?.places ?? [];
         const repositories = places.flatMap((place) => (place.kind === 'repository' && place.folder !== null ? [place.folder] : []));
         const about = { computer: ports.here, name, queueHere: await ports.queue.here(), repositories };
         const went = await round({ ...ports, log: given.store }, settings, about, { awakeSince: woke, zone });
-        if (went.how === 'put off') roundDue = Math.min(roundDue, ports.clock.now() + PUT_OFF_MS);
+        if (went.how === 'put off') {
+          const now = ports.clock.now();
+          // once: a new line each 10 minutes of that hour would say no more
+          roundDue = Math.min(roundDue, woke + HOUR_MS > now ? woke + HOUR_MS : now + PUT_OFF_MS);
+        }
         await tidied(went, await settingsNow());
       };
       // one after another, so that taking back never overtakes the asking
