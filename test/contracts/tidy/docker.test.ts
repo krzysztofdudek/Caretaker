@@ -16,14 +16,18 @@ import { docker, noDocker } from '../../driver/docker.ts';
 
 type Container = Extract<Box, { what: 'container' }>;
 type Image = Extract<Box, { what: 'image' }>;
-type Fixture = { port: Docker; prefix: string; folder: string; gone: string; vanish(name: string): void; absent(): Docker; elsewhere(): Docker };
+/** An image with a name, one without, and a volume, none of them used. */
+type Unused = { nameless: string; done(): void };
+type Fixture = { port: Docker; prefix: string; folder: string; gone: string; unused(): Unused; vanish(name: string): void; absent(): Docker; elsewhere(): Docker };
 
 /** The containers the world has, by the end of their names, with what has to be told of each. */
 const CONTAINERS = {
-  asleep: { state: 'running', onlyWaits: true, compose: false, folder: false, folderGone: null },
-  busy: { state: 'running', onlyWaits: false, compose: false, folder: false, folderGone: null },
-  made: { state: 'created', onlyWaits: null, compose: true, folder: false, folderGone: null },
-  dev: { state: 'exited', onlyWaits: null, compose: false, folder: true, folderGone: true },
+  asleep: { state: 'running', onlyWaits: true, ticks: false, compose: false, folder: false, folderGone: null },
+  /** `tail` of another file than /dev/null. */
+  busy: { state: 'running', onlyWaits: false, ticks: false, compose: false, folder: false, folderGone: null },
+  tailing: { state: 'running', onlyWaits: true, ticks: true, compose: false, folder: false, folderGone: null },
+  made: { state: 'created', onlyWaits: null, ticks: false, compose: true, folder: false, folderGone: null },
+  dev: { state: 'exited', onlyWaits: null, ticks: false, compose: false, folder: true, folderGone: true },
 } as const;
 
 async function looked(port: Docker): Promise<Box[]> {
@@ -32,8 +36,7 @@ async function looked(port: Docker): Promise<Box[]> {
   return all;
 }
 
-async function mine(port: Docker, prefix: string) {
-  const all = await looked(port);
+function mine(all: Box[], prefix: string) {
   return {
     containers: all.filter((one): one is Container => one.what === 'container' && one.name.startsWith(prefix)),
     image: all.find((one): one is Image => one.what === 'image' && one.tags.includes(`${prefix}:1`)),
@@ -43,9 +46,9 @@ async function mine(port: Docker, prefix: string) {
 
 function suite(it: Case<Fixture>): void {
   test(...it('the containers, running, made and stopped, and what is in them', async ({ port, prefix, folder, gone }) => {
-    const { containers } = await mine(port, prefix);
+    const { containers } = mine(await looked(port), prefix);
     const told = Object.fromEntries(containers.map((one) => [one.name.slice(prefix.length + 1), {
-      state: one.state, onlyWaits: one.onlyWaits, compose: one.compose,
+      state: one.state, onlyWaits: one.onlyWaits, ticks: !!one.ticks, compose: one.compose,
       // where the tests themselves run in a dev container's world, every container may be given the label of one
       ...one.name.endsWith('dev') ? { folder: one.folder !== null, folderGone: one.folderGone } : {},
     }]));
@@ -58,14 +61,23 @@ function suite(it: Case<Fixture>): void {
     const dev = containers.find((one) => one.name.endsWith('dev'))!;
     assert.deepEqual([dev.folder, dev.parentThere], [gone, true]);
   }));
-  test(...it('an image that nothing uses, and a volume that nothing uses', async ({ port, prefix }) => {
-    const { image, volume } = await mine(port, prefix);
-    assert.deepEqual([image!.containers, image!.dev, image!.registry, image!.kind], [0, false, null, 'docker']);
-    assert.ok(image!.named! > 0);
-    assert.equal(volume?.kind, 'docker');
+  test(...it('the images that nothing uses, with a name and without one, and a volume that nothing uses', async ({ port, prefix, unused }) => {
+    const made = unused();
+    try {
+      const all = await looked(port);
+      const { image, volume } = mine(all, prefix);
+      assert.deepEqual([image!.containers, image!.dev, image!.registry, image!.kind], [0, false, null, 'docker']);
+      assert.ok(image!.named! > 0);
+      assert.equal(volume?.kind, 'docker');
+      const nameless = all.find((one): one is Image => one.what === 'image' && one.id === made.nameless);
+      assert.deepEqual([nameless?.tags, nameless?.containers], [[], 0]);
+      assert.equal((await port.again(nameless!))?.id, made.nameless);
+    } finally {
+      made.done();
+    }
   }));
   test(...it('asks one anew, and tells when it is gone', async ({ port, prefix, vanish }) => {
-    const made = (await mine(port, prefix)).containers.find((one) => one.name.endsWith('made'))!;
+    const made = (mine(await looked(port), prefix)).containers.find((one) => one.name.endsWith('made'))!;
     assert.equal((await port.again(made))?.id, made.id);
     vanish(made.name);
     assert.equal(await port.again(made), null);
@@ -81,16 +93,18 @@ contract<Fixture>('simulated', 'docker', () => {
   const since = Date.parse('2031-03-10T08:00:00Z');
   const containers: Box[] = Object.entries(CONTAINERS).map(([end, facts]) => ({
     kind: 'docker', what: 'container', id: `id-${end}`, name: `${prefix}-${end}`, names: [`${prefix}-${end}`, `id-${end}`], bytes: 0, image: 'sha256:1', since,
-    state: facts.state, onlyWaits: facts.onlyWaits, compose: facts.compose, folder: facts.folder ? gone : null, folderGone: facts.folderGone,
+    state: facts.state, onlyWaits: facts.onlyWaits, ...facts.ticks ? { ticks: true as const } : {}, compose: facts.compose, folder: facts.folder ? gone : null, folderGone: facts.folderGone,
     parentThere: facts.folder ? true : null, mounts: end === 'asleep' ? [folder] : [], labels: facts.compose ? ['com.docker.compose.project'] : [], used: facts.state === 'running' ? 900 : null,
   }));
   const port = simulatedDocker([
     ...containers,
     { kind: 'docker', what: 'image', id: 'sha256:2', name: `${prefix}:1`, bytes: 4096, tags: [`${prefix}:1`], labels: [], dev: false, containers: 0, named: since, registry: null },
+    { kind: 'docker', what: 'image', id: 'sha256:3', name: '3', bytes: 4096, tags: [], labels: [], dev: false, containers: 0, named: since, registry: null },
     { kind: 'docker', what: 'volume', id: `${prefix}-kept`, name: `${prefix}-kept`, bytes: 0 },
   ]);
   return {
     port, prefix, folder, gone,
+    unused: () => ({ nameless: 'sha256:3', done: () => {} }),
     vanish: (name) => { port.all = port.all.filter((one) => one.name !== name); },
     absent: () => Object.assign(simulatedDocker(), { absent: true }),
     elsewhere: () => Object.assign(simulatedDocker(), { absent: true }),
@@ -112,25 +126,44 @@ function build(): World {
   const made: string[] = [];
   clean = () => {
     // only what this test made, by name
-    for (const name of made) docker(['rm', '--force', name]);
-    docker(['image', 'rm', `${prefix}:1`]);
-    docker(['volume', 'rm', `${prefix}-kept`]);
+    for (const name of made) {
+      try {
+        docker(['rm', '--force', name]);
+      } catch {
+        // one with --rm that has ended is gone
+      }
+    }
     rmSync(box, { recursive: true, force: true });
   };
-  // an empty archive makes an image without anything from anywhere
-  docker(['import', '-', `${prefix}:1`], execFileSync('tar', ['-cf', '-', '-T', '/dev/null']));
-  docker(['volume', 'create', `${prefix}-kept`]);
+  // everything that runs ends by itself: a run that is cut off never reaches `after`
   const container = (end: string, args: string[]) => {
     const name = `${prefix}-${end}`;
     docker([args.shift()!, '--name', name, ...args]);
     made.push(name);
   };
-  container('asleep', ['run', '--detach', '--init', '--volume', `${folder}:/films`, 'alpine:3', 'sleep', '600']);
-  container('busy', ['run', '--detach', 'alpine:3', 'tail', '-f', '/dev/null']);
+  const program = (words: string) => ['run', '--detach', '--rm', 'alpine:3', 'sh', '-c', words];
+  container('asleep', ['run', '--detach', '--rm', '--init', '--volume', `${folder}:/films`, 'alpine:3', 'sleep', '600']);
+  container('busy', program('tail -f /etc/hosts & exec sleep 600'));
+  container('tailing', program('tail -f /dev/null & exec sleep 600'));
   container('made', ['create', '--label', 'com.docker.compose.project=films', 'alpine:3', 'true']);
   container('dev', ['run', '--label', `devcontainer.local_folder=${gone}`, 'alpine:3', 'true']);
+  /** Made as late and removed as early as can be: no end comes to an image or a volume by itself. */
+  const unused = (): Unused => {
+    // an empty archive makes an image without anything from anywhere
+    const empty = execFileSync('tar', ['-cf', '-', '-T', '/dev/null']);
+    docker(['import', '-', `${prefix}:1`], empty);
+    const nameless = docker(['import', '-'], empty).trim();
+    docker(['volume', 'create', `${prefix}-kept`]);
+    return {
+      nameless,
+      done: () => {
+        docker(['image', 'rm', `${prefix}:1`, nameless]);
+        docker(['volume', 'rm', `${prefix}-kept`]);
+      },
+    };
+  };
   return {
-    box, prefix, folder, gone,
+    box, prefix, folder, gone, unused,
     vanish: (name) => {
       docker(['rm', name]);
       made.splice(made.indexOf(name), 1);
@@ -217,11 +250,29 @@ test('real docker: files that cannot be read leave it open which Docker it is, a
   assert.equal(await engine({ docker: stand.docker, env, runtime: stand.box }).endpoint(), `unix://${stand.socket}`);
 });
 
-test('real docker: an image that also has a name of the person is no image of a dev container', async (t) => {
-  const image = (id: string, tags: string[]) => ({ Id: id, RepoTags: tags, Config: {}, Metadata: {}, RepoDigests: [] });
-  const stand = standIn(t, { ...EMPTY, 'image ls': 'a\nb', 'image inspect': JSON.stringify([image('a', ['vsc-films:latest']), image('b', ['vsc-order:latest', 'order:1'])]) });
+test('real docker: which images count: one without a name is asked for, which newer programs hide, and one that another is built on does not', async (t) => {
+  const image = (id: string, tags: string[], parent = '') => ({ Id: id, Parent: parent, RepoTags: tags, Config: {}, Metadata: {}, RepoDigests: [] });
+  // the plain list shows what has a name; some versions show there what another is built on too
+  const stand = standIn(t, {
+    'image ls --no-trunc --quiet --filter': 'loose', ...EMPTY, 'image ls': 'a\nb\nstep',
+    'image inspect': JSON.stringify([image('a', ['vsc-films:latest']), image('b', ['vsc-order:latest', 'order:1']), image('step', []), image('loose', [], 'step'), { ...image('pinned', []), RepoDigests: ['films@sha256:4be1'] }]),
+  });
   const all = await looked(engine({ docker: stand.docker, host: `unix://${stand.socket}` }));
-  assert.deepEqual(all.map((one) => 'dev' in one && one.dev), [true, false]);
+  // and one that also has a name of the person is no image of a dev container
+  assert.deepEqual(all.map((one) => [one.id, 'dev' in one && one.dev]), [['a', true], ['b', false], ['loose', false], ['pinned', false]]);
+  assert.equal(all.at(-1)!.name, 'films@sha256:4be1');
+});
+
+test('real docker: only `tail -f /dev/null` waits, by its arguments, and no other tail', async (t) => {
+  const surely = ['tail -f /dev/null', '/usr/bin/tail -f /dev/null'];
+  const all = [...surely, 'tail -f /var/log/films.log', 'tail -f /dev/null /var/log/films.log', 'tail -F /dev/null', 'tail -n 1 -f /dev/null'];
+  const one = (id: string) => ({ Id: id, Name: `/${id}`, Image: 'a', State: { Status: 'running', Pid: 0 }, Config: {} });
+  const stand = standIn(t, {
+    ...EMPTY, 'ps ': all.map((_, n) => `c${n}`).join('\n'), 'container inspect': JSON.stringify(all.map((_, n) => one(`c${n}`))), 'pid,comm': 'PID COMMAND\n 7 sleep\n 8 tail',
+    ...Object.fromEntries(all.map((args, n) => [`top c${n} -eo pid,args`, `PID COMMAND\n 7 sleep 600\n 8 ${args}`])),
+  });
+  const boxes = await looked(engine({ docker: stand.docker, host: `unix://${stand.socket}` }));
+  assert.deepEqual(boxes.map((box, n) => box.what === 'container' && [all[n], box.onlyWaits, !!box.ticks]), all.map((args) => [args, surely.includes(args), surely.includes(args)]));
 });
 
 test('real docker: where it counts what is shared many times, or does not say how it keeps it, no size is given', async (t) => {

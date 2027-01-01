@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.0 (2027-01-01)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Changed
+
+- A container in which nothing runs but `tail -f /dev/null`, `sleep` and an init now counts as asleep. It goes after 12 hours in which nobody entered it. On a Mac a running container stays, as before.
+
+### Fixed
+
+- With Docker programs that leave images without a name out of their plain list, such as 29, those images were in no list of tidying and never went. They now go by the same 2 days as other images. One that only its digest names is listed by it, as pinned.
+- An image that was used only between two hourly rounds, for example by a job of a few minutes, counted as unused, went after 2 days and had to be built again. Its 2 days now begin anew.
+- With a Docker that runs without root and that no context names, Caretaker did not measure its containers.
+- A damaged file in which tidying keeps its list or what it saw before could end the service, also at every start. It is now taken as none.
+
 ## 0.11.0 (2027-01-01)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

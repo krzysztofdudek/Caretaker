@@ -34,6 +34,11 @@ export function dockerHost(env: Record<string, string | undefined>, home: string
   return parsed(read(meta))?.Endpoints?.docker?.Host ?? null;
 }
 
+/** A Docker without root listens on the person's own socket: asked where the chosen one is not there and DOCKER_HOST names none. */
+export function ownDocker(host: string | undefined, runtime: string | undefined): string | null {
+  return !host && runtime ? `unix://${runtime}/docker.sock` : null;
+}
+
 /**
  * Every address that Docker's variables and files name: the chosen one and that of each context. null when one of
  * them cannot be told. `list`: the names in a folder; null where there is none, undefined where it cannot be read.

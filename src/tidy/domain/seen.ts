@@ -1,4 +1,5 @@
 // What a look remembers for the next: docs/tidying-and-jobs.md, part 2.
+import { BLIND_MS, stirredBy, type Sights } from '../../shared/domain/sights.ts';
 import type { Watch } from './clock.ts';
 import type { Thing } from './forms.ts';
 
@@ -6,15 +7,20 @@ export const HOUR_MS = 3_600_000;
 /** A longer gap between two looks tells nothing about the time between. */
 const GAP_MS = (100 / 60) * HOUR_MS;
 /** More processor time than this between two looks is somebody who came and went. */
-export const WOKE_US = 4000;
+const WOKE_US = 4000;
 
 export type Seen = {
   /** When the last look was. */
   at: number | null;
-  /** For how long in all each image was seen without a container, and whether it was at the last look. */
-  images: Record<string, { unused: number; free: boolean }>;
+  /** For how long in all each image was seen without a container, whether it was at the last look, and when it had last run. */
+  images: Record<string, { unused: number; free: boolean; ran?: number }>;
+  /** What the looks of each minute said of their gaps and of the clock, at the last look of this kind. */
+  blind?: number;
+  turned?: number;
+  /** The looks of each minute did not hear Docker at the last look of this kind. */
+  unheard?: boolean;
   /** Since when each container has slept, with what it had used and when it started. */
-  asleep: Record<string, { since: number; used: number; started: number | null }>;
+  asleep: Record<string, { since: number; used: number; started: number | null; quiet?: number }>;
   queueWasHere: boolean;
   /** How the clock was at the last round. */
   clock: Watch | null;
@@ -28,23 +34,51 @@ export type Seen = {
 
 export const nothingSeen = (): Seen => ({ at: null, images: {}, asleep: {}, queueWasHere: false, clock: null, t3Silent: null, half: {} });
 
-export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: number, dockerAway = false): Seen {
-  const close = seen.at !== null && now >= seen.at && now - seen.at <= GAP_MS;
-  const next: Seen = { ...seen, at: now, images: {}, asleep: {}, queueWasHere: seen.queueWasHere || queueHere };
+export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: number, dockerAway = false, sights: Sights | null = null): Seen {
+  const turned = sights?.turned ?? seen.turned ?? 0;
+  // the clock went back: what was counted by it begins anew
+  const back = seen.at !== null && (now < seen.at || turned !== (seen.turned ?? 0));
+  const close = seen.at !== null && !back && now - seen.at <= GAP_MS;
+  const fresh = sights !== null && now - sights.at <= BLIND_MS;
+  /** Docker was heard all the time since the look before. */
+  const heard = fresh && sights.blind === seen.blind;
+  const next: Seen = { ...seen, at: now, blind: sights?.blind, turned, unheard: !fresh, images: {}, asleep: {}, queueWasHere: seen.queueWasHere || queueHere };
   // the days of its images are kept, and the time until it is seen again adds nothing to them
   if (dockerAway) next.images = Object.fromEntries(Object.entries(seen.images).map(([id, one]) => [id, { ...one, free: false }]));
   for (const one of things) {
     if (!('what' in one)) continue;
     if (one.what === 'image') {
-      const before = seen.images[one.id];
+      const before = back ? undefined : seen.images[one.id];
       const free = one.containers === 0;
-      // a container that used it begins the count anew; a gap adds nothing
-      next.images[one.id] = { free, unused: !free ? 0 : (before?.unused ?? 0) + (close && before?.free ? now - seen.at! : 0) };
+      const ran = sights?.ran[one.id];
+      // told apart from the run before, not by the clock
+      const since = before !== undefined && ran !== undefined && ran !== before.ran;
+      // a container that used it begins the count anew; a gap, and a time that was not heard, add nothing
+      next.images[one.id] = { free, ran: ran ?? before?.ran, unused: !free || since ? 0 : (before?.unused ?? 0) + (close && heard && before?.free ? now - seen.at! : 0) };
     } else if (one.what === 'container' && one.state === 'running' && one.onlyWaits && one.used !== null) {
-      const before = seen.asleep[one.id];
-      const slept = close && before !== undefined && before.started === one.since && one.used >= before.used && one.used - before.used <= WOKE_US;
-      next.asleep[one.id] = { since: slept ? before.since : now, used: one.used, started: one.since };
+      const before = back ? undefined : seen.asleep[one.id];
+      const quiet = one.ticks ? sights?.quiet[one.id]?.since : undefined;
+      const still = one.ticks
+        // what wakes by itself uses too much in an hour to be told from a visit; the looks of each minute tell
+        ? fresh && quiet !== undefined && before?.quiet === quiet
+        : before !== undefined && one.used >= before.used && one.used - before.used <= WOKE_US;
+      const slept = close && before !== undefined && before.started === one.since && still;
+      next.asleep[one.id] = { since: slept ? before.since : now, used: one.used, started: one.since, quiet };
     }
   }
   return next;
+}
+
+/** Asked at the last moment before a removal: whether it was used since the list was made, or may have been. */
+export function stirred(thing: Thing, seen: Seen, sights: Sights | null, now: number): boolean {
+  if (!('what' in thing)) return false;
+  const fresh = sights !== null && now - sights.at <= BLIND_MS;
+  if (thing.what === 'image') return !fresh || sights.ran[thing.id] !== seen.images[thing.id]?.ran;
+  if (thing.what !== 'container' || thing.state !== 'running') return false;
+  const slept = seen.asleep[thing.id];
+  if (!slept || thing.used === null) return true;
+  if (!thing.ticks) return thing.used - slept.used > WOKE_US;
+  const quiet = fresh ? sights.quiet[thing.id] : undefined;
+  // and what it used since the last look, which may be a minute ago
+  return !quiet || quiet.since !== slept.quiet || stirredBy(thing.used - quiet.cpu * 1e6, now - sights!.at);
 }

@@ -54,6 +54,8 @@ export type Activity = {
   container?: string;
   /** What that container has mounted. */
   mounts?: string[];
+  /** The image it runs, by its id. */
+  image?: string;
   /** How many such programs. */
   count?: number;
   /** What it is by the list of what can be paused, such as `node --test`; with `count`, each of them. */
@@ -353,7 +355,7 @@ export async function openWorld({ description, seed = 1, firstDay = '2031-03-10'
   const containers = simulatedContainers();
   Object.defineProperty(containers.state, 'list', {
     get: (): Container[] | null => silent.has('docker') ? null : activities.filter((a) => a.as === 'container' && live(a, clock.now()))
-      .map((a) => ({ id: String(a.number), name: a.container ?? a.name, labels: {}, mounts: a.mounts ?? [], cpu: spent(a, clock.now()), memory: a.memoryGb * GB })),
+      .map((a) => ({ id: String(a.number), name: a.container ?? a.name, image: a.image ?? `sha256:image-of-${a.container ?? a.name}`, labels: {}, mounts: a.mounts ?? [], cpu: spent(a, clock.now()), memory: a.memoryGb * GB })),
   });
   const repositories = simulatedRepositories(Object.fromEntries([...talks.values()].map((c) => [c.folder, c.project])));
   const diskState: SimulatedDisk = { total: description.computer.diskGb * GB, free: null, places: [], short: false, docker: 'answers' };

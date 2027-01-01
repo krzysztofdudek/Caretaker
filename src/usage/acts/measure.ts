@@ -5,6 +5,7 @@ import type { Clock } from '../../shared/ports/clock.ts';
 import type { Others } from '../../shared/ports/others.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
+import { sighted, SIGHTS, sightsOf } from '../../shared/domain/sights.ts';
 import type { Container, Job, Look } from '../domain/forms.ts';
 import { hostOf, split } from '../domain/machines.ts';
 import { clocksOf, minuteOf, named, runsSeen, type Clocks, type Known, type Wholes } from '../domain/minute.ts';
@@ -208,6 +209,11 @@ export function measuring(ports: Measuring) {
     return found;
   }
 
+  /** What tidying needs to know of the time between two of its rounds. */
+  async function sight(running: Container[], at: number, endedAt: number | undefined): Promise<void> {
+    await ports.store.write(SIGHTS, JSON.stringify(sighted(sightsOf(await ports.store.read(SIGHTS)), at, running, endedAt)));
+  }
+
   const projectOf = async (folder: string | null) => (folder === null ? null : (await ports.repositories.of(folder))?.project ?? null);
 
   /** A project by the repositories mounted into a container, or the folder its label names; of two, none. */
@@ -323,6 +329,8 @@ export function measuring(ports: Measuring) {
       before = { clocks: clocksOf(look, found === 'none' ? null : containers, previous?.clocks ?? null), at: look.at, late };
       const used = tally.used;
       tally.used = new Map();
+      // after the sums, which the brake reads beside this; no Docker where this looks says nothing of the one that tidying asks
+      if (Array.isArray(found)) await sight(found, look.at, endedAt);
       // after a sleep the line ends at the last look before it
       const end = endedAt ?? look.at;
       const seconds = previous ? (end - previous.at) / 1000 : 0;

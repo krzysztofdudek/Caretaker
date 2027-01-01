@@ -5,11 +5,11 @@ import type { Store } from '../../shared/ports/store.ts';
 import { JUMP_MS, watch } from '../domain/clock.ts';
 import type { Entry, Thing } from '../domain/forms.ts';
 import { linesOf, unfinished, type Line } from '../domain/removed.ts';
-import { HOUR_MS, WOKE_US, type Seen } from '../domain/seen.ts';
+import { HOUR_MS, stirred, type Seen } from '../domain/seen.ts';
 import { verdict } from '../domain/verdict.ts';
 import { yesOf } from '../domain/yes.ts';
 import type { Remover } from '../ports/remover.ts';
-import { around, lookAll, LIST, SEEN, seenBefore, useOf, type About, type TidyPorts } from './list.ts';
+import { around, lookAll, LIST, SEEN, seenBefore, sightsKept, useOf, type About, type TidyPorts } from './list.ts';
 
 /** `log` is a store that fails when it cannot write: what cannot be written down does not go. */
 export type RoundPorts = TidyPorts & { remover: Remover; log: Store };
@@ -47,10 +47,7 @@ async function stillGoes(ports: RoundPorts, settings: Settings, about: About, se
   const now = thing.kind === 'copies' ? await ports.copies.again(thing) : 'from' in thing ? await ports.files.again(thing)
     : 'keys' in thing ? await ports.packages.again(thing) : await ports.docker.again(thing);
   if (!now) return null;
-  if ('what' in now && now.what === 'container' && now.state === 'running') {
-    const slept = seen.asleep[now.id];
-    if (!slept || now.used === null || now.used - slept.used > WOKE_US) return null;
-  }
+  if (stirred(now, seen, await sightsKept(ports.store), ports.clock.now())) return null;
   const { open, here } = await around(ports, settings, about.computer);
   const use = (await useOf(ports, [now])).get(now.id)!;
   if (!verdict(now, use, open, seen, settings, ports.clock.now(), here).goes) return null;

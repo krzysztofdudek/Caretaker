@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { dockerHost, dockerHosts } from '../../../shared/domain/docker.ts';
+import { dockerHost, dockerHosts, ownDocker } from '../../../shared/domain/docker.ts';
 import type { Box } from '../../domain/forms.ts';
 import type { Docker } from '../../ports/docker.ts';
 import { run } from '../copies/run.ts';
@@ -117,9 +117,8 @@ export function engine({ docker = 'docker', env = process.env, host = env.DOCKER
     const at = host || dockerHost({ ...env, DOCKER_HOST: undefined }, homedir(), read);
     if (at === null) return null;
     const state = await socket(at);
-    if (state !== 'none' || host || !runtime) return state;
-    // a Docker of the person's own listens there
-    return socket(`unix://${join(runtime, 'docker.sock')}`);
+    const own = ownDocker(host, runtime);
+    return state === 'none' && own ? socket(own) : state;
   }
 
   async function socket(at: string): Promise<string | null> {
@@ -161,10 +160,25 @@ export function engine({ docker = 'docker', env = process.env, host = env.DOCKER
     }
   }
 
-  async function onlyWaits(at: string, id: string): Promise<boolean | null> {
-    const said = await ask(at, ['top', id, '-eo', 'pid,comm']);
-    const programs = said === null ? [] : lines(said).slice(1).map((line) => line.trim().replace(/^\d+\s+/, ''));
-    return programs.length ? programs.every((name) => WAITING.has(name)) : null;
+  /** The programs of a running container by their numbers, each with what `column` says of it; null when Docker does not tell. */
+  async function top(at: string, id: string, column: 'comm' | 'args'): Promise<Map<string, string> | null> {
+    const said = await ask(at, ['top', id, '-eo', `pid,${column}`]);
+    return said === null ? null : new Map(lines(said).slice(1).flatMap((line) => {
+      const found = /^\s*(\d+)\s+(.*)$/.exec(line);
+      return found ? [[found[1]!, found[2]!.trim()] as const] : [];
+    }));
+  }
+
+  async function waiting(at: string, id: string): Promise<{ onlyWaits: boolean | null; ticks?: true }> {
+    const programs = await top(at, id, 'comm');
+    if (!programs?.size) return { onlyWaits: null };
+    const tails = [...programs].filter(([, name]) => name === 'tail').map(([number]) => number);
+    if (![...programs.values()].every((name) => WAITING.has(name) || name === 'tail')) return { onlyWaits: false };
+    if (!tails.length) return { onlyWaits: true };
+    // a name says nothing of what a `tail` reads
+    const args = await top(at, id, 'args');
+    if (!args) return { onlyWaits: null };
+    return tails.every((number) => /^(\S*\/)?tail -f \/dev\/null$/.test(args.get(number) ?? '')) ? { onlyWaits: true, ticks: true } : { onlyWaits: false };
   }
 
   async function container(at: string, one: any): Promise<Box> {
@@ -178,19 +192,20 @@ export function engine({ docker = 'docker', env = process.env, host = env.DOCKER
       labels: names(one.Config.Labels), compose: names(one.Config.Labels).includes('com.docker.compose.project'),
       folder, folderGone: here === null ? null : !here, parentThere: folder === null ? null : await there(dirname(folder)),
       mounts: (one.Mounts ?? []).filter((mount: any) => mount.Type === 'bind').map((mount: any) => mount.Source),
-      onlyWaits: state === 'running' ? await onlyWaits(at, one.Id) : null,
+      ...state === 'running' ? await waiting(at, one.Id) : { onlyWaits: null },
       used: state === 'running' ? used(one.State.Pid, one.Id) : null,
     };
   }
 
   function image(one: any, containers: any[], bytes: number | null): Box {
     const tags: string[] = one.RepoTags ?? [];
+    // Docker's store of containerd gives a digest to what was built here too, equal to the id
+    const digest: string | undefined = (one.RepoDigests ?? []).find((said: string) => !said.endsWith(`@${one.Id}`));
     return {
-      kind: 'docker', what: 'image', id: one.Id, name: tags[0] ?? one.Id.replace('sha256:', '').slice(0, 12), bytes,
+      kind: 'docker', what: 'image', id: one.Id, name: tags[0] ?? digest ?? one.Id.replace('sha256:', '').slice(0, 12), bytes,
       tags, labels: names(one.Config?.Labels), dev: tags.length > 0 && tags.every((tag) => /(^|\/)vsc-/.test(tag)),
       containers: containers.filter((c) => c.Image === one.Id).length, named: time(one.Metadata?.LastTagTime),
-      // Docker's store of containerd gives a digest to what was built here too, equal to the id
-      registry: (one.RepoDigests ?? []).some((digest: string) => !digest.endsWith(`@${one.Id}`)) ? true : null,
+      registry: digest ? true : null,
     };
   }
 
@@ -209,7 +224,10 @@ export function engine({ docker = 'docker', env = process.env, host = env.DOCKER
 
   async function boxes(at: string): Promise<Box[] | null> {
     const containerIds = await ask(at, ['ps', '--all', '--no-trunc', '--quiet']);
-    const imageIds = await ask(at, ['image', 'ls', '--no-trunc', '--quiet']);
+    const named = await ask(at, ['image', 'ls', '--no-trunc', '--quiet']);
+    // newer programs leave images without a name out of the plain list; `--all` would add those that others are built on
+    const nameless = await ask(at, ['image', 'ls', '--no-trunc', '--quiet', '--filter', 'dangling=true']);
+    const imageIds = named === null || nameless === null ? null : `${named}\n${nameless}`;
     const df = await usageOf(at);
     const driver = await ask(at, ['info', '--format', '{{.Driver}}']);
     const volumes = await ask(at, ['volume', 'ls', '--quiet', '--filter', 'dangling=true']);
@@ -224,7 +242,8 @@ export function engine({ docker = 'docker', env = process.env, host = env.DOCKER
     const sizes = new Map<string, number | null>((usage.Images ?? []).map((one: any) => [one.ID, size(one.UniqueSize)]));
     const all: Box[] = [];
     for (const one of containers) all.push(await container(at, one));
-    for (const one of images) all.push(image(one, containers, sizes.get(one.Id) ?? null));
+    const builtOn = new Set(images.map((one) => one.Parent));
+    for (const one of images) if (one.RepoTags?.length || !builtOn.has(one.Id)) all.push(image(one, containers, sizes.get(one.Id) ?? null));
     const cache: any[] = usage.BuildCache ?? [];
     if (cache.length) {
       const records = cache.filter((one) => String(one.InUse) === 'false' && String(one.Shared) === 'false').map((one) => ({ bytes: size(one.Size), used: time(one.LastUsedAt ?? one.CreatedAt) }));

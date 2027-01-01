@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import path from 'node:path';
 import type { Container } from '../../domain/forms.ts';
 import type { Containers } from '../../ports/containers.ts';
-import { reach, type Knocking } from '../disk/knock.ts';
+import { hasFallen, reach, type Knocking } from '../disk/knock.ts';
 import { installed, run } from '../disk/run.ts';
 
 interface Where extends Knocking { docker?: string; proc?: string; cgroups?: string; env?: NodeJS.ProcessEnv }
@@ -53,7 +53,7 @@ const get = (socketPath: string, what: string, signal: AbortSignal) => new Promi
   asked.end();
 });
 
-type Inspected = { Id: string; Name: string; State: { Pid: number }; Config: { Labels: Record<string, string> | null }; Mounts: { Type: string; Source: string }[] | null };
+type Inspected = { Id: string; Name: string; Image: string; State: { Pid: number }; Config: { Labels: Record<string, string> | null }; Mounts: { Type: string; Source: string }[] | null };
 
 async function asked(socket: string, signal: AbortSignal): Promise<Inspected[] | null> {
   const listed = await get(socket, '/containers/json', signal);
@@ -82,14 +82,14 @@ export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = 
     if (!ids.length) return [];
     const still = await reach(env, signal, knocking);
     if (!still || typeof still !== 'object') return null;
-    const inspect = await run(docker, ['inspect', '--format', '{{.Id}}\t{{.Name}}\t{{.State.Pid}}\t{{json .Config.Labels}}\t{{json .Mounts}}', ...ids], signal);
+    const inspect = await run(docker, ['inspect', '--format', '{{.Id}}\t{{.Name}}\t{{.State.Pid}}\t{{json .Config.Labels}}\t{{json .Mounts}}\t{{.Image}}', ...ids], signal);
     // one that went away in between fails the whole call, and still leaves the lines of the others
     const lines = inspect.out.split('\n').filter(Boolean);
     if (inspect.ended === 'out of time' || (inspect.ended !== 'well' && !lines.length)) return null;
     try {
       return lines.map((line) => {
-        const [Id, Name, pid, labels, mounts] = line.split('\t');
-        return { Id, Name, State: { Pid: Number(pid) }, Config: { Labels: JSON.parse(labels) }, Mounts: JSON.parse(mounts) };
+        const [Id, Name, pid, labels, mounts, Image] = line.split('\t');
+        return { Id, Name, Image, State: { Pid: Number(pid) }, Config: { Labels: JSON.parse(labels) }, Mounts: JSON.parse(mounts) };
       });
     } catch {
       // half a line leaves it open what runs
@@ -99,7 +99,7 @@ export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = 
 
   return {
     async fallen() {
-      return installed(docker) && await reach(env, AbortSignal.timeout(10_000), knocking) === 'fallen';
+      return installed(docker) && hasFallen(env, AbortSignal.timeout(10_000), knocking);
     },
     async running() {
       // not installed: there is nothing that runs
@@ -110,8 +110,8 @@ export function dockerContainers({ docker = 'docker', proc = '/proc', cgroups = 
       let found = at === null || at === 'fallen' ? null : 'socket' in at ? await asked(at.socket, signal) : await typed(signal);
       // one that stopped while it was asked is away, not silent
       if (!found && at && await reach(env, signal, knocking) === 'none') return 'none';
-      return found && found.map(({ Id, Name, State, Config, Mounts }): Container => ({
-        id: Id, name: Name.replace(/^\//, ''),
+      return found && found.map(({ Id, Name, Image, State, Config, Mounts }): Container => ({
+        id: Id, name: Name.replace(/^\//, ''), image: Image,
         labels: Config.Labels ?? {},
         mounts: (Mounts ?? []).filter((m) => m.Type === 'bind').map((m) => m.Source),
         ...used(State.Pid, Id, proc, cgroups),

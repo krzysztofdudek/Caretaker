@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULTS, GB, type Settings } from '../../src/shared/domain/settings.ts';
 import type { Box, Copy, Heap, Pack, Thing, Use } from '../../src/tidy/domain/forms.ts';
-import { nothingSeen, remember, type Seen } from '../../src/tidy/domain/seen.ts';
+import type { Sights } from '../../src/shared/domain/sights.ts';
+import { nothingSeen, remember, stirred, type Seen } from '../../src/tidy/domain/seen.ts';
 import { combine, questions, verdict, type Here, type Open } from '../../src/tidy/domain/verdict.ts';
 
 const NOW = Date.parse('2031-03-10T12:00:00Z');
@@ -153,7 +154,7 @@ const NEEDED = USED.slice(0, 2);
 test('a dev container', () => {
   lines({ ...CONTAINER, folder: '/home/alice/code/order', folderGone: true, parentThere: true }, {}, [
     ['its folder is there', { folderGone: false }, /folder is there/], ['its folder?', { folderGone: null }, /cannot be told/],
-    ['not in the home folder', { folder: '/srv/order' }, /home folder/], ['the folder above is gone', { parentThere: false }, /above/], ['above?', { parentThere: null }, /cannot be told/],
+    ['not in the home folder', { folder: '/srv/order' }, /home folder/], ['in a temporary folder', { folder: '/tmp/order', parentThere: false }, /home folder/], ['the folder above is gone', { parentThere: false }, /above/], ['above?', { parentThere: null }, /cannot be told/],
     MARKED, ...NEEDED,
   ]);
 });
@@ -187,6 +188,12 @@ test('an image', () => {
     ['used', { containers: 1 }, /a container uses it/], ['just named', { named: NOW - HOUR / 2 }, /within an hour/], ['named?', { named: null }, /cannot be told/],
   ]);
   assert.match(judge({ ...image, registry: null }, { seen: unused(2 * DAY) }).why, /built here, or not known$/);
+  const nameless: Image = { ...image, tags: [], name: '4be1c07', registry: null };
+  assert.equal(judge(nameless, { seen: unused(2 * DAY) }).why, 'no container used it for 2 days, an image without a name, built here or of unknown origin');
+  // Docker tells of a registry only by a digest
+  assert.equal(judge({ ...nameless, name: 'films@sha256:4be1', registry: true }, { seen: unused(2 * DAY) }).why, 'no container used it for 2 days, pinned by digest');
+  const unheard = { ...unused(2 * DAY), unheard: true };
+  assert.equal(judge(nameless, { seen: unheard }).why, 'the time without use is not counted while Docker does not answer, an image without a name, built here or of unknown origin');
 });
 
 test('a volume never goes', () => {
@@ -212,7 +219,9 @@ test('what a look remembers: 2 days in all for an image, 12 hours on end for a c
   const image = (containers: number): Box => ({ kind: 'docker', what: 'image', id: 'i1', name: 'i', bytes: 1, tags: [], labels: [], dev: false, containers, named: null, registry: null });
   const sleeper = (used: number, since = 1): Box => ({ ...CONTAINER, state: 'running', onlyWaits: true, used, since });
   let seen = nothingSeen();
-  const look = (hour: number, containers: number, used: number, since = 1) => { seen = remember(seen, [image(containers), sleeper(used, since)], false, hour * HOUR); };
+  // the looks of each minute heard Docker all along
+  const heard = (now: number): Sights => ({ at: now, blind: -1, turned: 0, ran: {}, quiet: {} });
+  const look = (hour: number, containers: number, used: number, since = 1) => { seen = remember(seen, [image(containers), sleeper(used, since)], false, hour * HOUR, false, heard(hour * HOUR)); };
   look(0, 0, 100);
   look(1, 0, 4100);
   assert.deepEqual([seen.images.i1!.unused, seen.asleep.c1!.since], [HOUR, 0]);
@@ -227,4 +236,64 @@ test('what a look remembers: 2 days in all for an image, 12 hours on end for a c
   assert.equal(seen.images.i1!.unused, 0);
   assert.equal(remember(seen, [], true, 14 * HOUR).queueWasHere, true);
   assert.equal(remember({ ...seen, queueWasHere: true }, [], false, 14 * HOUR).queueWasHere, true);
+});
+
+const looks = (now: number, more: Partial<Sights> = {}): Sights => ({ at: now, blind: -1, turned: 0, ran: {}, quiet: {}, ...more });
+
+test('what ran between two rounds begins the 2 days of its image anew, and what was not heard adds nothing', () => {
+  const image: Box = { kind: 'docker', what: 'image', id: 'i1', name: 'i', bytes: 1, tags: [], labels: [], dev: false, containers: 0, named: null, registry: null };
+  let seen = nothingSeen();
+  const round = (hour: number, sights: Partial<Sights> | null) => {
+    const now = hour * HOUR;
+    seen = remember(seen, [image], false, now, false, sights && looks(now, sights));
+    return [seen.images.i1!.unused / HOUR, !!seen.unheard];
+  };
+  assert.deepEqual(round(0, {}), [0, false]);
+  assert.deepEqual(round(1, {}), [1, false]);
+  assert.deepEqual(round(2, { ran: { i1: 1.5 * HOUR } }), [0, false]);
+  assert.deepEqual(round(3, { ran: { i1: 1.5 * HOUR } }), [1, false]);
+  assert.deepEqual(round(4, { blind: 3.5 * HOUR }), [1, false], 'Docker was not heard for a while');
+  assert.deepEqual(round(5, { at: 4.5 * HOUR, blind: 3.5 * HOUR }), [1, true], 'the looks have stopped');
+  assert.deepEqual(round(6, null), [1, true], 'nothing was ever looked at');
+});
+
+test('a clock that went back begins the count anew', () => {
+  const image: Box = { kind: 'docker', what: 'image', id: 'i1', name: 'i', bytes: 1, tags: [], labels: [], dev: false, containers: 0, named: null, registry: null };
+  const slept: Box = { ...CONTAINER, state: 'running', onlyWaits: true, used: 900, since: 1 };
+  const old: Seen = { ...nothingSeen(), at: 100 * HOUR, blind: -1, turned: 0, images: { i1: { unused: 47 * HOUR, free: true } }, asleep: { c1: { since: 60 * HOUR, used: 900, started: 1 } } };
+  for (const [now, turned] of [[99 * HOUR, 0], [101 * HOUR, 100.5 * HOUR]]) {
+    const seen = remember(old, [image, slept], false, now!, false, looks(now!, { turned: turned! }));
+    assert.deepEqual([seen.images.i1!.unused, seen.asleep.c1!.since], [0, now], `at ${now! / HOUR}`);
+  }
+});
+
+test('a container with tail -f /dev/null sleeps while each minute heard no more than it', () => {
+  const tail: Box = { ...CONTAINER, state: 'running', onlyWaits: true, ticks: true, used: 900, since: 1 };
+  let seen = nothingSeen();
+  const round = (hour: number, used: number, since: number) => {
+    const now = hour * HOUR;
+    seen = remember(seen, [{ ...tail, used }], false, now, false, looks(now, { quiet: { c1: { since, cpu: used / 1e6 } } }));
+    return seen.asleep.c1!.since / HOUR;
+  };
+  assert.equal(round(1, 100_000, 0), 1);
+  // it used far more than 4 ms in the hour, as tail does
+  assert.equal(round(2, 180_000, 0), 1);
+  assert.equal(round(3, 320_000, 2.5 * HOUR), 3, 'somebody entered');
+  assert.equal(round(4, 400_000, 2.5 * HOUR), 3);
+});
+
+test('at the last moment before a removal, what was not seen counts as use', () => {
+  const image: Box = { kind: 'docker', what: 'image', id: 'i1', name: 'i', bytes: 1, tags: [], labels: [], dev: false, containers: 0, named: null, registry: null };
+  const tail: Box = { ...CONTAINER, state: 'running', onlyWaits: true, ticks: true, used: 2_000_000, since: 1 };
+  const sleeper: Box = { ...CONTAINER, id: 'c2', state: 'running', onlyWaits: true, used: 900, since: 1 };
+  const seen: Seen = { ...nothingSeen(), images: { i1: { unused: 2 * DAY, free: true, ran: 5 } }, asleep: { c1: { since: 0, used: 2_000_000, started: 1, quiet: 7 }, c2: { since: 0, used: 900, started: 1 } } };
+  const at = (more: Partial<Sights> = {}) => looks(NOW, { ran: { i1: 5 }, quiet: { c1: { since: 7, cpu: 2 } }, ...more });
+  assert.deepEqual([stirred(image, seen, at(), NOW), stirred(tail, seen, at(), NOW), stirred(sleeper, seen, null, NOW)], [false, false, false]);
+  assert.equal(stirred(image, seen, at({ ran: { i1: 6 } }), NOW), true, 'it ran since the list');
+  assert.equal(stirred(image, seen, at(), NOW + HOUR), true, 'the looks have stopped');
+  assert.equal(stirred(tail, seen, at(), NOW + HOUR), true, 'the looks have stopped');
+  assert.equal(stirred(tail, seen, at({ quiet: { c1: { since: 8, cpu: 2 } } }), NOW), true, 'a look saw somebody');
+  assert.equal(stirred({ ...tail, used: 2_060_000 }, seen, at(), NOW + 30_000), true, 'somebody since the last look');
+  assert.equal(stirred({ ...tail, used: 2_004_000 }, seen, at(), NOW + 30_000), false);
+  assert.equal(stirred({ ...sleeper, used: 5_000 }, seen, at(), NOW), true);
 });

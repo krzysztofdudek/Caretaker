@@ -6,8 +6,8 @@ import { goes, kept, tidyDay } from '../../sim/worlds/tidy-day.ts';
 
 const ids = (things: { id: string }[]) => things.map((one) => one.id).sort();
 
-async function open() {
-  const world = await openWorld({ description: tidyDay });
+async function open(description = tidyDay) {
+  const world = await openWorld({ description });
   const to = (hour: string) => world.move({ to: hour });
   const typed = (words: string) => world.app.typed(words.split(' '));
   const removed = () => ids(world.tidy.remover.removed);
@@ -241,4 +241,26 @@ test('a service that starts anew again and again still makes its round an hour a
   }
   await to('10:30');
   assert.deepEqual(removed(), ids(goes));
+});
+
+test('an image whose job runs for minutes between two rounds stays', async () => {
+  const image = (name: string) => ({ kind: 'docker' as const, what: 'image' as const, id: `sha256:${name}`, name, bytes: 1, tags: [name], labels: [], dev: false, containers: 0, named: 0, registry: null });
+  // five minutes between two rounds, and gone before the next one looks
+  const job = { from: '09:20', to: '09:25', name: 'check', as: 'container' as const, image: 'sha256:nightly', cores: 1, memoryGb: 1 };
+  const { world, to, removed } = await open({ ...tidyDay, activities: [job], tidy: { ...tidyDay.tidy!, things: [image('nightly'), image('idle')] } });
+  // both were seen unused for almost 2 days before, and docker is switched on
+  const unused = { unused: 47.5 * 3_600_000, free: true };
+  await world.ports.store.write('data/tidy/seen.json', JSON.stringify({ images: { 'sha256:nightly': unused, 'sha256:idle': unused } }));
+  await world.ports.store.write('config/tidy.json', JSON.stringify({ kinds: ['docker'] }));
+  await to('10:30');
+  assert.deepEqual(removed(), ['sha256:idle']);
+});
+
+test('damaged files that a minute reads end nothing', async () => {
+  const { world, to, typed } = await open({ ...tidyDay, computer: { ...tidyDay.computer, diskFreeGb: 5 } });
+  await to('09:30');
+  for (const file of ['data/containers.json', 'data/tidy/list.json', 'data/tidy/seen.json']) await world.ports.store.write(file, '');
+  await to('10:30');
+  assert.match((await typed('tidy')).text, /Nothing is removed/);
+  assert.equal(JSON.parse((await world.ports.store.read('data/containers.json'))!).at > 0, true);
 });

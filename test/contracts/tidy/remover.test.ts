@@ -170,7 +170,8 @@ if (apart && !absent) test('real remover: containers and images go by Docker, a 
   });
   docker(['import', '-', `${prefix}:1`], execFileSync('tar', ['-cf', '-', '-T', '/dev/null']));
   docker(['tag', `${prefix}:1`, `${prefix}:2`]);
-  docker(['run', '--detach', '--name', `${prefix}-runs`, 'alpine:3', 'tail', '-f', '/dev/null']);
+  // it ends by itself, also when this run is cut off and nobody removes it
+  docker(['run', '--detach', '--name', `${prefix}-runs`, 'alpine:3', 'sleep', '600']);
   docker(['create', '--name', `${prefix}-made`, 'alpine:3', 'true']);
   const port = remover({ home: box, npmCache: box });
   const all = await engine().look() as Box[];

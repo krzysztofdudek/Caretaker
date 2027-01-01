@@ -1,6 +1,7 @@
 // Looks at all kinds and writes the list. It removes nothing.
 import type { Went } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
+import { SIGHTS, sightsOf, type Sights } from '../../shared/domain/sights.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
@@ -33,9 +34,15 @@ export const LIST = 'data/tidy/list.json';
 export const SEEN = 'data/tidy/seen.json';
 
 export async function seenBefore(store: Store): Promise<Seen> {
-  const text = await store.read(SEEN);
-  return text === null ? nothingSeen() : { ...nothingSeen(), ...JSON.parse(text) as Seen };
+  try {
+    return { ...nothingSeen(), ...JSON.parse(await store.read(SEEN) ?? '{}') as Partial<Seen> };
+  } catch {
+    // a damaged file is as none: everything is counted anew
+    return nothingSeen();
+  }
 }
+
+export const sightsKept = async (store: Store): Promise<Sights | null> => sightsOf(await store.read(SIGHTS));
 
 const full = (home: string, path: string) => (path === '~' || path.startsWith('~/') ? `${home}${path.slice(1)}` : path);
 
@@ -83,7 +90,7 @@ export async function lookAll(ports: TidyPorts, settings: Settings, { computer, 
 
   const now = ports.clock.now();
   const { open, here } = await around(ports, settings, computer);
-  const seen = remember(before, things, queueHere, now, boxes === 'away');
+  const seen = remember(before, things, queueHere, now, boxes === 'away', await sightsKept(ports.store));
   seen.t3Silent = open === null ? before.t3Silent ?? now : null;
   seen.t3Failed = open === null ? now : null;
   // what could not be looked at is not gone, so its mark stays

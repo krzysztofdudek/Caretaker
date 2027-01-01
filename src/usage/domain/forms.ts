@@ -47,6 +47,8 @@ export type Group = {
 export type Container = {
   id: string;
   name: string;
+  /** The id of the image it runs. */
+  image: string;
   labels: Record<string, string>;
   mounts: string[];
   cpu: number | null;

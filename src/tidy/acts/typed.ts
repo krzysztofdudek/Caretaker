@@ -78,7 +78,14 @@ export async function freeing({ store }: Pick<TidyPorts, 'store'>): Promise<Free
   }
   const text = await store.read(LIST);
   if (text === null) return null;
+  let list: List;
+  try {
+    list = JSON.parse(text) as List;
+  } catch {
+    // a damaged list says nothing; the next round writes it anew
+    return null;
+  }
   // docker is not part of the yes by itself, and its figures can be several times too high
-  const would = (JSON.parse(text) as List).entries.reduce((sum, one) => sum + (one.goes && one.kind !== 'docker' ? one.bytes ?? 0 : 0), 0);
+  const would = list.entries.reduce((sum, one) => sum + (one.goes && one.kind !== 'docker' ? one.bytes ?? 0 : 0), 0);
   return would ? { would } : null;
 }

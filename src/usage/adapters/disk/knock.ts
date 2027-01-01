@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { connect, type NetConnectOpts } from 'node:net';
 import os from 'node:os';
-import { dockerHost } from '../../../shared/domain/docker.ts';
+import { dockerHost, ownDocker } from '../../../shared/domain/docker.ts';
 import { run } from './run.ts';
 
 /**
@@ -39,10 +39,25 @@ async function switchedOn(socket: string, env: NodeJS.ProcessEnv, { systemctl = 
   return said.out.trim() === 'enabled';
 }
 
+/** The Docker that is chosen, or the person's own where that one is not there: the same that tidying asks. */
 export async function reach(env: NodeJS.ProcessEnv, signal: AbortSignal, knocking: Knocking = {}): Promise<Reached> {
-  const platform = knocking.platform ?? process.platform;
   const host = dockerHost(env, os.homedir(), read);
   if (host === null) return null;
+  const chosen = await knock(host, env, signal, knocking);
+  const own = ownDocker(env.DOCKER_HOST, env.XDG_RUNTIME_DIR);
+  if (!own || !host.startsWith('unix://') || (chosen !== 'none' && chosen !== 'fallen')) return chosen;
+  const found = await knock(own, env, signal, knocking);
+  return typeof found === 'object' && found ? found : chosen;
+}
+
+/** Whether the chosen Docker is switched on and does not run, whatever else runs. */
+export async function hasFallen(env: NodeJS.ProcessEnv, signal: AbortSignal, knocking: Knocking = {}): Promise<boolean> {
+  const host = dockerHost(env, os.homedir(), read);
+  return host !== null && await knock(host, env, signal, knocking) === 'fallen';
+}
+
+async function knock(host: string, env: NodeJS.ProcessEnv, signal: AbortSignal, knocking: Knocking): Promise<Reached> {
+  const platform = knocking.platform ?? process.platform;
   if (host.startsWith('unix://')) {
     const path = host.slice('unix://'.length);
     const said = await taken({ path }, signal);

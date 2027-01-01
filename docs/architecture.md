@@ -395,6 +395,7 @@ The adapter of `Uses` is made with `queueWasHere()`, which the round answers fro
 | `jobs/memory.json`, `jobs/off.json` | each job's last run, since when it fails; what was switched off, why and when |
 | `jobs/read.json` | how far the log of jobs was read, so that a look reads only what came since |
 | `tidy/list.json`, `tidy/removed/<month>.jsonl` | `Entry[]` with the time; `going`, then `gone`, `stayed` or `half removed` |
+| `containers.json` | written by the look of each minute, read by a round (`shared/domain/sights.ts`): when each image last ran, since when each container used no more than a waiting program does, and since when Docker was heard without a gap. Damaged or of another form it is none, and counts as a gap |
 | `tidy/seen.json` | for how long in all an image had no container; since when a container slept; whether a queue was ever here; the time of day and `passed` of the last round |
 
 ### The simulator

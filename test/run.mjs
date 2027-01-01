@@ -57,8 +57,9 @@ const PROGRAMS_MOST = {
   'test/contracts/usage/containers.test.ts': 6,
   // git on repositories made for the test: what each case does to its copy, and what the adapter asks of it; a Mac asks `mount` too
   'test/contracts/tidy/copies.test.ts': 440,
-  // Docker's own command, on an image, a volume and four containers that the test makes
-  'test/contracts/tidy/docker.test.ts': 90,
+  // Docker's own command: on the real one a look asks about a dozen things, of five containers and the images the test makes,
+  // and the rest goes to stand-ins, one look for each thing promised. 166 alone, more when a look is tried a second time
+  'test/contracts/tidy/docker.test.ts': 185,
   // git on repositories made for the test, `mkfifo`, and the walker of each look
   'test/contracts/tidy/files.test.ts': 135,
   // `sh` and `npm` to find the library that fills the cache

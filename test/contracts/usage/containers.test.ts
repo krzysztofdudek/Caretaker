@@ -15,7 +15,7 @@ import { contract, type Case } from '../../driver/contract.ts';
 
 type Fixture = { running: Containers; none: Containers; silent: Containers; absent: Containers };
 const ID = 'abc123';
-const ONE: Container = { id: ID, name: 'garden-db', labels: { 'caretaker.conversation': 'talk' }, mounts: ['/home/alice/garden'], cpu: 2.5, memory: 700 };
+const ONE: Container = { id: ID, name: 'garden-db', image: 'sha256:4be1c07', labels: { 'caretaker.conversation': 'talk' }, mounts: ['/home/alice/garden'], cpu: 2.5, memory: 700 };
 
 // The real side asks a stand-in for docker, which prints what it prints: a test starts no container.
 async function listening(t: TestContext): Promise<string> {
@@ -39,7 +39,7 @@ async function real(t: TestContext): Promise<Fixture> {
     return file;
   };
   const mounts = JSON.stringify([{ Type: 'bind', Source: '/home/alice/garden' }, { Type: 'volume', Source: '/var/lib/volumes/data' }]);
-  const line = [ID, '/garden-db', '7', JSON.stringify(ONE.labels), mounts].join('\t');
+  const line = [ID, '/garden-db', '7', JSON.stringify(ONE.labels), mounts, ONE.image].join('\t');
   put('proc/7/cgroup', `0::/system.slice/docker-${ID}.scope/init\n`);
   const group = `cgroups/system.slice/docker-${ID}.scope`;
   put(`${group}/cpu.stat`, 'usage_usec 2500000\n');
@@ -58,7 +58,7 @@ async function real(t: TestContext): Promise<Fixture> {
 const simulated = (): Fixture => ({ running: simulatedContainers([ONE]), none: simulatedContainers(), silent: simulatedContainers(null), absent: simulatedContainers() });
 
 function suite(it: Case<Fixture>) {
-  test(...it('what runs, with its labels, the folders mounted in it and what its group used', async ({ running }) => {
+  test(...it('what runs, with its image, its labels, the folders mounted in it and what its group used', async ({ running }) => {
     assert.deepEqual(await running.running(), [ONE]);
   }));
   test(...it('nothing runs, or no Docker is installed, is an empty list', async ({ none, absent }) => {
@@ -77,7 +77,7 @@ test('real containers: a Docker on this computer is asked by its socket, the one
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-socket-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const socket = path.join(top, 'docker.sock');
-  const inspected = { Id: ID, Name: '/garden-db', State: { Pid: 0 }, Config: { Labels: ONE.labels }, Mounts: [{ Type: 'bind', Source: '/home/alice/garden' }, { Type: 'volume', Source: '/var/lib/volumes/data' }] };
+  const inspected = { Id: ID, Name: '/garden-db', Image: ONE.image, State: { Pid: 0 }, Config: { Labels: ONE.labels }, Mounts: [{ Type: 'bind', Source: '/home/alice/garden' }, { Type: 'volume', Source: '/var/lib/volumes/data' }] };
   let broken = false;
   const server = createServer((request, answer) => {
     const said = request.url === '/containers/json' ? [{ Id: ID }, { Id: 'gone' }] : request.url === `/containers/${ID}/json` ? inspected : null;
@@ -94,6 +94,23 @@ test('real containers: a Docker on this computer is asked by its socket, the one
   assert.deepEqual(await docker.running(), [{ ...ONE, cpu: null, memory: null }]);
   broken = true;
   assert.equal(await docker.running(), null);
+});
+
+test('real containers: where the chosen socket is not there, the person\'s own is asked, as tidying does', async (t) => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'caretaker-own-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const server = createServer((request, answer) => answer.end('[]'));
+  await new Promise<void>((done) => server.listen(path.join(top, 'docker.sock'), done));
+  t.after(() => server.close());
+  const meta = path.join(top, 'contexts', 'meta', createHash('sha256').update('gone').digest('hex'));
+  fs.mkdirSync(meta, { recursive: true });
+  fs.writeFileSync(path.join(meta, 'meta.json'), JSON.stringify({ Endpoints: { docker: { Host: `unix://${top}/nobody.sock` } } }));
+  fs.writeFileSync(path.join(top, 'config.json'), JSON.stringify({ currentContext: 'gone' }));
+  const env = { DOCKER_CONFIG: top, XDG_RUNTIME_DIR: top };
+  const asked = (more: NodeJS.ProcessEnv) => dockerContainers({ docker: process.execPath, env: { ...env, ...more } }).running();
+  assert.deepEqual(await asked({}), []);
+  // one that the person names is the one that is meant, there or not
+  assert.equal(await asked({ DOCKER_HOST: `unix://${top}/nobody.sock` }), 'none');
 });
 
 test('real containers: the Docker of this computer answers in the form, or not at all', async (t) => {

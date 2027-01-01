@@ -47,6 +47,7 @@ const busy = (use: Use) => ('used' in use ? stays(use.used) : 'unknown' in use ?
 /** In a folder to leave, or holding one. */
 const left = (folders: (string | null)[], here: Here) => folders.some((folder) => folder !== null && here.leave.some((leave) => leave !== null && (within(folder, leave) || within(leave, folder))));
 const LEFT = 'in a folder that the settings say to leave';
+const UNHEARD = 'the time without use is not counted while Docker does not answer';
 const marked = (labels: string[], settings: Settings) => labels.some((label) => settings.tidy.leave_labels.some((start) => label.startsWith(start)));
 
 /** A thread that works in the folder keeps it. */
@@ -152,12 +153,15 @@ function box(one: Box, use: Use, seen: Seen, settings: Settings, here: Here, now
   }
   if (marked(one.labels, settings)) return stays('labelled as belonging to a program that tidies for itself');
   if (one.what === 'image') {
-    const note = one.registry ? '' : ', built here, or not known';
+    // without a tag only its digest names it, and Docker keeps that only for what came from a registry
+    const nameless = one.registry ? ', pinned by digest' : ', an image without a name, built here or of unknown origin';
+    const note = !one.tags.length ? nameless : one.registry ? '' : ', built here, or not known';
     if (one.containers) return stays('a container uses it');
     if (one.dev) {
       if (one.named === null) return stays('when it was named cannot be told');
       return now - one.named < HOUR_MS ? stays('named within an hour') : goes(`an image of a dev container that no container uses${note}`);
     }
+    if (seen.unheard) return stays(`${UNHEARD}${note}`);
     const unused = seen.images[one.id]?.unused ?? 0;
     return unused < 2 * DAY_MS ? stays(`not yet seen unused for 2 days${note}`) : goes(`no container used it for ${Math.floor(unused / DAY_MS)} days${note}`);
   }
@@ -169,6 +173,7 @@ function box(one: Box, use: Use, seen: Seen, settings: Settings, here: Here, now
     if (one.onlyWaits === null) return stays('what runs in it cannot be told');
     if (!one.onlyWaits) return stays('a program runs in it');
     if (one.used === null) return stays('whether somebody entered it cannot be told');
+    if (one.ticks && seen.unheard) return stays(UNHEARD);
     const asleep = seen.asleep[one.id];
     if (!asleep || now - asleep.since < 12 * HOUR_MS) return stays('not yet asleep for 12 hours');
     return busy(use) ?? goes('asleep for 12 hours');

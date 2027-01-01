@@ -103,8 +103,10 @@ export type Box = Facts & (
       parentThere: boolean | null;
       /** The folders of the computer that it has mounted. */
       mounts: string[];
-      /** Nothing runs in it but `sleep` and an init. */
+      /** Nothing runs in it but `sleep`, `tail -f /dev/null` and an init. */
       onlyWaits: boolean | null;
+      /** One of those wakes each second, so its processor time is read each minute. */
+      ticks?: true;
       /** The processor time it has used since it started, in microseconds; more means that something ran. */
       used: number | null;
     }
