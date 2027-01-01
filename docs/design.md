@@ -121,6 +121,7 @@ Most processor first, then memory. What takes under 0.1 core and 0.1 GB is among
 | `caretaker --by project` | the same, one line for each project |
 | `caretaker --on Attic` | another computer, by its name in `look_at` or `machines`. With `--last` its past, up to `1d` |
 | `--json` with any of them | the form of part 8 |
+| `caretaker queue --last 7d` | what each project's jobs took, beside the queue's record (below). With `--json` its own form |
 | `caretaker tidy`, `caretaker jobs` | [the page of the second piece](tidying-and-jobs.md) |
 | `caretaker agents` | [who stands, and why](standing-agents.md) |
 | `caretaker --help` | these lines |
@@ -190,11 +191,42 @@ Attic, the last 8 h, of which 7 h 52 min were measured: 6.3 of 14 cores, …
 
 With 1 it answers "Attic runs an earlier Caretaker, which tells only of now. Its past can be asked for once it is updated there." and "Attic has just been asked for its past. Ask again in 12 s." With 2: "--last goes up to 1d together with --on. caretaker --help lists what I know."
 
+### Jobs beside the queue's record
+
+Where the queue Engine Room is, two programs measure the processor time of its jobs: the queue, from a job's start to its end, and Caretaker, from one line to the next. `caretaker queue` puts them beside each other. A project that is over a fifth apart shows a fault of one of the two. Nothing is steered by it: it writes to nobody, `caretaker check` and the door say nothing of it, and no schedule runs it.
+
+```
+$ caretaker queue --last 7d
+Attic, the jobs of the last 7 d that ran on it: processor time in core-seconds, by Caretaker and by the queue.
+
+JOBS  CARETAKER      QUEUE  DIFFERENCE  ONLY CARETAKER  ONLY QUEUE  PROJECT
+  12       3851       3888        -1 %               0           1  alice/films
+   3        329        900     -63 % !               0           0  alice/garden
+   0  not known  not known   not known               1           0  no project
+  15       4180       4788       -13 %               1           1  all
+
+! More than a fifth apart: one of the two meters is wrong there.
+Counted are the jobs that both saw and that ran over a minute. Both saw these too: 4 that ran a minute or less, 1 with a figure that is not known.
+In the record, matched with nothing: 2 runs without an id, from a queue before 0.11.0, and 3 lines without a name.
+```
+
+`--last` goes up to `60d` and is `7d` when left out. The last line of the table sums the counted jobs.
+
+**Which jobs are the same.** By the id of the run, which the queue's programs carry and which `lease report --json --since` says of each run since Engine Room 0.11.0. Never by time or project. The queue's processor time is that of a job's last run, so an earlier try has none. A run without an id is matched with nothing.
+
+**Which runs count.** Only those on this computer. The queue's name for it is the one under which the record lists the runs that Caretaker saw here. While none matches, that name is not known, and so is what the queue saw alone. A job counts when its run ended within the time, lasted over a minute by the record's two moments, and both sides have a figure. `only Caretaker` is a run that Caretaker's lines show and the record does not name, of any length, without those that the newest minute still shows and those seen last before the record's first run with an id, which may be there without one. `only queue` is a run here of over a minute that Caretaker's lines do not show. The project is Caretaker's, and the record's where Caretaker has none; capitals make no other project. Work that the record lists as numbers without a name stays without one.
+
+**How Caretaker's figure is made.** The cores of the job's line times the seconds that the line measured, summed over its lines: the minutes of the last two days, the hours before them. An hour's line holds the mean over the seconds that were measured in it, so this product is the hour's sum, also across hours and a sleep. The cores are kept to three places, so an hour can be 2 core-seconds off. The hours say neither when in them a job began nor how long it ran, which is why the minute is taken from the record. A figure that was not known in one line of a job leaves the job's not known.
+
+**How far apart is normal.** Caretaker is a little low. It does not see what a job did after its last look, up to 5 seconds, nor a short program that came and went between two looks with nobody waiting for it, and a container's clock is asked once a minute. A first comparison by hand, mostly before 0.8.0 mended the lost time of jobs that end within the minute, found Caretaker's figure to be this part of the queue's: 0.91 to 0.99 for jobs of 5 minutes or more, 0.53 to 0.98 for 1 to 4 minutes, and as little as 0.16 for half a minute. So short jobs are not counted, and a sum over a project is judged, not one job.
+
+**When it cannot.** Each is one sentence and ends with 1: "`lease` is not on this computer, so there is no record of a queue to compare with." · "The queue did not give its record: `lease report --json` failed or took over 30 s. A queue before 0.11.0 may not know it." · "The record of the queue names no run by its id. That needs Engine Room 0.11.0, and jobs that ran since." With nothing in the record it says "The record of the queue has no job of the last 7 d." and ends with 0.
+
 ### Whether it works
 
 ```
 $ caretaker check
-Caretaker 0.10.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.11.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -427,8 +459,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.10.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.10.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.11.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.11.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."

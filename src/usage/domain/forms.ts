@@ -55,4 +55,7 @@ export type Container = {
 
 export type Job = { run: string; session: string | null; project: string | null };
 
+/** An ended job in the queue's record. `cpu` is core-seconds, of its last run alone. The moments are milliseconds since 1970. */
+export type Ran = { project: string | null; cpu: number | null; runs: { run: string | null; on: string; from: number | null; to: number }[] };
+
 export type DiskAsk = { conversations: { id: string; folder: string; sessions: string[] }[]; folders: string[]; container_label: string; seconds: number };

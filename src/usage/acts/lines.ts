@@ -65,10 +65,8 @@ export const MINUTES_MS = 48 * HOUR_MS;
 /** A day of a busy computer is 19 MB: read in full parts it leaves the service three times as much larger. */
 const SMALL_PART = 1 << 16;
 
-/** The mean of the last `ms`: the minutes that are kept, and before them the hours. No line is held. */
-export async function lastMean(store: Store, at: number, ms: number): Promise<Minute | null> {
-  const from = at - ms;
-  const mean = newMean();
+/** The lines from `from` on: the minutes that are kept, and before them the hours. None is held. */
+export async function* linesSince(store: Store, at: number, from: number): AsyncGenerator<Minute> {
   let first = at;
   for (const name of await store.list('data/minutes')) {
     if (name < `${dayOf(from)}.jsonl`) continue;
@@ -76,19 +74,25 @@ export async function lastMean(store: Store, at: number, ms: number): Promise<Mi
       const end = Date.parse(line.at);
       if (!(end > from)) continue;
       first = Math.min(first, end - line.seconds * 1000);
-      mean.add(line);
+      yield line;
     }
   }
-  if (ms <= MINUTES_MS) return mean.made();
+  if (at - from <= MINUTES_MS) return;
   // an hour counts only when all of it lies before the first minute that is kept
   const before = Math.floor(first / HOUR_MS) * HOUR_MS;
   for (const name of await store.list('data/hours')) {
     if (name < `${monthOf(from)}.jsonl`) continue;
     for await (const line of minutesIn(store, `data/hours/${name}`, SMALL_PART)) {
       const end = Date.parse(line.at);
-      if (end > from && end <= before) mean.add(line);
+      if (end > from && end <= before) yield line;
     }
   }
+}
+
+/** The mean of the last `ms`. */
+export async function lastMean(store: Store, at: number, ms: number): Promise<Minute | null> {
+  const mean = newMean();
+  for await (const line of linesSince(store, at, at - ms)) mean.add(line);
   return mean.made();
 }
 

@@ -16,6 +16,7 @@ caretaker --by project          # one line for each project
 caretaker --disk                # the folders, and what each grew by in a day
 caretaker --on <computer>       # another computer named in the settings; with --last its past, up to 1d
 caretaker --json                # with any of these, for a program
+caretaker queue --last 7d       # each project's jobs: processor time by Caretaker and by the queue; `!` is over a fifth apart
 caretaker check                 # whether it works, and what to do when it does not
 caretaker --help
 ```

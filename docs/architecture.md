@@ -156,7 +156,8 @@ type Computer     = { look(what: { groups: boolean; memory?: boolean }): Promise
                       person(): Promise<Sitting | null> };   // null: Linux. Sitting: design part 7
 type Containers   = { running(): Promise<Container[] | null | 'none'>; fallen(): Promise<boolean> };   // none: no Docker runs here
 type Queue        = { here(): Promise<boolean>; jobs(): Promise<Job[] | null>;   // here: the command lease is there
-                      out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null> };
+                      out(because: string): Promise<boolean>; in(): Promise<boolean>; lets_stand(): Promise<boolean | null>;
+                      record(since: number, each: (line: Ran | null) => void): Promise<'read' | 'silent' | 'absent'> };   // null: a line without a name
 type Repositories = { of(folder: string): Promise<{ root: string; project: string } | null> };
 type Disk         = { read(ask: DiskAsk): Promise<DiskReading> };
 // src/state/ports
@@ -190,6 +191,8 @@ type Program = { number: number; parent: number; responsible: number | null; sta
 type Group   = { path: string; cpu: number | null; memory: number | null; files: number | null };   // files: the part that lies in folders in memory
 type Container = { id: string; name: string; labels: Record<string, string>; mounts: string[]; cpu: number | null; memory: number | null };
 type Job     = { run: string; session: string | null; project: string | null };
+type Ran     = { project: string | null; cpu: number | null;   // core-seconds, of the last run
+                 runs: { run: string | null; on: string; from: number | null; to: number }[] };
 type DiskAsk = { conversations: { id: string; folder: string; sessions: string[] }[]; folders: string[]; container_label: string; seconds: number };
 ```
 
@@ -214,6 +217,8 @@ Moments are milliseconds since 1970 (`Clock.now`, `Look.at`, `since`), but for t
 | `troubles()` | | sentences for `check` | |
 
 `tell` leaves out every taker that is not of the kind `conversation` or has an `on`, and every place `in` memory. `heard` holds the conversations whose note the hook has taken.
+
+**Beside the queue's record.** `src/usage/acts/queue.ts` answers `caretaker queue` in the command's own process; the service has no part in it. The adapter reads the record line by line, keeps of each only `Ran`, and ends `lease` after 30 seconds. Then the minutes are read a line at a time, and hours only before the first minute that is kept, as `lastMean` does; one sum is kept for each run. `src/usage/domain/queue.ts` compares and words it.
 
 **The sleep in `/state`.** Two clocks are compared: when the time of day moved over 5 seconds away from `steady`, all is forgotten. That finds a sleep on Linux, a machine that stood still and a time that was set. On a Mac `steady` goes on through a sleep (as Node's source has it; the Macs that were asked had not slept since their start, so it is not tried), and there `clock.slept` tells. It starts a program, so it is asked only when a wait came over 5 seconds late or a question took over 6.5 seconds. When it cannot say it, there was no sleep. `door(path, forwardedFor, from)` gets the `Host` and the `Origin` of the call in `from`: `/state` asks for this computer's own name and port (`namesThis`), the other questions only that no web page can be behind a call without `X-Forwarded-For` (`maybeAPage`).
 

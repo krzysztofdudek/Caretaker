@@ -65,6 +65,8 @@ const HELP = `caretaker              who takes this computer now, most first
 caretaker --last 8h    the mean of that time, in m, h or d, up to 60d
 caretaker --by project the same, one line for each project
 caretaker --disk       what takes the disk, folder by folder
+caretaker queue        the processor time of each project's jobs, beside the queue's record.
+                       With --last 7d, up to 60d, or --json
 caretaker --on Attic   another computer, by its name in look_at or machines.
                        With --last its past, up to 1d
 caretaker --json       with any of them, the same as data

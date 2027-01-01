@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 (2027-01-01)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Added
+
+- `caretaker queue` shows for each project the processor time of its jobs twice: as Caretaker measured it, and as the queue Engine Room recorded it. It marks a project where the two are more than a fifth apart. It needs Engine Room 0.11.0 and covers the jobs that ran since then. It only reads.
+
 ## 0.10.0 (2026-12-31)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

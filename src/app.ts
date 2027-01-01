@@ -44,6 +44,7 @@ import { cardsIn } from './usage/acts/cards.ts';
 import { lastDisk, lastMinute } from './usage/acts/lines.ts';
 import { measuring } from './usage/acts/measure.ts';
 import { past } from './usage/acts/past.ts';
+import { queued } from './usage/acts/queue.ts';
 import { damagedSince, serviceSettings } from './usage/acts/settings.ts';
 import { sparing } from './usage/acts/sparing.ts';
 import { typedOf } from './usage/domain/answer.ts';
@@ -363,6 +364,7 @@ export function makeApp(given: Ports, zone: string): App {
     typed: async (words) => (words[0] === 'jobs' ? jobs(ports, words.slice(1), zone)
       : words[0] === 'pauses' ? pauses(ports, words.slice(1), zone, (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer')
       : words[0] === 'tidy' ? tidy(ports, words.slice(1), zone)
+      : words[0] === 'queue' ? queued(ports, words.slice(1), await computerName())
       : words[0] === 'guard' ? guarded({ ...ports, store: given.store }, words.slice(1), await computerName(), zone)
       : words[0] === 'agents' ? agents(ports, words.slice(1), (await settingsNow()).name ?? (await lastMinute(ports.store, ports.clock.now()))?.computer.name ?? 'This computer', zone)
       : words[0] === 'check' && typedOf(words).what === 'check' ? check(ports, [...await troubles(ports, zone), ...await unasked(ports, zone), ...await tidyTroubles(ports, zone), ...await pauseTroubles(ports, zone), ...await ceilingTroubles(ports), ...await agentTroubles(ports, zone)], await alsoSaid(), zone, words[1] === '--installed') : ask(ports, words, zone)),
