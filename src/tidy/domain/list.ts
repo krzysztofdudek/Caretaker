@@ -1,8 +1,17 @@
 // The list as a person reads it.
+import { formed, list as listOf, nil, number, object, or, text, truth } from '../../shared/domain/formed.ts';
 import { GB } from '../../shared/domain/settings.ts';
 import { KINDS, type Entry, type Kind } from './forms.ts';
 
 export type List = { at: number; name: string; home: string; missed: Kind[]; entries: Entry[] };
+
+const LIST_FORM = object({
+  at: number, name: text, home: text, missed: listOf(text),
+  entries: listOf(object({ id: text, kind: text, name: text, bytes: or(nil, number), goes: truth, why: text })),
+});
+
+/** null also for a file that is damaged or of another form: then there is no list. */
+export const listIn = (file: string | null): List | null => formed<List>(file, LIST_FORM);
 
 const size = (bytes: number | null) => (bytes === null ? 'not known' : `${(bytes / GB).toFixed(1)} GB`);
 const total = (entries: Entry[]) => (entries.some((one) => one.bytes === null) ? null : entries.reduce((sum, one) => sum + one.bytes!, 0));

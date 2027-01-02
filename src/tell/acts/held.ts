@@ -1,4 +1,5 @@
 // Words for a next in line that stands itself and cannot read: docs/architecture.md, part 10, "The way around".
+import { formed, list, nil, number, object, or, text } from '../../shared/domain/formed.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import type { Standing } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
@@ -18,13 +19,17 @@ const REFUSED_WITHIN_MS = 5 * 60_000;
 
 /** Whether this thread cannot read now. A look that is old, or switched off, holds nothing back. */
 export async function stands(ports: Pick<TellPorts, 'clock' | 'store'>, thread: Thread): Promise<boolean> {
-  const looked = await load<{ at: number; standing: Standing[] } | null>(ports, AGENTS, null);
+  // `agents` writes it, and one that is damaged or of another form is as none
+  const looked = formed<{ at: number; standing: Standing[] }>(await ports.store.read(AGENTS), LOOKED_FORM);
   if (!looked || ports.clock.now() - looked.at > OLD_MS) return false;
   return looked.standing.some((one) => one.over === null && (one.who.some((who) => who.conversation === thread.id)
     || (one.what === 'limit' && one.agent === thread.agent && (one.model === null || one.model === thread.model))));
 }
 
-export const heldWords = (ports: Pick<TellPorts, 'clock' | 'store'>): Promise<Held[]> => load<Held[]>(ports, HELD, []);
+const LOOKED_FORM = object({ at: number, standing: list(object({ what: text, over: or(nil, text), who: list(object({ conversation: text })) })) });
+const HELD_FORM = list(object({ id: text, at: number, text, bare: text }));
+
+export const heldWords = (ports: Pick<TellPorts, 'clock' | 'store'>): Promise<Held[]> => load<Held[]>(ports, HELD, [], HELD_FORM);
 
 /**
  * Sends what is held, in one message, once its thread can read; to whoever is next in line by now. What was sent

@@ -1,4 +1,5 @@
 // The line of each hour that is over, and how long things are kept: docs/design.md, part 3.
+import { formed, number, record } from '../../shared/domain/formed.ts';
 import type { Card, Minute } from '../../shared/domain/forms.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import type { Program } from '../domain/forms.ts';
@@ -62,7 +63,7 @@ export async function removeOld(store: Store, at: number): Promise<void> {
 
 /** Removes a card 30 days after its program was first found to have ended. */
 export async function removeCards(store: Store, cards: Card[], programs: Program[], at: number): Promise<void> {
-  const before = lines<Record<string, number>>(await store.read('data/ended.json'))[0] ?? {};
+  const before = formed<Record<string, number>>(await store.read('data/ended.json'), record(number)) ?? {};
   const ended: Record<string, number> = {};
   for (const card of cards) {
     if (programs.some((p) => p.number === card.program && Math.abs(card.started - p.started) <= 2)) continue;

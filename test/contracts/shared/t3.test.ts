@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { simulatedT3, type SimulatedThread } from '../../../sim/ports/shared/t3.ts';
 import { realT3 } from '../../../src/shared/adapters/t3/t3.ts';
 import type { Refused, T3, Turn } from '../../../src/shared/ports/t3.ts';
+import { notHere } from '../../driver/absent.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 type Fixture = { port: T3; silence(): void; gone(): void; stop(): void; empty(): void; unindex(): void };
@@ -228,28 +229,32 @@ test('real t3: what is open is found by reading each thread once, however many t
 });
 
 // The T3 of this computer, only read: a message would wake an agent.
-contract('real', 't3', () => realT3(), (it: Case<T3>) => {
-  test(...it('this computer: no thread of an invented title, and nothing held for an invented one', async (port) => {
-    assert.deepEqual(await port.titles(['no-such-thread']), {});
-    assert.equal(await port.find('No thread is called so: caretaker contract'), 'none');
-    assert.equal(await port.holds('no-such-thread', 'words', 0), false);
-  }));
-  test(...it('this computer: the turns are read, or T3 says why not', async (port, t) => {
-    if (!process.env.T3CODE_THREAD_ID) return t.diagnostic('not tried: this runs in no thread of T3');
-    const found = await port.turns();
-    assert.ok(found && typeof found === 'object' && found.turns.length > 0);
-  }));
-  test(...it('this computer: what is open is read', async (port, t) => {
-    if (!process.env.T3CODE_THREAD_ID) return t.diagnostic('not tried: this runs in no thread of T3');
-    const open = await realT3(undefined, () => YEAR_2100).open();
-    assert.ok(open && open !== 'no T3' && open.folders.length > 0);
-  }));
-  // `t3 thread list` leaves out the threads of subagents, so this one may rightly not be found
-  test(...it('this computer: the title of the thread this runs in is known, and T3 can be asked for it', async (port, t) => {
-    const own = process.env.T3CODE_THREAD_ID;
-    if (!own) return t.diagnostic('not tried: this runs in no thread of T3');
-    const title = (await port.titles([own]))?.[own];
-    assert.ok(title);
-    assert.notEqual(await port.find(title), null);
-  }));
-});
+// A T3 that is there and cannot be read stays red: only its folder being gone counts as none.
+if (!existsSync(join(homedir(), '.t3'))) notHere('real t3 of this computer', 'no T3 here');
+else {
+  contract('real', 't3', () => realT3(), (it: Case<T3>) => {
+    test(...it('this computer: no thread of an invented title, and nothing held for an invented one', async (port) => {
+      assert.deepEqual(await port.titles(['no-such-thread']), {});
+      assert.equal(await port.find('No thread is called so: caretaker contract'), 'none');
+      assert.equal(await port.holds('no-such-thread', 'words', 0), false);
+    }));
+    test(...it('this computer: the turns are read, or T3 says why not', async (port, t) => {
+      if (!process.env.T3CODE_THREAD_ID) return t.diagnostic('not tried: this runs in no thread of T3');
+      const found = await port.turns();
+      assert.ok(found && typeof found === 'object' && found.turns.length > 0);
+    }));
+    test(...it('this computer: what is open is read', async (port, t) => {
+      if (!process.env.T3CODE_THREAD_ID) return t.diagnostic('not tried: this runs in no thread of T3');
+      const open = await realT3(undefined, () => YEAR_2100).open();
+      assert.ok(open && open !== 'no T3' && open.folders.length > 0);
+    }));
+    // `t3 thread list` leaves out the threads of subagents, so this one may rightly not be found
+    test(...it('this computer: the title of the thread this runs in is known, and T3 can be asked for it', async (port, t) => {
+      const own = process.env.T3CODE_THREAD_ID;
+      if (!own) return t.diagnostic('not tried: this runs in no thread of T3');
+      const title = (await port.titles([own]))?.[own];
+      assert.ok(title);
+      assert.notEqual(await port.find(title), null);
+    }));
+  });
+}

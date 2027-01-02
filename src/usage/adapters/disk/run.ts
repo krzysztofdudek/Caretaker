@@ -28,15 +28,22 @@ export function run(file: string, args: string[], signal: AbortSignal): Promise<
   });
 }
 
-type Programs = { python: string | null; git: string | null };
-let found: Programs | null = null;
+export type Programs = { python: string | null; git: string | null };
 
-/** Apple's python3 and git only raise a window asking to install the developer tools when those are not there. */
-export async function programs(signal: AbortSignal): Promise<Programs> {
-  if (!MAC) return { python: 'python3', git: 'git' };
-  // only a yes is kept: somebody may install the tools while this runs
-  if (found) return found;
-  if ((await run('/usr/bin/xcode-select', ['-p'], signal)).ended === 'well') return found = { python: 'python3', git: 'git' };
-  const git = (process.env.PATH ?? '').split(':').map((d) => path.join(d, 'git')).find((f) => fs.existsSync(f));
-  return { python: null, git: git && git !== '/usr/bin/git' ? git : null };
+/** null from the search: it ran out of time, so nobody knows. `mac` and `select`: for a test to stand in for a Mac and its xcode-select. */
+export function search({ mac = MAC, select = '/usr/bin/xcode-select' } = {}) {
+  let found: Programs | null = null;
+  /** Apple's python3 and git only raise a window asking to install the developer tools when those are not there. */
+  return async (signal: AbortSignal): Promise<Programs | null> => {
+    if (!mac) return { python: 'python3', git: 'git' };
+    // only a yes is kept: somebody may install the tools while this runs
+    if (found) return found;
+    const { ended } = await run(select, ['-p'], signal);
+    if (ended === 'well') return found = { python: 'python3', git: 'git' };
+    if (ended === 'out of time') return null;
+    const git = (process.env.PATH ?? '').split(':').map((d) => path.join(d, 'git')).find((f) => fs.existsSync(f));
+    return { python: null, git: git && git !== '/usr/bin/git' ? git : null };
+  };
 }
+
+export const programs = search();

@@ -1,4 +1,5 @@
 // What the next in line hears of agents that stand: docs/standing-agents.md, part 5. Pure.
+import { list as listOf, nil, number, object, or, record, text } from '../../shared/domain/formed.ts';
 import type { Standing } from '../../shared/domain/forms.ts';
 import { longDay } from '../../shared/domain/day.ts';
 import { nameOf } from '../../shared/domain/name.ts';
@@ -21,6 +22,11 @@ export type AgentsTold = {
   /** The limits that were told here or heard from another computer. */
   limits: Limit[];
 };
+
+export const AGENTS_TOLD_FORM = object({
+  matters: record(object({ what: text, since: number, held: number, over: number, told: or(nil, text), last: object({ key: text }) })),
+  limits: listOf(object({ agent: text, back: number })),
+});
 
 export const newAgentsTold = (): AgentsTold => ({ matters: {}, limits: [] });
 

@@ -1,4 +1,5 @@
 import { madeSince, type Agent, type DiskReading, type Minute, type Place, type Taker } from '../../shared/domain/forms.ts';
+import { formed, list, nil, number, object, or, record, text, truth, type Check } from '../../shared/domain/formed.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import { GB, writesTo, type Settings } from '../../shared/domain/settings.ts';
 
@@ -68,6 +69,30 @@ export type Memory = {
   matters: Record<string, Matter>;
   words: Word[];
 };
+
+const textOrNone = or(nil, text), numberOrNone = or(nil, number);
+const FACTS_FORM = object({
+  thing: text, conversation: text, title: textOrNone, agent: textOrNone, project: textOrNone, since: number, value: number, left: numberOrNone, files: numberOrNone,
+  most: textOrNone, from: textOrNone, lease: truth, limits: object({ cores: number, memory_gb: number, memory_left_percent: number, disk_free_gb: number, disk_grown_gb: number }),
+});
+const oneOf = (...all: string[]): Check => (value) => all.includes(value as string);
+const MATTER_FORM = object({
+  id: text, open: truth, rising: number, since: number, lasted: number, quiet: number, quietSince: number, noteAt: numberOrNone, offered: truth, read: truth, back: truth,
+  next: oneOf('not told', 'on its way', 'told', 'told it is over'), facts: FACTS_FORM,
+});
+const WORD_FORM = or(
+  object({ id: text, matter: text, queued: number, kind: oneOf('matter'), facts: FACTS_FORM, agents: or(object({ kind: oneOf('read', 'not read', 'came back'), at: number }), object({ kind: oneOf('out of reach', 'switched off') })) }),
+  object({ id: text, matter: text, queued: number, kind: oneOf('over'), facts: FACTS_FORM, quiet: number }),
+);
+/** Each matter stands under its conversation and its thing. */
+const named: Check = (value) => Object.keys(value as object).every((key) => formed(key, list(text)) !== null);
+const matters = record(MATTER_FORM);
+export const MATTERS_FORM = object({
+  last: textOrNone,
+  base: or(nil, object({ at: text, enough: truth, bytes: record(number) })),
+  matters: (value) => matters(value) && named(value),
+  words: list(WORD_FORM),
+});
 
 export type Seen = {
   minute: Minute;

@@ -1,5 +1,6 @@
 // What a look remembers for the next: docs/tidying-and-jobs.md, part 2.
 import { BLIND_MS, stirredBy, type Sights } from '../../shared/domain/sights.ts';
+import { formed, list, nil, number, object, optional, or, record, text, truth } from '../../shared/domain/formed.ts';
 import type { Watch } from './clock.ts';
 import type { Thing } from './forms.ts';
 
@@ -22,6 +23,8 @@ export type Seen = {
   /** Since when each container has slept, with what it had used and when it started. */
   asleep: Record<string, { since: number; used: number; started: number | null; quiet?: number }>;
   queueWasHere: boolean;
+  /** Only of a mark that a lost file left: for how long in all rounds covered a time without a queue; null before the first. */
+  queueDoubt?: number | null;
   /** How the clock was at the last round. */
   clock: Watch | null;
   /** Since when T3 has not answered. */
@@ -34,6 +37,39 @@ export type Seen = {
 
 export const nothingSeen = (): Seen => ({ at: null, images: {}, asleep: {}, queueWasHere: false, clock: null, t3Silent: null, half: {} });
 
+const moment = object({ at: number, boot: text, seconds: number });
+// what an earlier version did not write may be missing
+const SEEN_FORM = object({
+  at: or(nil, number),
+  images: record(object({ unused: number, free: truth, ran: optional(number) })),
+  blind: optional(number),
+  turned: optional(number),
+  unheard: optional(truth),
+  asleep: record(object({ since: number, used: number, started: or(nil, number), quiet: optional(number) })),
+  queueWasHere: truth,
+  queueDoubt: optional(or(nil, number)),
+  clock: or(nil, object({ last: moment, doubt: or(nil, object({ from: moment, measured: number })) })),
+  t3Silent: or(nil, number),
+  t3Failed: optional(or(nil, number)),
+  half: record(number),
+});
+
+/**
+ * Without a file it is a fresh start. One that is damaged or of another form is as none, and everything is counted anew, but
+ * a queue may have been here: one that is silent then keeps things,
+ * until rounds have covered 2 days without one.
+ */
+export function seenOf(file: string | null): Seen {
+  if (file === null) return nothingSeen();
+  // every version wrote `images`: what has none of it is some other text
+  const said = formed<Partial<Seen>>(file, object({ images: record(() => true) }));
+  const seen = { ...nothingSeen(), ...said };
+  return said && SEEN_FORM(seen) ? seen : { ...nothingSeen(), queueWasHere: true, queueDoubt: null };
+}
+
+/** So long without one, and a queue that only a lost file spoke for was never here. */
+const NEVER_MS = 48 * HOUR_MS;
+
 export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: number, dockerAway = false, sights: Sights | null = null): Seen {
   const turned = sights?.turned ?? seen.turned ?? 0;
   // the clock went back: what was counted by it begins anew
@@ -42,7 +78,9 @@ export function remember(seen: Seen, things: Thing[], queueHere: boolean, now: n
   const fresh = sights !== null && now - sights.at <= BLIND_MS;
   /** Docker was heard all the time since the look before. */
   const heard = fresh && sights.blind === seen.blind;
-  const next: Seen = { ...seen, at: now, blind: sights?.blind, turned, unheard: !fresh, images: {}, asleep: {}, queueWasHere: seen.queueWasHere || queueHere };
+  const doubted = seen.queueDoubt === undefined || queueHere ? undefined : (seen.queueDoubt ?? 0) + (close ? now - seen.at! : 0);
+  const never = doubted !== undefined && doubted >= NEVER_MS;
+  const next: Seen = { ...seen, at: now, blind: sights?.blind, turned, unheard: !fresh, images: {}, asleep: {}, queueWasHere: queueHere || (seen.queueWasHere && !never), queueDoubt: never ? undefined : doubted };
   // the days of its images are kept, and the time until it is seen again adds nothing to them
   if (dockerAway) next.images = Object.fromEntries(Object.entries(seen.images).map(([id, one]) => [id, { ...one, free: false }]));
   for (const one of things) {

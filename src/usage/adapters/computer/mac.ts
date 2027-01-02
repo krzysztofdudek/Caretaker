@@ -8,7 +8,7 @@ import type { Clock } from '../../../shared/ports/clock.ts';
 import { commandOf } from '../../domain/command.ts';
 import type { Program } from '../../domain/forms.ts';
 import type { Computer } from '../../ports/computer.ts';
-import { programs as tools } from '../disk/run.ts';
+import { programs } from '../disk/run.ts';
 import { MARKS } from './linux.ts';
 
 type Told = Pick<Program, 'name' | 'script' | 'run'>;
@@ -25,8 +25,8 @@ const QUESTIONS = 50;
 export type MacComputer = Computer & { close(): Promise<void> };
 
 /** One helper in Python stays and answers each look. macOS has no groups of programs, so there are none. */
-/** `services` and `questions`: whose asker is looked for and how many programs a look asks, for a test to set. */
-export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, questions = QUESTIONS } = {}): MacComputer {
+/** `services` and `questions`: whose asker is looked for and how many programs a look asks; `tools`: the search for python3. For a test to set. */
+export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, questions = QUESTIONS, tools = programs } = {}): MacComputer {
   let helper: { child: ChildProcessWithoutNullStreams; line: ((text: string | null) => void) | null } | null = null;
   let known = new Map<string, Told>();
 
@@ -55,7 +55,7 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
   }
 
   async function ask<T>(word: 'look' | 'person', signal: AbortSignal): Promise<T | null> {
-    const { python } = await tools(signal);
+    const python = (await tools(signal))?.python;
     if (!python) return null;
     const own = helper ??= start(python);
     hold(own.child, true);
@@ -94,7 +94,10 @@ export function macComputer({ clock }: { clock: Clock }, { services = MACHINES, 
       child.stdin.end();
       await ended;
     },
-    about: async () => ({ system: 'mac', lacks: (await tools(AbortSignal.timeout(10_000))).python ? null : 'python3' }),
+    about: async () => {
+      const found = await tools(AbortSignal.timeout(10_000));
+      return { system: 'mac', lacks: found && !found.python ? 'python3' : null };
+    },
     async person() {
       return await inTurn<Sitting>('person') ?? { idle_seconds: null, locked: null, display_held: null };
     },

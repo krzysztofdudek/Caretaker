@@ -347,3 +347,12 @@ test('a film or a call on a Mac: the display is held', async () => {
   const { use: _, ...rest } = await state(world);
   assert.deepEqual(rest, personFilm);
 });
+
+test('`check` takes a damaged file of addresses, or one of another form, as none', async () => {
+  const world = await open();
+  await world.move({ to: '08:01' });
+  for (const wrong of ['{', '', 'null', '{}', '5', '[null]', '[{"what":"t3"}]']) {
+    await world.ports.store.write('data/unanswered.json', wrong);
+    assert.equal((await typed(world.app, ['check'])).text.includes('answered once'), false, wrong);
+  }
+});

@@ -30,7 +30,7 @@ import { waiting } from './tell/acts/waiting.ts';
 import type { Person } from './tell/ports/person.ts';
 import { braking, takeBack } from './pause/acts/braking.ts';
 import { watches } from './pause/domain/decide.ts';
-import { capped, ceiling, troubles as ceilingTroubles } from './pause/acts/ceiling.ts';
+import { capped, ceiling, ceilingsHeld, troubles as ceilingTroubles } from './pause/acts/ceiling.ts';
 import type { Ceilings } from './pause/ports/ceilings.ts';
 import { pauses, troubles as pauseTroubles } from './pause/acts/typed.ts';
 import type { Brake } from './pause/ports/brake.ts';
@@ -222,7 +222,7 @@ export function makeApp(given: Ports, zone: string): App {
     uncap: async () => {
       await takeBack(ports, () => ports.queue.in());
       await ceiling(ports, [], null);
-      return Object.keys(JSON.parse(await ports.store.read('data/ceilings.json') ?? '{}') as object).length;
+      return ceilingsHeld(ports);
     },
     async end() {
       await brakes?.end();

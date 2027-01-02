@@ -90,7 +90,7 @@ export function gitRepositories({ home }: { home: string }): Repositories {
       const before = known.get(root);
       if (before && before.stamp === stamp) return { root, project: before.project };
       const signal = AbortSignal.timeout(10_000);
-      const { git } = await programs(signal);
+      const git = (await programs(signal))?.git;
       const project = git ? (await repository(root, git, signal))?.project : null;
       if (project && stamp !== null) known.set(root, { stamp, project });
       return project ? { root, project } : null;

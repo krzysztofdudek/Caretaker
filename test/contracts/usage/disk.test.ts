@@ -72,6 +72,14 @@ function suite(it: Case<Fixture>) {
   }));
 }
 
+test('real disk: a search for python3 that ran out of time is not one that found none', async (t) => {
+  const home = folders(t)(), folder = path.join(home, 'order');
+  fs.mkdirSync(folder);
+  const why = async (tools: NonNullable<DiskAt['tools']>) => notContainers((await local(home, { tools }).read(ask({ folders: [folder] }))).places)[0]!.why_not;
+  assert.equal(await why(async () => null), 'no time');
+  assert.equal(await why(async () => ({ python: null, git: null })), 'no python3');
+});
+
 test('real disk: the largest file that came since the reading before is named, and at the first reading none', async (t) => {
   const fresh = folders(t), home = fresh(), folder = path.join(home, 'order');
   fs.mkdirSync(folder);

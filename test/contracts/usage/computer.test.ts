@@ -10,6 +10,7 @@ import { simulatedComputer } from '../../../sim/ports/usage/computer.ts';
 import { systemClock } from '../../../src/shared/adapters/clock/system.ts';
 import { linuxComputer } from '../../../src/usage/adapters/computer/linux.ts';
 import { macComputer } from '../../../src/usage/adapters/computer/mac.ts';
+import { search } from '../../../src/usage/adapters/disk/run.ts';
 import type { Computer } from '../../../src/usage/ports/computer.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
@@ -140,6 +141,27 @@ async function real(): Promise<Rig> {
 }
 
 contract('real', 'computer', () => rig ??= real(), suite);
+
+test('real computer: python3 is said to be missing only when it was looked for and not found', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'caretaker-tools-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  // stands for Apple's xcode-select
+  const select = (name: string, body: string) => {
+    const file = join(folder, name);
+    writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return search({ mac: true, select: file });
+  };
+  const never = select('never', 'exec sleep 600'), none = select('none', 'exit 2'), there = select('there', 'exit 0');
+  const outOfTime = () => {
+    const time = new AbortController();
+    const found = never(time.signal);
+    time.abort();
+    return found;
+  };
+  const lacks = async (tools: ReturnType<typeof search>) => (await macComputer({ clock: systemClock() }, { tools }).about()).lacks;
+  assert.deepEqual([await lacks(outOfTime), await lacks(none), await lacks(there)], [null, 'python3', null]);
+  assert.equal(await outOfTime(), null);
+});
 
 /** Asks macOS for a service that it runs for this program alone: the compiler of the graphics card, given new words. */
 const ASKS = `

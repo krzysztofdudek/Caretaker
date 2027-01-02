@@ -42,8 +42,25 @@ line() { # result code seconds last
       "$(now)" "$job" "$every" "$1" "$2" "$3" "$$" "$(begin_of $$)" "$(boot)" "$4" >>"$jobs/runs-$(date -u +%Y-%m).tsv"
   ) 2>/dev/null
 }
-cut_down() { # the kept output to its last part; `tee` appends, so it goes on at the new end
-  [ -f "$out" ] && [ "$(wc -c <"$out")" -gt "$keep" ] && tail -c "$keep" "$out" >"$out.cut" && true >"$out" && cat "$out.cut" >>"$out"
+# said in the kept output where a cutting stood while the job still wrote
+mark='[caretaker: this output was shortened while the job ran; lines may be missing here]'
+# The kept output to its last half; `tee` appends, so it goes on at the new end. A file cannot lose its beginning in one
+# step, so what is written between the last copying and the emptying is lost: nothing that starts a program stands there.
+# The end of an ended job does not depend on this: see `kept` below.
+cut_down() {
+  [ -f "$out" ] && size=$(wc -c <"$out") && [ "$size" -gt "$keep" ] || return
+  from=$((size - keep / 2 + 1))
+  tail -c "+$from" "$out" >"$out.cut" && copied=$(wc -c <"$out.cut") &&
+    tail -c "+$((from + copied))" "$out" >>"$out.cut" && true >"$out" && {
+    cat "$out.cut"
+    [ -z "$(tail -c 1 "$out.cut")" ] || echo
+    echo "$mark"
+  } >>"$out"
+  rm -f "$out.cut"
+} 2>/dev/null
+# a cutting that was broken off after the emptying: what it had copied goes back
+mend() {
+  [ -s "$out.cut" ] && [ "$(wc -c <"$out")" -lt "$(wc -c <"$out.cut")" ] && { cat "$out.cut"; echo; echo "$mark"; } >>"$out"
   rm -f "$out.cut"
 } 2>/dev/null
 plain() { LC_ALL=C tr '\000-\037' ' ' | LC_ALL=C cut -c1-300; }
@@ -109,31 +126,35 @@ reset=none
 case $1 in *=*) ;; *) env --default-signal=INT,QUIT true 2>/dev/null && reset=env ;; esac
 [ "$reset" = none ] && command -v perl >/dev/null 2>&1 && reset=perl
 
-# what it prints passes through two named pipes to `tee`, which keeps a copy
+# What it prints passes through two named pipes to `tee`, which keeps a copy in the file and hands another to a `tail`.
+# That one holds the last part in memory, and it replaces the file once everything is through: the end of the output is
+# then whole, whatever a cutting of the file lost meanwhile.
 pipes= out= tees= watch=
 keep=${CARETAKER_KEEP:-5242880}
 if [ -n "$logged" ] && (true 9>&2) && (true 9>&1) 2>/dev/null &&
   out=$jobs/output/$job.log && (umask 077 && mkdir -p "$jobs/output" && true >"$out") 2>/dev/null &&
-  pipes=$(mktemp -d 2>/dev/null) && mkfifo "$pipes/out" "$pipes/err" 2>/dev/null; then
+  pipes=$(mktemp -d 2>/dev/null) && mkfifo "$pipes/out" "$pipes/err" "$pipes/end" 2>/dev/null; then
   exec 6>&1 7>&2
   # each leaves a mark when everything is through: waiting for them must be able to give up
   # a stop reaches the whole group: `tee` stays until the command has said its last words
-  (trap '' TERM INT HUP QUIT USR1 USR2; tee -a "$out" <"$pipes/out" >&6 2>/dev/null 6>&- 7>&-; true 2>/dev/null >"$pipes/out.done") &
-  tees=out
+  (trap '' TERM INT HUP QUIT USR1 USR2; tail -c "$keep" >"$pipes/kept" 2>/dev/null <"$pipes/end" 6>&- 7>&- && true 2>/dev/null >"$pipes/kept.whole"; true 2>/dev/null >"$pipes/end.done") &
+  # each `tee` opens the pipe of the end before the command can open its own, so the `tail` sees no end too early
+  (trap '' TERM INT HUP QUIT USR1 USR2; tee -a "$out" "$pipes/end" 3>"$pipes/end" <"$pipes/out" >&6 2>/dev/null 6>&- 7>&-; true 2>/dev/null >"$pipes/out.done") &
+  tees='out end'
   # one pipe for both when they go to one place, so that their order stays
   if [ /dev/fd/6 -ef /dev/fd/7 ]; then
     both=yes
   else
     both=
-    (trap '' TERM INT HUP QUIT USR1 USR2; tee -a "$out" <"$pipes/err" >&7 2>/dev/null 6>&- 7>&-; true 2>/dev/null >"$pipes/err.done") &
-    tees='out err'
+    (trap '' TERM INT HUP QUIT USR1 USR2; tee -a "$out" "$pipes/end" 3>"$pipes/end" <"$pipes/err" >&7 2>/dev/null 6>&- 7>&-; true 2>/dev/null >"$pipes/err.done") &
+    tees='out err end'
   fi
   (
-    # KILL, since a `sleep` that is only just forked would lose any other
-    trap 'kill -KILL $! 2>/dev/null; exit 0' TERM
-    # not waited for, and it goes by itself once the pipes are gone: a caller that ignores a stop leaves it deaf to one
+    # a stop of the whole group must not break a cutting off halfway: the wrapper ends this one, by KILL
+    trap '' TERM INT HUP QUIT USR1 USR2
     while [ -d "$pipes" ] && kill -0 $$ 2>/dev/null; do
       sleep "${CARETAKER_EVERY:-5}" &
+      echo $! >"$pipes/nap"
       wait $!
       if mkdir "$pipes/trim" 2>/dev/null; then
         cut_down
@@ -179,15 +200,6 @@ while :; do
   [ -n "$got" ] || break
 done
 ended=$(now)
-# the last lines are on their way: from here on only this shell cuts, once they have all arrived
-if [ -n "$watch" ]; then
-  tries=100
-  while ! mkdir "$pipes/trim" 2>/dev/null && [ "$tries" -gt 0 ]; do
-    tries=$((tries - 1))
-    sleep 0.05
-  done
-fi
-
 # something the command left behind may hold its output open for good: it is not waited for
 tries=$((${CARETAKER_DRAIN:-5} * 20))
 for one in $tees; do
@@ -196,11 +208,33 @@ for one in $tees; do
     "${CARETAKER_NAP:-sleep}" 0.05
   done
 done
-[ -n "$pipes" ] && rm -rf "$pipes"
+# the `tail` has all only when nothing that outlives the command still holds its output
+whole=
+[ -n "$tees" ] && [ -e "$pipes/end.done" ] && [ -e "$pipes/kept.whole" ] && whole=yes
+# The cutter is over before the file is touched again. Where the file stays, its cutting is let finish first, by the
+# lock it holds meanwhile; one that died halfway has left the lock, so that is not waited for without end.
 if [ -n "$watch" ]; then
-  kill "$watch" 2>/dev/null
+  if [ -z "$whole" ]; then
+    tries=100
+    while ! mkdir "$pipes/trim" 2>/dev/null && [ "$tries" -gt 0 ]; do
+      tries=$((tries - 1))
+      "${CARETAKER_NAP:-sleep}" 0.05
+    done
+  fi
+  kill -KILL "$watch" 2>/dev/null
+  wait "$watch" 2>/dev/null
+  kill -KILL "$(cat "$pipes/nap" 2>/dev/null)" 2>/dev/null
+fi
+# A new file takes the old one's place, so a program that the cutter left writing reaches only the old one. The second
+# `tail` is there because one that reads a pipe may give more than it was asked for.
+if [ -n "$whole" ]; then
+  (umask 077 && tail -c "$keep" "$pipes/kept" >"$out.new") 2>/dev/null && mv -f "$out.new" "$out" 2>/dev/null
+  rm -f "$out.new" "$out.cut"
+elif [ -n "$watch" ]; then
+  mend
   cut_down
 fi
+[ -n "$pipes" ] && rm -rf "$pipes"
 
 if [ -n "$logged" ]; then
   result=ok
@@ -212,7 +246,7 @@ if [ -n "$logged" ]; then
     *) [ -n "$away" ] && [ "$code" = "$away" ] && result='put off' ;;
   esac
   last=
-  [ -f "$out" ] && last=$(grep -a -v '^[[:space:]]*$' "$out" 2>/dev/null | tail -n 1)
+  [ -f "$out" ] && last=$(grep -a -v '^[[:space:]]*$' "$out" 2>/dev/null | grep -a -v -x -F "$mark" | tail -n 1)
   last=$(printf '%s' "$last" | plain)
   line "$result" "$code" "$((${ended:-0} - ${began:-0}))" "$last"
 fi

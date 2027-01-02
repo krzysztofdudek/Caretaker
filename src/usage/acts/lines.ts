@@ -1,4 +1,5 @@
 // The lines in the store.
+import { formed, list, object, text } from '../../shared/domain/formed.ts';
 import type { DiskReading, Minute } from '../../shared/domain/forms.ts';
 import type { Store } from '../../shared/ports/store.ts';
 import { newMean } from '../domain/mean.ts';
@@ -134,4 +135,6 @@ export async function lastHour(store: Store, from: string): Promise<Minute | nul
   return null;
 }
 
-export const lastDisk = async (store: Store): Promise<DiskReading | null> => lines<DiskReading>(await store.read('data/disk.json'))[0] ?? null;
+const DISK_FORM = object({ at: text, places: list(object({ kind: text, in: text })) });
+
+export const lastDisk = async (store: Store): Promise<DiskReading | null> => formed<DiskReading>(await store.read('data/disk.json'), DISK_FORM);

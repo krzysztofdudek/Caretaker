@@ -1,4 +1,5 @@
 // What is said about pauses and ceilings: docs/pausing.md, parts 5 and 6. Pure.
+import { list, nil, number, object, or, record, text } from '../../shared/domain/formed.ts';
 import type { Agent, Minute, Paused, Reached, Sign, Taker } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import type { Said } from './computer.ts';
@@ -36,6 +37,14 @@ export type PauseNotes = {
   /** The container that was said to fill the processor. */
   filled: { since: number; name: string } | null;
 };
+
+export const PAUSES_FORM = object({
+  runs: record(record(object({ most: text }))),
+  reached: record(object({ at: number })),
+  series: record(object({ since: number, last: number, runs: list(text), most: record(number) })),
+  crowded: record(object({ last: number })),
+  filled: or(nil, object({ since: number, name: text })),
+});
 
 export const newPauseNotes = (): PauseNotes => ({ runs: {}, reached: {}, series: {}, crowded: {}, filled: null });
 

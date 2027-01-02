@@ -4,7 +4,7 @@ import test from 'node:test';
 import { DEFAULTS, GB, type Settings } from '../../src/shared/domain/settings.ts';
 import type { Box, Copy, Heap, Pack, Thing, Use } from '../../src/tidy/domain/forms.ts';
 import type { Sights } from '../../src/shared/domain/sights.ts';
-import { nothingSeen, remember, stirred, type Seen } from '../../src/tidy/domain/seen.ts';
+import { nothingSeen, remember, seenOf, stirred, type Seen } from '../../src/tidy/domain/seen.ts';
 import { combine, questions, verdict, type Here, type Open } from '../../src/tidy/domain/verdict.ts';
 
 const NOW = Date.parse('2031-03-10T12:00:00Z');
@@ -296,4 +296,20 @@ test('at the last moment before a removal, what was not seen counts as use', () 
   assert.equal(stirred({ ...tail, used: 2_060_000 }, seen, at(), NOW + 30_000), true, 'somebody since the last look');
   assert.equal(stirred({ ...tail, used: 2_004_000 }, seen, at(), NOW + 30_000), false);
   assert.equal(stirred({ ...sleeper, used: 5_000 }, seen, at(), NOW), true);
+});
+
+test('the mark that a lost file leaves, that a queue was here, falls after 2 days without one', () => {
+  const round = (before: Seen, at: number, queue = false) => remember(before, [], queue, at);
+  const first = round(seenOf('{'), HOUR);
+  assert.equal(first.queueWasHere, true);
+  // two rounds with a sleep between say nothing of the time between
+  assert.equal(round(first, HOUR + 3 * DAY).queueWasHere, true);
+  let seen = first;
+  for (let hour = 2; hour <= 48; hour++) seen = round(seen, hour * HOUR);
+  assert.equal(seen.queueWasHere, true);
+  assert.equal(round(seen, 49 * HOUR).queueWasHere, false);
+  // one that is found stays, also when it goes again
+  assert.equal(round(round(first, 2 * HOUR, true), 5 * DAY).queueWasHere, true);
+  // and one that was seen here, with no file lost, stays as ever
+  assert.equal(round(round(nothingSeen(), HOUR, true), 5 * DAY).queueWasHere, true);
 });

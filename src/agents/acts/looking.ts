@@ -1,4 +1,5 @@
 // The look at agents that stand, once a minute, and what a person asks of it: docs/standing-agents.md.
+import { formed, list, nil, number, object, or, record, text } from '../../shared/domain/formed.ts';
 import type { Standing } from '../../shared/domain/forms.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
@@ -19,15 +20,20 @@ export const AGENTS_FILE = 'data/agents.json';
 
 type Kept = Looked & { memory: Memory; unread: Unread };
 
+const who = object({ conversation: text, title: or(nil, text), project: or(nil, text) });
+const standing = object({ key: text, what: text, since: number, who: list(who) });
+const seen = object({ since: number, seen: number, who });
+const KEPT_FORM = object({
+  at: number,
+  rows: list(object({ state: text, conversation: text, since: or(nil, number), behind: number })),
+  standing: list(standing),
+  memory: object({ limits: record(object({})), answered: record(number), starts: record(seen), turns: record(object({ ended: number, seen: number, who })), over: list(standing) }),
+  unread: record(number),
+});
+
 async function kept(store: Store): Promise<Kept | null> {
-  const text = await store.read(AGENTS_FILE);
-  if (text === null) return null;
-  try {
-    return JSON.parse(text) as Kept;
-  } catch {
-    // a damaged file is as none: the next look writes it anew
-    return null;
-  }
+  // one that is damaged or of another form is as none: the next look writes it anew
+  return formed<Kept>(await store.read(AGENTS_FILE), KEPT_FORM);
 }
 
 /** `seconds`: measured since the look before. `names`: session to conversation. */

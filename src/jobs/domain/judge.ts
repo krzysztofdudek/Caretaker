@@ -1,4 +1,6 @@
 // Which jobs are in trouble: docs/tidying-and-jobs.md, part 8. Pure.
+import { number, object, record } from '../../shared/domain/formed.ts';
+import type { Off } from '../../shared/domain/off.ts';
 import type { Broken } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Run, Unit } from './forms.ts';
@@ -48,11 +50,10 @@ export type Memory = {
   jobs: Record<string, Job>;
 };
 
-/** `off`: what was switched off; `why` is null for what the system itself has switched off. `forgot`: lines older than this say nothing. */
-export type Off = { off: Record<string, { at: number; why: string | null }>; forgot: Record<string, number> };
+
+export const MEMORY_FORM = object({ awake: number, blind: number, unasked: record(number), jobs: record(object({})) });
 
 export const newMemory = (): Memory => ({ awake: 0, blind: 0, unasked: {}, jobs: {} });
-export const nothingOff = (): Off => ({ off: {}, forgot: {} });
 
 export type Seen = {
   now: number;

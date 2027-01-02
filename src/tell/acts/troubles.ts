@@ -1,6 +1,7 @@
 import { moment } from '../domain/words.ts';
+import { number } from '../../shared/domain/formed.ts';
 import { heldWords } from './held.ts';
-import { ASKED, DELIVERY, load, noDelivery, type Delivery, type TellPorts } from './kept.ts';
+import { ASKED, DELIVERY, DELIVERY_FORM, load, noDelivery, type Delivery, type TellPorts } from './kept.ts';
 import { sweep } from './waiting.ts';
 
 /** The other computer asks once a minute. */
@@ -8,7 +9,7 @@ const UNASKED_MS = 2 * 60_000;
 
 /** The oldest word that waits for another computer and was not asked for, and when one last asked; 0: never. */
 async function unasked(ports: Pick<TellPorts, 'clock' | 'store'>) {
-  const asked = await load<number>(ports, ASKED, 0);
+  const asked = await load<number>(ports, ASKED, 0, number);
   const words = (await sweep(ports))
     .filter((word) => !word.over && asked < Date.parse(word.at) && ports.clock.now() - Date.parse(word.at) >= UNASKED_MS)
     .sort((a, b) => a.at.localeCompare(b.at));
@@ -24,7 +25,7 @@ export async function awaited(ports: Pick<TellPorts, 'clock' | 'store'>, zone: s
 /** What `check` says about telling: a sentence for each thing that does not work. */
 export async function troubles(ports: Pick<TellPorts, 'clock' | 'store'>, zone: string): Promise<string[]> {
   const out: string[] = [];
-  const state = await load<Delivery>(ports, DELIVERY, noDelivery());
+  const state = await load<Delivery>(ports, DELIVERY, noDelivery(), DELIVERY_FORM);
   if (state.trouble && state.trouble.named !== false) out.push(state.trouble.said);
   const { asked, first } = await unasked(ports);
   if (first && !asked) out.push(`A word for the next in line has waited since ${first.since}, and no computer asked for it.`);

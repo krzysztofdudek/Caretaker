@@ -1,13 +1,16 @@
 import { Fault } from '../../shared/domain/fault.ts';
+import { lostLately } from '../../shared/acts/kept.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import type { Then } from '../../shared/domain/settings.ts';
 import { moment } from '../domain/words.ts';
 import { heldWords, stands } from './held.ts';
-import { DELIVERY, HELD, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
+import { DELIVERY, DELIVERY_FORM, HELD, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
 const FALLBACK_MS = 10 * 60_000;
 /** T3 that did not answer once, under load, is no news. */
 const QUIET_MS = 5 * 60_000;
+/** For so long a sending is asked after, and so far back. */
+const ASK_MS = 86_400_000;
 const NO_T3 = 'T3 does not answer';
 
 type Here = Exclude<Then, 'elsewhere'>;
@@ -15,7 +18,7 @@ type Found = Awaited<ReturnType<TellPorts['t3']['find']>>;
 
 /** Drops what was noted about a sending, once the caller has written down that the word arrived. */
 export async function settle(ports: TellPorts, key: string): Promise<void> {
-  const state = await load<Delivery>(ports, DELIVERY, noDelivery());
+  const state = await load<Delivery>(ports, DELIVERY, noDelivery(), DELIVERY_FORM);
   if (!(key in state.failed) && !(key in state.unsure)) return;
   delete state.failed[key];
   delete state.unsure[key];
@@ -32,7 +35,7 @@ export async function deliver(ports: TellPorts, then: Here, key: string, text: s
     if (way === true) return true;
     found = way.found;
   }
-  const state = await load<Delivery>(ports, DELIVERY, noDelivery());
+  const state = await load<Delivery>(ports, DELIVERY, noDelivery(), DELIVERY_FORM);
   const target = JSON.stringify(then);
   if (state.trouble && state.trouble.then !== target) state.trouble = null;
 
@@ -88,6 +91,8 @@ async function attempt(ports: TellPorts, then: Here, key: string, text: string, 
     if (found === null) return NO_T3;
     if (found === 'none') return 'no open T3 thread has that title';
     // T3 would take the message for the person's answer
+    // what was noted of sendings is lost, so the thread is asked whether it has this one
+    if (!unsure && await lostLately(ports, DELIVERY, ASK_MS) && await ports.t3.holds(found.id, text, ports.clock.now() - ASK_MS)) return null;
     if (found.asks) return 'it waits for a person’s answer';
     state.unsure[key] = { thread: found.id, text, at: ports.clock.now() };
     await save(ports.store, DELIVERY, state);

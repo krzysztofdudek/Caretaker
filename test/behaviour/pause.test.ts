@@ -349,3 +349,15 @@ test('the queue is asked once a minute whether it lets a job stand, and the newe
   assert.ok(asked <= 4, `asked ${asked} times`);
   assert.ok(listed < 30, `${listed} times in 3 minutes`);
 });
+
+test('damaged records of pauses, and ones of another form, are as none', async () => {
+  const { world } = await open({});
+  await world.move({ to: '08:01' });
+  const none = { text: 'Attic, the last 1 d: no pause.', code: 0 };
+  for (const wrong of ['{', '', 'null', '[]', '{}', '{"standing":1,"stuck":[null]}']) {
+    await world.ports.store.write('data/pause.json', wrong);
+    await world.ports.store.write('data/pauses/2031-03.jsonl', `{not json}\n{}\n{"at":${Date.parse('2031-03-10T08:00:00Z')}}\n${wrong}\n`);
+    assert.deepEqual(await typed(world.app, ['pauses']), none, wrong);
+    assert.equal((await typed(world.app, ['check'])).text.includes('paused program'), false, wrong);
+  }
+});

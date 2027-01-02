@@ -1,4 +1,6 @@
 // What `tell`, `hear` and `troubles` keep in the store, and the one turn they take at it.
+import { load } from '../../shared/acts/kept.ts';
+import { nil, number, object, or, record, text } from '../../shared/domain/formed.ts';
 import type { Next } from '../../shared/domain/forms.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
@@ -33,18 +35,11 @@ export type Delivery = {
 
 export const noDelivery = (): Delivery => ({ failed: {}, unsure: {}, trouble: null });
 
-/** A damaged file is put aside and it begins anew. */
-export async function load<T>(ports: { store: Store; clock: Clock }, file: string, otherwise: T): Promise<T> {
-  const text = await ports.store.read(file);
-  if (text === null) return otherwise;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    // whatever cannot be read as JSON is damaged
-    await ports.store.move(file, `${file}.damaged-${ports.clock.now()}`);
-    return otherwise;
-  }
-}
+const moment = object({ thread: text, text, at: number });
+export const KEPT_FORM = object({ id: text, at: text, since: text, text, bare: text, over: or(nil, text) });
+export const DELIVERY_FORM = object({ failed: record(number), unsure: record(moment), trouble: or(nil, object({ then: text, since: number, said: text })) });
+
+export { load };
 
 export const save = (store: Store, file: string, value: unknown): Promise<void> => store.write(file, JSON.stringify(value));
 

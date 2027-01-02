@@ -1,4 +1,5 @@
 // What `caretaker pauses` prints: docs/pausing.md, part 5. Pure.
+import { formed, nil, number, object, or, text } from '../../shared/domain/formed.ts';
 import type { Nothing, Paused, Sign } from '../../shared/domain/forms.ts';
 
 export type Kept = (Omit<Paused, 'run'> & { run: Omit<Paused['run'], 'programs'> }) | Nothing;
@@ -11,6 +12,16 @@ const SIGNS: Record<Sign, (value: number) => string> = {
   processor: (value) => `processor ${value} %`,
   programs: (value) => `programs ${value}`,
 };
+
+const named = { title: or(nil, text), agent: or(nil, text) };
+const sign = (value: unknown) => typeof value === 'string' && Object.hasOwn(SIGNS, value);
+const common = { sign, value: number, at: number };
+const LINE_FORM = or(
+  object({ ...common, only: (value) => value === 'paused' || value === 'written down', seconds: or(nil, number), run: object({ ...named, job: or(nil, text), most: text }) }),
+  object({ ...common, only: (value) => value === 'nothing', why: or(nil, text), busiest: or(nil, object({ ...named, kind: text, name: or(nil, text), most: or(nil, text) })) }),
+);
+/** null for a line that is half written, damaged or of another form. */
+export const keptIn = (line: string): Kept | null => formed<Kept>(line, LINE_FORM);
 
 type Named = { title: string | null; agent: string | null; job: string | null };
 

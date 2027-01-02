@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.1 (2027-01-02)
+
+To update, get the new files and run `install/up` again. Settings and measured data stay.
+
+### Fixed
+
+- A damaged file in Caretaker's memory, as a power cut can leave, could end the service or make a command fail with an error. Caretaker now goes on, and may tell you once more of trouble that still lasts.
+- If the file of jobs you switched off is damaged, they count as on again, and you may hear of each once. `caretaker check` says to switch them off again.
+- On a very busy Mac, `caretaker check` could say that python3 is not there, and end with 1, although it was.
+- The kept output of a job that printed more than 5 MB could lack its last lines.
+
 ## 0.12.0 (2027-01-01)
 
 To update, get the new files and run `install/up` again. Settings and measured data stay.

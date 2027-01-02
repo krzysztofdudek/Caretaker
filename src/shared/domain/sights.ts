@@ -1,4 +1,5 @@
 // What the looks of each minute saw of containers, for tidying, which looks once an hour: docs/tidying-and-jobs.md, part 2.
+import { formed, number, object, record } from './formed.ts';
 
 export const SIGHTS = 'data/containers.json';
 
@@ -27,22 +28,10 @@ export type Sights = {
 /** More processor time than a program that only waits takes: somebody came. */
 export const stirredBy = (us: number, ms: number) => us > WAITING_US * Math.max(1, ms / 60_000);
 
-const record = (value: unknown, each: (one: unknown) => boolean) => typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(each);
-const number = (value: unknown) => typeof value === 'number';
+const SIGHTS_FORM = object({ at: number, blind: number, turned: number, ran: record(number), quiet: record(object({ since: number, cpu: number })) });
 
 /** null also for a file that is damaged or of another form: then nothing is known of the time before. */
-export function sightsOf(text: string | null): Sights | null {
-  let said: Partial<Sights> | null;
-  try {
-    said = JSON.parse(text ?? 'null') as Partial<Sights> | null;
-  } catch {
-    // cut short or empty, as a power cut may leave it
-    return null;
-  }
-  const whole = said && number(said.at) && number(said.blind) && number(said.turned) && record(said.ran, number)
-    && record(said.quiet, (one) => { const it = one as Sights['quiet'][string] | null; return !!it && number(it.since) && number(it.cpu); });
-  return whole ? said as Sights : null;
-}
+export const sightsOf = (text: string | null): Sights | null => formed<Sights>(text, SIGHTS_FORM);
 
 /** `endedAt`: where the computer slept since the look before, when the last look before the sleep was. */
 export function sighted(before: Sights | null, now: number, running: { id: string; image: string; cpu: number | null }[], endedAt?: number): Sights {

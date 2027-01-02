@@ -226,7 +226,7 @@ In the record, matched with nothing: 2 runs without an id, from a queue before 0
 
 ```
 $ caretaker check
-Caretaker 0.12.0 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.12.1 works on Attic. Last minute 14:32, disk 14:05. Its own program takes 0.7 % of a core and 66 MB.
 Switched off: writing to the agent.
 ```
 
@@ -459,8 +459,8 @@ No older data exists. Later versions only add fields. A line that cannot be read
 
 ```
 $ install/up
-Caretaker 0.12.0 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
-Caretaker 0.12.0 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
+Caretaker 0.12.1 is in ~/.oma/caretaker/program, and its command is ~/.local/bin/caretaker.
+Caretaker 0.12.1 works on Attic. Last minute 14:02, disk 14:03. Its own program takes 0.7 % of a core and 66 MB.
 ```
 
 It runs from any folder. A second time it brings the newer version and leaves `config` and `data`. It waits until the service it has started has written its first line, prints what `caretaker check` says, and ends with 0, also when `check` finds something that no installation mends, such as a job in trouble. When no line comes it ends with 1 and says why. `install/check` runs `check`, with its code. It asks nothing and needs no administrator and no secret. Without what part 1 needs it says so, changes nothing and ends with 1. It keeps the path of the Node it found; when that Node is gone one day, the command says: "The Node that Caretaker runs on is gone from ~/tools/node. Run install/up again."
@@ -478,7 +478,30 @@ While a timer, an agent of launchd or the person's cron starts a job through `ca
 | The computer is overloaded | Looks come later, and each line says how many seconds it holds. The disk is not read while the load is over 4 for each core or under 10 % of memory is left; it is tried again after 10 minutes. |
 | The disk is full | The line is lost, not half written. Notes and what was told are written whole or not at all. |
 | Caretaker falls | The system starts it again, and it knows what it told whom. If it fell while telling, `then.command` may get a word twice and a notification may show twice; a T3 thread is asked first whether it has it. |
-| Its own record of matters is damaged | The file is put aside and it begins anew. A conversation may get one note again. |
+| A file of what it remembers is damaged or of another form | The service goes on. What "none" means for each file is the table below. |
+
+A file that is put aside keeps its name with `.damaged-<time>` added. **A word twice is better than a word never said:** after what was told is lost, what still lasts may be told once more, and a matter that begins then is told as ever.
+
+| File, below `data/` | What "none" means | The side it falls to |
+|---|---|---|
+| `matters.json`, `computer-matters.json`, `agent-matters.json`, `pause-notes.json`, `heard-elsewhere.json` | put aside | what still lasts may be told once more, and a conversation may get one note again. A word that waited from before such a loss goes when it is a day old |
+| `delivery.json` | put aside | for a day, a thread is asked whether it has a word before the word is sent |
+| `held.json` | put aside | its words are not sent; `check` names the file that keeps them |
+| `jobs/memory.json` | put aside | jobs are judged anew. No end is told of one that cannot be known anew yet: for 20 minutes of a program that is down or falls, for 6 hours 10 minutes of a job that is late or never ran |
+| `jobs/read.json` | put aside | the log is read again from its beginning |
+| `jobs/off.json` | put aside | nothing is switched off, so a job that the person had switched off may be told once. `check` says for a day that the file was lost |
+| `next/*.json` | put aside | that waiting word is not handed out |
+| `asked` | put aside | the person counts as never having asked, so `check` may name words that wait |
+| `agents.json` | none | no row and no standing agent until the next look, which writes it anew |
+| `ended.json` | none | the 30 days until the card of an ended program goes begin anew |
+| `ceilings.json` | put aside | no ceiling is taken as ours: one that stands stays until the next start of the computer. `check` names the file for a day and says so |
+| `away.json` | none | since when a computer is away begins anew |
+| `disk.json` | none | no reading, until the next |
+| `pause.json`, a line of `pauses/`, `unanswered.json` | none | nothing to name |
+| `tidy/list.json` | none | no list, until the next round; nothing is removed by it |
+| `tidy/seen.json` | none | everything is counted anew. A queue counts as having been here, so a silent one keeps things; where the command `lease` is not there and rounds have covered 2 days without one, it was never here. Only a file that is not there is a fresh start |
+
+A file that is well formed and empty, such as `{}` in `ceilings.json`, is believed.
 
 **What it costs:** Caretaker's own program stays under 4 % of one core and under 150 MB with 20 conversations. Measured on Linux: about 0.8 % when the computer is quiet, and 1.9 to 2.6 % over an hour with several hundred programs. With the door asked for the past once a minute it took 0.12 % of a core more for 8 hours and 0.23 % more for a day, and 1 MB more memory, over a day of 4 MB. The short programs it starts, such as git and python3, come on top while they run: they are in neither the limit nor the figure of `check`.
 

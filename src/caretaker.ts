@@ -1,4 +1,5 @@
 // The program that ships: `caretaker` as a person types it, and with --service the service. It alone meets the real computer.
+import { seenOf } from './tidy/domain/seen.ts';
 import { statfs } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,7 +68,7 @@ const ports: Ports = {
   files: localFiles(home, undefined, clock.now),
   docker: engine(),
   packages: npmPackages({ cache: join(home, '.npm') }),
-  uses: localUses({ home, now: clock.now, queueWasHere: async () => JSON.parse(await store.read('data/tidy/seen.json') ?? '{}').queueWasHere === true }),
+  uses: localUses({ home, now: clock.now, queueWasHere: async () => seenOf(await store.read('data/tidy/seen.json')).queueWasHere }),
   remover: remover({ home, npmCache: join(home, '.npm') }),
   here: {
     home, mac: mac !== null, temporary: mac ? [tmpdir(), '/private/tmp'] : ['/tmp'],

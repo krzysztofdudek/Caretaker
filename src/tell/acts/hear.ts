@@ -1,12 +1,15 @@
 import type { Next } from '../../shared/domain/forms.ts';
-import { newAgentsTold, sameLimit, type AgentsTold } from '../domain/agents.ts';
+import { number, object, record, truth } from '../../shared/domain/formed.ts';
+import { AGENTS_TOLD_FORM, newAgentsTold, sameLimit, type AgentsTold } from '../domain/agents.ts';
 import type { Settings } from '../../shared/domain/settings.ts';
 import { dated } from '../domain/words.ts';
 import { nameOf } from '../../shared/domain/name.ts';
 import { deliver, settle } from './deliver.ts';
-import { AGENTS_TOLD, DELIVERY, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
+import { AGENTS_TOLD, DELIVERY, DELIVERY_FORM, HEARD_ELSEWHERE, inTurn, load, noDelivery, save, type Delivery, type TellPorts } from './kept.ts';
 
 type Told = Record<string, { matter: boolean; end: boolean; seen: number }>;
+
+const TOLD_FORM = record(object({ matter: truth, end: truth, seen: number }));
 
 const FORGOTTEN_MS = 7 * 86_400_000;
 
@@ -20,9 +23,9 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
   return inTurn(ports.store, async () => {
     const then = settings.then;
     if (then === 'elsewhere' || !settings.tell.next) return;
-    const told = await load<Told>(ports, HEARD_ELSEWHERE, {});
+    const told = await load<Told>(ports, HEARD_ELSEWHERE, {}, TOLD_FORM);
     const now = ports.clock.now();
-    const agents = await load<AgentsTold>(ports, AGENTS_TOLD, newAgentsTold());
+    const agents = await load<AgentsTold>(ports, AGENTS_TOLD, newAgentsTold(), AGENTS_TOLD_FORM);
     const due: { word: Next; key: string; one: Told[string]; text: string }[] = [];
     for (const word of next) {
       const key = `${name}|${word.id}`;
@@ -61,7 +64,7 @@ export function hear(ports: TellPorts, name: string, next: Next[], settings: Set
 
 /** A matter that ended before it arrived is not tried any more. */
 async function forgetEnded(ports: TellPorts, name: string, next: Next[]): Promise<void> {
-  const state = await load<Delivery>(ports, DELIVERY, noDelivery());
+  const state = await load<Delivery>(ports, DELIVERY, noDelivery(), DELIVERY_FORM);
   const ended = next.filter((word) => word.over).map((word) => `${name}|${word.id}|matter`)
     .filter((key) => key in state.failed || key in state.unsure);
   if (!ended.length) return;

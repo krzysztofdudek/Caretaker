@@ -1,11 +1,17 @@
 // What the door tells at /state: docs/design.md, part 7.
 import type { Reply, Sitting, State, Use, Why } from '../../shared/domain/forms.ts';
+import { formed, list, nil, number, object, or, text } from '../../shared/domain/formed.ts';
 import type { Asked } from '../../shared/domain/settings.ts';
 
 /** What came of the questions to one address. Moments are milliseconds since 1970. `late`: when it was last seen to be late, and not only taken to be. */
 export type Heard = { at: number; ms: number | null; since: number | null; why: Why; whySince: number | null; late: number | null };
 export type Seen = { at: number } & Sitting;
 export type Unanswered = Asked & { since: number; reply: Reply & { ms: null } };
+
+const UNANSWERED_FORM = list(object({ what: text, on: or(nil, text), address: text, since: number, reply: object({ ms: nil, why: or(nil, text) }) }));
+
+/** None where the file is damaged or of another form. */
+export const unansweredIn = (file: string | null): Unanswered[] => formed<Unanswered[]>(file, UNANSWERED_FORM) ?? [];
 
 /** A choked computer asks later than every 10 seconds, and what it knew has to last until then. */
 const ANSWER_OLD_MS = 60_000;

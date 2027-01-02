@@ -1,7 +1,8 @@
 // `caretaker jobs …`, as typed.
+import { nothingOff, OFF_FORM, type Off } from '../../shared/domain/off.ts';
 import type { Unit } from '../domain/forms.ts';
 import { checkSettings, DEFAULTS } from '../../shared/domain/settings.ts';
-import { newMemory, nothingOff, type Memory, type Off } from '../domain/judge.ts';
+import { MEMORY_FORM, newMemory, type Memory } from '../domain/judge.ts';
 import { asData, clean, inTrouble, oneJob, table, wellToday, when } from '../domain/table.ts';
 import { FOLDER, load, logged, look, MEMORY, OFF, type JobPorts } from './troubles.ts';
 
@@ -30,7 +31,7 @@ async function asked(ports: JobPorts, words: string[], zone: string): Promise<Sa
     const found = checkSettings(await ports.store.read('config/settings.json'));
     const settings = 'settings' in found ? found.settings : DEFAULTS;
     // read first: a look puts a damaged file aside
-    const before = await load<Memory>(ports, MEMORY, newMemory());
+    const before = await load<Memory>(ports, MEMORY, newMemory(), MEMORY_FORM);
     const unread = await logged(ports).then(() => null, (error: Error) => error);
     if (unread) return answer(2, ['log'], null, `The wrapper's log could not be read: ${clean(unread.message)}`);
     const seen = await look(ports, 0, settings);
@@ -82,7 +83,7 @@ export async function jobs(ports: JobPorts, words: string[], zone: string): Prom
     const well = wellToday(row, seen.unit(row.job), seen.now, zone);
     return { text: well ? `${clean(name)} ran well today.` : `${clean(name)} has not run well today.`, code: well ? 0 : 1 };
   }
-  const off = await load<Off>(ports, OFF, nothingOff());
+  const off = await load<Off>(ports, OFF, nothingOff(), OFF_FORM);
   if (verb === 'off') {
     if (!third!.trim()) return { text: `Say why: caretaker jobs off ${clean(name)} "<why>". ${HINT}`, code: 2 };
     off.off[row.job] = { at: seen.now, why: clean(third!) };

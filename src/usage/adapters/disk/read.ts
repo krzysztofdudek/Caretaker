@@ -28,6 +28,8 @@ export interface DiskAt {
   largeFrom?: number;
   /** Where the system lists its swap files. */
   swaps?: string;
+  /** The search for python3 and git. */
+  tools?: typeof programs;
 }
 
 const MAC = process.platform === 'darwin';
@@ -123,7 +125,7 @@ function born(path: string): number | null {
   }
 }
 
-export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker', env = process.env, platform = process.platform, largeFrom = 100e6, swaps = MAC ? '/System/Volumes/VM' : '/proc/swaps' }: DiskAt): Disk {
+export function localDisk({ home: given, now, temporary, memory, short = isShort, atLeast = 0.1 * 1024 ** 3, docker = 'docker', env = process.env, platform = process.platform, largeFrom = 100e6, swaps = MAC ? '/System/Volumes/VM' : '/proc/swaps', tools = programs }: DiskAt): Disk {
   const took = new Map<string, number>();
   /** The large files of each folder at the last reading that read it, and the folders of the reading before. */
   const larges = new Map<string, Set<string>>();
@@ -151,7 +153,8 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
         // the figures stay null, which says that they are not known
       }
 
-      const { python, git } = await programs(signal);
+      const its = await tools(signal);
+      const git = its?.git;
       const names = gitRepositories({ home });
       const found = new Map<string, Found>();
       const add = (one: Found) => { if (!found.has(one.folder)) found.set(one.folder, one); };
@@ -205,10 +208,10 @@ export function localDisk({ home: given, now, temporary, memory, short = isShort
       const busy = await short();
       const readable = places.filter((p) => !p.refused);
       const jobs = readable.map((p) => ({ folder: p.folder, without: [...places.map((q) => q.folder), ...files.map((f) => f.file)].filter((f) => f.startsWith(`${p.folder}/`)) }));
-      const none = (why_not: 'short' | 'no python3'): Measured[] => jobs.map(() => ({ bytes: null, why_not }));
+      const none = (why_not: 'short' | 'no python3' | 'no time'): Measured[] => jobs.map(() => ({ bytes: null, why_not }));
       // undefined: Docker was not asked, so nothing is said about containers
       const [measured, containers] = await Promise.all([
-        busy ? none('short') : !python ? none('no python3') : measure(python, jobs, left(), took, largeFrom),
+        busy ? none('short') : !its ? none('no time') : !its.python ? none('no python3') : measure(its.python, jobs, left(), took, largeFrom),
         busy || signal.aborted ? Promise.resolve<Written[] | null | undefined>(undefined) : sizes(docker, signal, env, { platform }),
       ]);
 

@@ -1,4 +1,5 @@
 // The ceiling of programs: docs/pausing.md, part 6. Pure.
+import { number, object, or, record, truth } from '../../shared/domain/formed.ts';
 import type { Reached } from '../../shared/domain/forms.ts';
 
 /** A group that belongs whole to one conversation, as `measure.wholes()` hands it over. */
@@ -10,6 +11,9 @@ export type Limit = number | 'none';
 export type Ours = { limit: Limit; before: Limit; wanted: number; refused: number; reached: boolean };
 
 export type Ceiled = Record<string, Ours>;
+
+const limit = or(number, (value) => value === 'none');
+export const CEILED_FORM = record(object({ limit, before: limit, wanted: number, refused: number, reached: truth }));
 
 /** What the group says now; null: it could not look, or the group is gone. */
 export type Said = { limit: Limit | null; refused: number | null };

@@ -38,7 +38,7 @@ test('in a day: a folder read for the first time has no growth, one made since g
 test('the word about the disk names what was made since, and not what was only now read', () => {
   let memory = newComputed();
   const look = (at: number, free: number, disk: DiskReading) => {
-    memory = judgeComputer(memory, { broken: [], dropped: [], waiting: [], minute: minute(at, free), disk, tidy: null, matters: {}, settings: DEFAULTS }, 'UTC');
+    memory = judgeComputer(memory, { broken: [], dropped: [], waiting: [], notYet: [], minute: minute(at, free), disk, tidy: null, matters: {}, settings: DEFAULTS }, 'UTC');
   };
   look(START, 60, before);
   for (let n = 0; n <= 10; n++) look(START + 25 * HOUR + n * 60_000, 30, after(null));

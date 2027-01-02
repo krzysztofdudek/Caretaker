@@ -1,4 +1,5 @@
 // The words about the computer itself, its jobs, its disk and others that are silent: docs/tidying-and-jobs.md, part 9. Pure.
+import { list, nil, number, object, or, record, text, truth } from '../../shared/domain/formed.ts';
 import { madeSince, type Agent, type Freeing, type Broken, type DiskReading, type Minute, type Place } from '../../shared/domain/forms.ts';
 import { GB, type Settings } from '../../shared/domain/settings.ts';
 import type { Memory } from './judge.ts';
@@ -45,6 +46,14 @@ export type Computed = {
   gone?: string[];
 };
 
+export const COMPUTED_FORM = object({
+  last: or(nil, text),
+  items: record(object({ broken: object({ job: text }), told: truth, wait: number })),
+  shut: record(object({ since: number })),
+  disk: object({ base: or(nil, object({ bytes: record(number) })), under: number, lower: number, level: number }),
+  words: list(object({ id: text, at: number, text })),
+});
+
 export const newComputed = (): Computed => ({ last: null, items: {}, shut: {}, disk: { base: null, under: 0, lower: 0, level: 0 }, words: [] });
 
 export type Looked = {
@@ -53,6 +62,8 @@ export type Looked = {
   dropped: string[];
   /** Jobs whose last run said that what they need is away. */
   waiting: string[];
+  /** States of jobs that cannot be known anew yet: one that is not named now has not ended. */
+  notYet: Broken['state'][];
   minute: Minute;
   disk: DiskReading | null;
   /** What tidying would free, or did; null when there is nothing to say. */
@@ -96,7 +107,7 @@ function jobs(memory: Computed, looked: Looked, at: number, seconds: number, com
       delete memory.items[key];
     }
     else if (!now.has(key) && !item.told) delete memory.items[key];
-    else if (!now.has(key)) item.wait += seconds;
+    else if (!now.has(key) && !looked.notYet.includes(item.broken.state)) item.wait += seconds;
   }
   for (const [key, broken] of now) {
     const item = memory.items[key] ??= { broken, told: false, wait: 0 };

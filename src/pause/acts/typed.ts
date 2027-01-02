@@ -1,7 +1,8 @@
 // `caretaker pauses …` as typed, and what `caretaker check` says of pausing.
+import { formed, list, number, object, text } from '../../shared/domain/formed.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
-import { listed, type Kept } from '../domain/list.ts';
+import { keptIn, listed, type Kept } from '../domain/list.ts';
 import { PAUSES, STATE, type State } from './braking.ts';
 
 type Ports = { clock: Clock; store: Store };
@@ -10,9 +11,10 @@ const HINT = 'caretaker --help lists what I know.';
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 const KEPT_MS = 60 * UNITS.d;
 
+const STATE_FORM = object({ standing: number, stuck: list(object({ since: number, most: text })) });
+
 async function stateOf(store: Store): Promise<State> {
-  const text = await store.read(STATE);
-  return text === null ? { standing: 0, stuck: [] } : JSON.parse(text) as State;
+  return formed<State>(await store.read(STATE), STATE_FORM) ?? { standing: 0, stuck: [] };
 }
 
 /** `words` without the first, `pauses`. */
@@ -34,10 +36,8 @@ export async function pauses({ clock, store }: Ports, words: string[], zone: str
   for (const name of await store.list(PAUSES)) {
     if (name.slice(0, 7) < first) continue;
     for (const line of (await store.read(`${PAUSES}/${name}`) ?? '').split('\n')) {
-      // the last line may be half written
-      if (!line.endsWith('}')) continue;
-      const one = JSON.parse(line) as Kept;
-      if (one.at >= now - last.ms) all.push(one);
+      const one = keptIn(line);
+      if (one && one.at >= now - last.ms) all.push(one);
     }
   }
   if (json) return { text: JSON.stringify({ form: 1, pauses: all }), code: 0 };

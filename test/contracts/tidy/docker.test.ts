@@ -88,6 +88,11 @@ function suite(it: Case<Fixture>): void {
   }));
 }
 
+// Before the first test(): run by itself, Node ends a file, and runs its `after`, once the tests registered so far are done,
+// so nothing may be awaited between two of them.
+const absent = await noDocker(await engine().endpoint());
+if (absent) notHere('real docker', absent);
+
 contract<Fixture>('simulated', 'docker', () => {
   const prefix = 'films', folder = '/home/alice/code/films', gone = '/home/alice/code/order';
   const since = Date.parse('2031-03-10T08:00:00Z');
@@ -126,14 +131,17 @@ function build(): World {
   const made: string[] = [];
   clean = () => {
     // only what this test made, by name
+    const left: unknown[] = [];
     for (const name of made) {
       try {
         docker(['rm', '--force', name]);
-      } catch {
-        // one with --rm that has ended is gone
+      } catch (error) {
+        // one with --rm that has ended is gone, or going
+        if (!/No such container|already in progress/.test(String(error))) left.push(error);
       }
     }
     rmSync(box, { recursive: true, force: true });
+    assert.deepEqual(left, []);
   };
   // everything that runs ends by itself: a run that is cut off never reaches `after`
   const container = (end: string, args: string[]) => {
@@ -170,9 +178,6 @@ function build(): World {
     },
   };
 }
-
-const absent = await noDocker(await engine().endpoint());
-if (absent) notHere('real docker', absent);
 
 if (!absent) contract<Fixture>('real', 'docker', () => {
   world ??= build();

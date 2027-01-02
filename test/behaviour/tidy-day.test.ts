@@ -264,3 +264,31 @@ test('damaged files that a minute reads end nothing', async () => {
   assert.match((await typed('tidy')).text, /Nothing is removed/);
   assert.equal(JSON.parse((await world.ports.store.read('data/containers.json'))!).at > 0, true);
 });
+
+// text that parses and is no such file, as a hand or another program may leave it
+const WRONG = ['{"im', 'null', '[]', '5', '{"images":null}', '{"entries":null}', '{"images":{"sha256:idle":null}}', '{"asleep":{"c1":{}}}', '{"clock":{"last":null}}'];
+
+test('tidy files of another form are as none: the service starts and goes on, and nothing goes by them', async () => {
+  const idle = { kind: 'docker' as const, what: 'image' as const, id: 'sha256:idle', name: 'idle', bytes: 1, tags: ['idle'], labels: [], dev: false, containers: 0, named: 0, registry: null };
+  const { world, to, removed, typed } = await open({ ...tidyDay, tidy: { ...tidyDay.tidy!, things: [idle] } });
+  await world.ports.store.write('config/tidy.json', JSON.stringify({ kinds: ['docker'] }));
+  // a computer on which no queue answers now, so only the file can say that one was here
+  world.ports.queue.here = async () => false;
+  for (const [index, wrong] of WRONG.entries()) {
+    for (const file of ['data/tidy/list.json', 'data/tidy/seen.json']) await world.ports.store.write(file, wrong);
+    await world.restart();
+    await typed('check');
+    await to(`${String(9 + index).padStart(2, '0')}:30`);
+    const seen = JSON.parse((await world.ports.store.read('data/tidy/seen.json'))!) as { images: Record<string, { unused: number }>; queueWasHere: boolean };
+    // nobody knows whether a queue was here, so a silent one keeps things
+    assert.deepEqual([seen.images['sha256:idle']!.unused, seen.queueWasHere], [0, true], wrong);
+  }
+  assert.deepEqual(removed(), []);
+});
+
+test('without a file of what was seen before, it is a fresh start, and no queue was here', async () => {
+  const { world, to } = await open();
+  world.ports.queue.here = async () => false;
+  await to('09:30');
+  assert.equal(JSON.parse((await world.ports.store.read('data/tidy/seen.json'))!).queueWasHere, false);
+});

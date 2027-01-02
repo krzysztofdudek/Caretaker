@@ -7,7 +7,7 @@ import type { Store } from '../../shared/ports/store.ts';
 import type { T3 } from '../../shared/ports/t3.ts';
 import type { Kind, Thing, Use } from '../domain/forms.ts';
 import type { List } from '../domain/list.ts';
-import { nothingSeen, remember, type Seen } from '../domain/seen.ts';
+import { remember, seenOf, type Seen } from '../domain/seen.ts';
 import { combine, questions, verdict, type Here, type Open } from '../domain/verdict.ts';
 import type { Copies } from '../ports/copies.ts';
 import type { Docker } from '../ports/docker.ts';
@@ -33,14 +33,7 @@ export type About = { computer: Computer; name: string; queueHere: boolean; repo
 export const LIST = 'data/tidy/list.json';
 export const SEEN = 'data/tidy/seen.json';
 
-export async function seenBefore(store: Store): Promise<Seen> {
-  try {
-    return { ...nothingSeen(), ...JSON.parse(await store.read(SEEN) ?? '{}') as Partial<Seen> };
-  } catch {
-    // a damaged file is as none: everything is counted anew
-    return nothingSeen();
-  }
-}
+export const seenBefore = async (store: Store): Promise<Seen> => seenOf(await store.read(SEEN));
 
 export const sightsKept = async (store: Store): Promise<Sights | null> => sightsOf(await store.read(SIGHTS));
 

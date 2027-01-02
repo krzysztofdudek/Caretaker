@@ -114,7 +114,7 @@ Every warning of git means "not known", and the entry stays. The list names the 
 
 **No look enters another disk or a network folder** that is mounted in what it looks at: an entry with such a mount stays. **Folders are compared by their real paths,** both sides with every link followed, because T3 and git may name one folder in two ways. A thread's folder that is gone counts by the path that is left of it. One that cannot be followed for another reason means: in use.
 
-**An answer that is missing means: in use.** So does one that is cut short, such as a command that the queue shows only in part. A queue that was here once and is silent now counts as missing. When T3 is there and cannot be read, no copy and no scratch goes in that round. The list says it: "stays: T3 does not answer".
+**An answer that is missing means: in use.** So does one that is cut short, such as a command that the queue shows only in part. A queue that was here once and is silent now counts as missing; when what was seen before cannot be read, one counts as having been here (design part 10). When T3 is there and cannot be read, no copy and no scratch goes in that round. The list says it: "stays: T3 does not answer".
 
 Without a password, the kernel's programs and those of other users do not tell their folder, nor do a few of the person's own that the system hides. They do not count as a missing answer. It is missing when the list cannot be read, or not one program tells its folder.
 
@@ -189,7 +189,7 @@ It runs the command, writes one line when it begins and one when it ended, and e
 
 **The job comes first.** The wrapper needs neither the service nor Node, and when it cannot write its line, as on a full disk, the command runs all the same. It adds the usual folders of commands to the end of `PATH`, because cron and launchd give almost none.
 
-What the job printed stays in `data/jobs/output/<job>.log`, the last run only and its last 5 MB. The last line it printed stands in the log. Neither ever stands in a message.
+What the job printed stays in `data/jobs/output/<job>.log`, the last run only and its last 5 MB. Once everything is through, that file is the end of the output, whole: a second copy of the stream is held in memory for it, the cutting is ended first, and a new file takes the old one's place. While the job runs the file is cut to its last half whenever it passes 5 MB, and what is written in the moment between copying and emptying is lost from it, or stands before the kept part; a line, "[caretaker: this output was shortened while the job ran; lines may be missing here]", says where. The same holds for good when something that outlives the command still holds its output, or when the wrapper itself is killed. The job's own writing waits for none of this. The last line it printed stands in the log. Neither ever stands in a message.
 
 ## 7. Jobs that nobody wrapped
 
@@ -246,7 +246,7 @@ It ends with 1 while one is in trouble. For a program, `caretaker jobs --json` g
 
 **The next hour on the clock gets its chance.** A job of up to 6 hours' interval is newly `late` or `never ran` only when the computer has also been awake without a break for one interval and 10 minutes since it last started or woke, or for four intervals in all since the job should have run, so that a computer that is started again and again hides no dead job. A break is over 90 seconds that no minute measured.
 
-**Switched off on purpose is no trouble:** a unit that is disabled or masked, an agent that launchd lists as disabled, and what the person named with `caretaker jobs off <job> "<why>"`. It holds until the job ran well again by itself, so one that fails every hour stays quiet. When it was told as trouble before, its end is not told. `caretaker jobs forget <job>` drops a job that is gone.
+**Switched off on purpose is no trouble:** a unit that is disabled or masked, an agent that launchd lists as disabled, and what the person named with `caretaker jobs off <job> "<why>"`. It holds until the job ran well again by itself, so one that fails every hour stays quiet. When the file of what was switched off cannot be read, nothing counts as switched off (design part 10). When it was told as trouble before, its end is not told. `caretaker jobs forget <job>` drops a job that is gone.
 
 **When a failure means more than its name says,** the settings hold the sentence:
 

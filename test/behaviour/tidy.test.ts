@@ -69,3 +69,16 @@ test('a size that Docker does not give is in no sum, the list says why, and the 
   await world.move({ to: '11:45' });
   assert.match((await typed('tidy')).text, /This would go:\n/);
 });
+
+test('a list that is damaged or of another form is as none for what is typed', async () => {
+  const { world, typed } = await open();
+  const none = await typed('tidy');
+  const noneToSwitchOn = await typed('tidy on');
+  for (const wrong of ['{', '', 'null', '[]', '{"entries":null}', '{"at":1,"name":"Attic","home":"/home/alice","missed":[],"entries":[null]}']) {
+    await world.ports.store.write('data/tidy/list.json', wrong);
+    assert.deepEqual(await typed('tidy'), none, wrong);
+    assert.deepEqual(await typed('tidy --json'), none, wrong);
+    assert.deepEqual(await typed('tidy on'), noneToSwitchOn, wrong);
+    assert.deepEqual(await typed('tidy --last 1d'), { text: 'This computer, the last 1 d: nothing went.', code: 0 }, wrong);
+  }
+});

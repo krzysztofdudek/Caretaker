@@ -251,6 +251,96 @@ test('the kept output is its last part only, while the job runs and after', asyn
   assert.match(c.output('long'), /end\n$/);
 });
 
+/**
+ * The wrapper with a copying that takes long: the `call`th `tail` of the kept output ends only once the job has written
+ * its last words and they stand there. `stays`: the job goes on until the cutting is done, and keeps what it then sees.
+ */
+async function cutWhile(t: TestContext, { call, stays }: { call: number; stays: boolean }) {
+  const c = computer(t);
+  const bin = join(c.home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'tail'), `#!/bin/sh
+/usr/bin/tail "$@"
+code=$?
+case "$*" in *big.log)
+  n=$(($(cat "$HOME/calls" 2>/dev/null || echo 0) + 1))
+  echo "$n" >"$HOME/calls"
+  if [ "$n" = ${call} ]; then : >"$HOME/copied"; until [ -e "$HOME/written" ]; do :; done; fi ;;
+esac
+exit $code
+`, { mode: 0o755 });
+  const script = `i=0; while [ $i -lt 200 ]; do echo "line $i of many"; i=$((i+1)); done
+until [ -e "$HOME/copied" ]; do :; done
+echo "the last words"
+until grep -q "the last words" "$0"; do :; done
+: >"$HOME/written"
+${stays ? 'while [ -e "$0.cut" ]; do :; done; cp "$0" "$HOME/seen"' : ''}`;
+  const more = { CARETAKER_KEEP: '1000', CARETAKER_EVERY: '0.02', PATH: `${bin}:/usr/bin:/bin` };
+  const ran = await c.run(['run', 'big', '-', '--', 'sh', '-c', script, join(c.jobs, 'output', 'big.log')], { more });
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.ok(c.output('big').length <= 1000, String(c.output('big').length));
+  assert.match(c.output('big'), /line 199 of many\nthe last words\n$/);
+  assert.equal(c.lines().at(-1)![9], 'the last words');
+  return { c, seen: stays ? readFileSync(join(c.home, 'seen'), 'utf8') : '' };
+}
+
+test('what a job says while its kept output is cut down stays, and a line says where something may be missing', async (t) => {
+  const { seen } = await cutWhile(t, { call: 1, stays: true });
+  assert.match(seen, /the last words\n/);
+  assert.match(seen, /\n\[caretaker: this output was shortened while the job ran; lines may be missing here\]\n/);
+});
+
+test('the last words of a job that ends while its kept output is cut down are kept', async (t) => {
+  await cutWhile(t, { call: 1, stays: false });
+});
+
+test('the kept output of an ended job lacks nothing that a cutting lost while it ran', async (t) => {
+  // the second copy of a cutting is the last moment before the file is emptied
+  await cutWhile(t, { call: 2, stays: false });
+});
+
+/** A program of the computer with something put around it, first on the wrapper's PATH. */
+function around(home: string, name: string, body: string) {
+  const bin = join(home, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return { CARETAKER_KEEP: '1000', CARETAKER_EVERY: '0.02', PATH: `${bin}:/usr/bin:/bin` };
+}
+const until = (file: string) => `until [ -e "${file}" ]; do :; done`;
+const LINES = 'i=0; while [ $i -lt 200 ]; do echo "line $i of many"; i=$((i+1)); done';
+
+test('a cutting that is still in the middle when the command has ended writes nothing into the kept output', async (t) => {
+  const c = computer(t);
+  // the cutting stands until the wrapper is gone
+  const more = around(c.home, 'tail', `case "$*" in *big.log)
+  if mkdir "$HOME/held" 2>/dev/null; then /usr/bin/tail "$@"; : >"$HOME/copied"; ${until('$HOME/over')}; : >"$HOME/left"; exit; fi ;;
+esac
+exec /usr/bin/tail "$@"`);
+  // a caller that ignores a stop: the cutter cannot be asked to leave
+  const script = `${LINES}\n${until('$HOME/copied')}\necho "the last words"`;
+  execFileSync('/bin/sh', ['-c', `trap '' TERM; exec /bin/sh "$0" run big - -- sh -c "$1" >/dev/null`, WRAPPER, script], { env: c.env(more) });
+  writeFileSync(join(c.home, 'over'), '');
+  execFileSync('/bin/sh', ['-c', `${until(join(c.home, 'left'))}; while [ -e "$0" ]; do :; done`, join(c.jobs, 'output', 'big.log.cut')]);
+  assert.match(c.output('big'), /line 199 of many\nthe last words\n$/);
+  assert.ok(c.output('big').length <= 1000, String(c.output('big').length));
+});
+
+test('a cutting that is killed between emptying and writing back loses nothing, while the output is still held', async (t) => {
+  const c = computer(t);
+  const more = around(c.home, 'cat', `case "$*" in *big.log.cut)
+  if mkdir "$HOME/struck" 2>/dev/null; then kill -KILL $PPID; : >"$HOME/killed"; exit; fi ;;
+esac
+exec /bin/cat "$@"`);
+  // the lock it leaves is not waited for in this test, and something outlives the command
+  const script = `${LINES}\n${until('$HOME/killed')}\n( ${until('$HOME/over')} ) &`;
+  const ran = c.start(['run', 'big', '-', '--', 'sh', '-c', script], { ...more, CARETAKER_NAP: 'true' });
+  ran.child.stdin.end();
+  await new Promise((done) => ran.child.on('exit', done));
+  writeFileSync(join(c.home, 'over'), '');
+  await ran.ended;
+  assert.match(c.output('big'), /line 199 of many\n/);
+});
+
 test('a job whose caller ignores a stop ends all the same', (t) => {
   const c = computer(t);
   const ran = execFileSync('/bin/sh', ['-c', `trap '' TERM; exec /bin/sh "$0" run a - -- echo out`, WRAPPER], { env: c.env({ CARETAKER_EVERY: '0.02' }), encoding: 'utf8' });

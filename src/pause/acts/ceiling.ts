@@ -1,24 +1,17 @@
 import type { Reached } from '../../shared/domain/forms.ts';
+import { load as kept, lostLately } from '../../shared/acts/kept.ts';
 import type { Clock } from '../../shared/ports/clock.ts';
 import type { Store } from '../../shared/ports/store.ts';
-import { ceil, loose, type Ceiled, type Said, type Whole } from '../domain/ceiling.ts';
+import { ceil, CEILED_FORM, loose, type Ceiled, type Said, type Whole } from '../domain/ceiling.ts';
 import type { Ceilings } from '../ports/ceilings.ts';
 
 type Ports = { ceilings: Ceilings; store: Store; clock: Clock };
 
 const FILE = 'data/ceilings.json';
 
-async function load(ports: Pick<Ports, 'store' | 'clock'>): Promise<Ceiled> {
-  const text = await ports.store.read(FILE);
-  if (text === null) return {};
-  try {
-    return JSON.parse(text) as Ceiled;
-  } catch {
-    // whatever cannot be read as JSON is damaged, and is kept beside
-    await ports.store.move(FILE, `${FILE}.damaged-${ports.clock.now()}`);
-    return {};
-  }
-}
+const load = (ports: Pick<Ports, 'store' | 'clock'>): Promise<Ceiled> => kept<Ceiled>(ports, FILE, {}, CEILED_FORM);
+
+const SAY_MS = 86_400_000;
 
 /**
  * At each look. `wholes` null: it could not look, so nothing is set or taken off. `wanted` null takes ours off;
@@ -65,4 +58,11 @@ export async function capped(ports: Pick<Ports, 'store' | 'clock'>, wholes: Whol
   return (wholes ?? []).filter((one) => ours[one.group]).map((one) => one.conversation);
 }
 
-export const troubles = async (ports: Pick<Ports, 'store' | 'clock'>): Promise<string[]> => loose(await load(ports));
+/** For `caretaker uncap`: how many it still holds. */
+export const ceilingsHeld = async (ports: Pick<Ports, 'store' | 'clock'>): Promise<number> => Object.keys(await load(ports)).length;
+
+export async function troubles(ports: Pick<Ports, 'store' | 'clock'>): Promise<string[]> {
+  const said = loose(await load(ports));
+  const lost = await lostLately(ports, FILE, SAY_MS);
+  return lost ? [...said, `The ceilings that Caretaker had set could not be read, and are kept in data/${lost}. One that it no longer knows of stands until a restart.`] : said;
+}

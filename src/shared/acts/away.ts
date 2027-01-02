@@ -1,4 +1,5 @@
 // Other computers as the service asks them: one that is away is left to answer beside the looks, and no look waits for it.
+import { formed, number, record } from '../domain/formed.ts';
 import type { Clock } from '../ports/clock.ts';
 import type { Others } from '../ports/others.ts';
 import type { Store } from '../ports/store.ts';
@@ -8,12 +9,8 @@ export type Away = Record<string, number>;
 export const AWAY = 'data/away.json';
 
 export async function awaySince(store: Store): Promise<Away> {
-  try {
-    return JSON.parse(await store.read(AWAY) ?? '{}') as Away;
-  } catch {
-    // a damaged file only loses since when, and the next silence writes it anew
-    return {};
-  }
+  // one of another form only loses since when, and the next silence writes it anew
+  return formed<Away>(await store.read(AWAY), record(number)) ?? {};
 }
 
 export function patient({ others, clock, store }: { others: Others; clock: Clock; store: Store }): Others {

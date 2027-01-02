@@ -9,6 +9,7 @@ import { plainRefs, type Git } from '../../../src/tidy/adapters/copies/git.ts';
 import { localCopies } from '../../../src/tidy/adapters/copies/local.ts';
 import type { Copy } from '../../../src/tidy/domain/forms.ts';
 import type { Copies } from '../../../src/tidy/ports/copies.ts';
+import { notHere } from '../../driver/absent.ts';
 import { contract, type Case } from '../../driver/contract.ts';
 
 /** How somebody left a working copy. git calls most of these clean, and would remove them without force. */
@@ -176,27 +177,34 @@ contract<Fixture>('real', 'copies', (t: TestContext) => {
   };
 }, suite);
 
-test('real copies: with a table of refs no lost commits cannot be ruled out, and a new file that git ignores makes a copy young', async (t) => {
+/** A repository with one working copy; `look` says what is told of that copy. */
+function one(t: TestContext, ...init: string[]) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'caretaker-refs-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const make = (name: string, ...init: string[]) => {
-    const repository = join(home, name), folder = join(home, `trees-${name}`, 'order');
-    mkdirSync(repository);
-    git(repository, 'init', '-qb', 'main', ...init);
-    save(repository, '.gitignore', '.env\nnode_modules/\n');
-    git(repository, 'worktree', 'add', '-qb', 'order', folder);
-    return folder;
-  };
-  const one = async (name: string) => (await localCopies().look([join(home, `trees-${name}`)]))![0]!;
-  make('table', '--ref-format=reftable');
-  assert.equal((await one('table')).onlyHere, null);
+  const repository = join(home, 'films'), folder = join(home, 'trees', 'order');
+  mkdirSync(repository);
+  git(repository, 'init', '-qb', 'main', ...init);
+  save(repository, '.gitignore', '.env\nnode_modules/\n');
+  git(repository, 'worktree', 'add', '-qb', 'order', folder);
+  return { folder, look: async () => (await localCopies().look([join(home, 'trees')]))![0]! };
+}
+
+const [major, minor] = /(\d+)\.(\d+)/.exec(execFileSync('git', ['--version'], { env }).toString())!.slice(1).map(Number);
+if (major! < 2 || (major === 2 && minor! < 45)) notHere('real table of refs', 'git before 2.45 makes none');
+else {
+  test('real copies: with a table of refs no lost commits cannot be ruled out', async (t) => {
+    assert.equal((await one(t, '--ref-format=reftable').look()).onlyHere, null);
+  });
+}
+
+test('real copies: a new file that git ignores makes a copy young', async (t) => {
   for (const [name, file] of [['env', '.env'], ['modules', 'node_modules/films/index.js']] as const) {
-    const folder = make(name);
+    const { folder, look } = one(t);
     mkdirSync(join(folder, file, '..'), { recursive: true });
     writeFileSync(join(folder, file), 'x\n');
     const later = new Date('2090-03-10T12:00:00Z');
     utimesSync(join(folder, file), later, later);
-    assert.equal((await one(name)).touched, later.getTime(), name);
+    assert.equal((await look()).touched, later.getTime(), name);
   }
 });
 
